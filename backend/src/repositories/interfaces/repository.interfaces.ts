@@ -14,12 +14,18 @@ import {
   IdempotencyKeyEntity,
 } from '../../domain/types';
 
+export type TransactionContext = any;
+
+export interface ITransactionRunner {
+  runTransaction<T>(updateFunction: (tx: TransactionContext) => Promise<T>): Promise<T>;
+}
+
 export interface IBaseRepository<T> {
-  findById(id: string): Promise<T | null>;
-  findAll(limit?: number): Promise<T[]>;
-  create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string): Promise<T>;
-  update(id: string, data: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<T>;
-  delete(id: string): Promise<boolean>;
+  findById(id: string, tx?: TransactionContext): Promise<T | null>;
+  findAll(limit?: number, tx?: TransactionContext): Promise<T[]>;
+  create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string, tx?: TransactionContext): Promise<T>;
+  update(id: string, data: Partial<Omit<T, 'id' | 'createdAt'>>, tx?: TransactionContext, currentSnapshot?: T): Promise<T>;
+  delete(id: string, tx?: TransactionContext): Promise<boolean>;
 }
 
 export interface IPlanRepository extends IBaseRepository<PlanEntity> {
@@ -34,7 +40,7 @@ export interface ITicketBatchRepository extends IBaseRepository<TicketBatchEntit
 }
 
 export interface IBatchAssignmentRepository extends IBaseRepository<BatchAssignmentEntity> {
-  findByBatchId(batchId: string): Promise<BatchAssignmentEntity | null>;
+  findByBatchId(batchId: string, tx?: TransactionContext): Promise<BatchAssignmentEntity | null>;
   findByVendorId(vendorId: string): Promise<BatchAssignmentEntity[]>;
 }
 
@@ -57,7 +63,7 @@ export interface IPaymentRepository extends IBaseRepository<PaymentEntity> {
 
 export interface ICommissionRepository extends IBaseRepository<CommissionEntity> {
   findByVendorId(vendorId: string): Promise<CommissionEntity[]>;
-  findByBatchId(batchId: string): Promise<CommissionEntity | null>;
+  findByBatchId(batchId: string, tx?: TransactionContext): Promise<CommissionEntity | null>;
 }
 
 export interface IRouterRepository extends IBaseRepository<RouterEntity> {
@@ -80,7 +86,7 @@ export interface IVendorRepository extends IBaseRepository<VendorEntity> {
 }
 
 export interface IAuditLogRepository {
-  createLog(log: Omit<AuditLogEntity, 'id' | 'timestamp'>): Promise<AuditLogEntity>;
+  createLog(log: Omit<AuditLogEntity, 'id' | 'timestamp'>, tx?: TransactionContext): Promise<AuditLogEntity>;
   findByTarget(targetEntity: string, targetId: string, limit?: number): Promise<AuditLogEntity[]>;
   findByActor(actorId: string, limit?: number): Promise<AuditLogEntity[]>;
 }
@@ -93,7 +99,7 @@ export interface IIdempotencyRepository {
 }
 
 export interface IUniqueLockRepository {
-  acquireLock(entityType: string, value: string, entityId: string): Promise<boolean>;
-  releaseLock(entityType: string, value: string, entityId?: string): Promise<void>;
-  getLockOwner(entityType: string, value: string): Promise<string | null>;
+  acquireLock(entityType: string, value: string, entityId: string, tx?: TransactionContext): Promise<boolean>;
+  releaseLock(entityType: string, value: string, entityId?: string, tx?: TransactionContext): Promise<void>;
+  getLockOwner(entityType: string, value: string, tx?: TransactionContext): Promise<string | null>;
 }

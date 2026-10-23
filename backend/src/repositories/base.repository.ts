@@ -61,16 +61,18 @@ export abstract class BaseFirestoreRepository<T extends BaseEntity> {
     } as T;
   }
 
-  async findById(id: string): Promise<T | null> {
-    const doc = await this.collection.doc(id).get();
+  async findById(id: string, tx?: admin.firestore.Transaction): Promise<T | null> {
+    const docRef = this.collection.doc(id);
+    const doc = tx ? await tx.get(docRef) : await docRef.get();
     if (!doc.exists) {
       return null;
     }
     return this.mapDoc(doc);
   }
 
-  async findAll(limit = 100): Promise<T[]> {
-    const snapshot = await this.collection.limit(limit).get();
+  async findAll(limit = 100, tx?: admin.firestore.Transaction): Promise<T[]> {
+    const query = this.collection.limit(limit);
+    const snapshot = tx ? await tx.get(query) : await query.get();
     return snapshot.docs.map((doc) => this.mapDoc(doc));
   }
 
@@ -84,7 +86,11 @@ export abstract class BaseFirestoreRepository<T extends BaseEntity> {
     return snapshot.docs.map((doc) => this.mapDoc(doc));
   }
 
-  async create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string): Promise<T> {
+  async create(
+    data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
+    customId?: string,
+    tx?: admin.firestore.Transaction
+  ): Promise<T> {
     const now = new Date();
     const docRef = customId ? this.collection.doc(customId) : this.collection.doc();
     const entity = {
@@ -93,41 +99,56 @@ export abstract class BaseFirestoreRepository<T extends BaseEntity> {
       updatedAt: now,
     };
 
-    await docRef.set(entity);
+    if (tx) {
+      tx.set(docRef, entity);
+    } else {
+      await docRef.set(entity);
+    }
     return { id: docRef.id, ...entity } as unknown as T;
   }
 
-  async update(id: string, data: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<T> {
+  async update(
+    id: string,
+    data: Partial<Omit<T, 'id' | 'createdAt'>>,
+    tx?: admin.firestore.Transaction,
+    currentSnapshot?: T
+  ): Promise<T> {
     const docRef = this.collection.doc(id);
-    const doc = await docRef.get();
-
-    if (!doc.exists) {
-      throw new NotFoundError(
-        `Ressource avec l'identifiant ${id} introuvable dans ${this.collectionName}`
-      );
-    }
-
     const updateData = {
       ...data,
       updatedAt: new Date(),
     };
 
-    await docRef.update(updateData);
-    const updatedDoc = await docRef.get();
-    return this.mapDoc(updatedDoc);
+    if (tx) {
+      tx.update(docRef, updateData as any);
+      return { ...(currentSnapshot || {}), ...updateData, id } as unknown as T;
+    } else {
+      const doc = await docRef.get();
+      if (!doc.exists) {
+        throw new NotFoundError(
+          `Ressource avec l'identifiant ${id} introuvable dans ${this.collectionName}`
+        );
+      }
+      await docRef.update(updateData);
+      const updatedDoc = await docRef.get();
+      return this.mapDoc(updatedDoc);
+    }
   }
 
-  async delete(id: string): Promise<boolean> {
+  async delete(id: string, tx?: admin.firestore.Transaction): Promise<boolean> {
     const docRef = this.collection.doc(id);
-    const doc = await docRef.get();
-
-    if (!doc.exists) {
-      throw new NotFoundError(
-        `Ressource avec l'identifiant ${id} introuvable dans ${this.collectionName}`
-      );
+    if (tx) {
+      tx.delete(docRef);
+      return true;
+    } else {
+      const doc = await docRef.get();
+      if (!doc.exists) {
+        throw new NotFoundError(
+          `Ressource avec l'identifiant ${id} introuvable dans ${this.collectionName}`
+        );
+      }
+      await docRef.delete();
+      return true;
     }
-
-    await docRef.delete();
-    return true;
   }
 }

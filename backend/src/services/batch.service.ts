@@ -7,12 +7,15 @@ import {
   ICommissionRepository,
   IAuditLogRepository,
   IUniqueLockRepository,
+  ITransactionRunner,
 } from '../repositories/interfaces/repository.interfaces';
 import {
   TicketBatchEntity,
   BatchAssignmentEntity,
   CommissionEntity,
   CommissionPayoutRecord,
+  BatchCollectionRecord,
+  BatchReturnRecord,
   PlanSnapshot,
 } from '../domain/types';
 import {
@@ -55,8 +58,16 @@ export class BatchService {
     private vendorRepo: IVendorRepository,
     private commissionRepo: ICommissionRepository,
     private auditLogRepo: IAuditLogRepository,
-    private uniqueLockRepo: IUniqueLockRepository
+    private uniqueLockRepo: IUniqueLockRepository,
+    private transactionRunner?: ITransactionRunner
   ) {}
+
+  private async executeTx<T>(operation: (tx?: any) => Promise<T>): Promise<T> {
+    if (this.transactionRunner) {
+      return this.transactionRunner.runTransaction(operation);
+    }
+    return operation(undefined);
+  }
 
   private requireSuperAdmin(context: ExecutionContext): void {
     if (context.actorRole !== 'super_admin') {
@@ -163,6 +174,8 @@ export class BatchService {
       closedAt: null,
       settledByUserId: null,
       settledAt: null,
+      collectionHistory: [],
+      returnHistory: [],
     };
 
     let newBatch: TicketBatchEntity;
@@ -226,6 +239,8 @@ export class BatchService {
 
   /**
    * Attribution explicite d'un lot à un point de vente et à un vendeur.
+   * Transaction Firestore multi-documents atomique avec idempotence durable (si transactionRunner actif),
+   * ou mode séquentiel avec compensation (si sans transactionRunner).
    */
   async assignBatch(
     batchId: string,
@@ -235,6 +250,109 @@ export class BatchService {
     this.requireSuperAdmin(context);
     const validated = assignBatchSchema.parse(input);
 
+    if (this.transactionRunner) {
+      return this.transactionRunner.runTransaction(async (tx) => {
+        // 1. Lectures transactionnelles préalables (Reads before writes)
+        const batch = await this.batchRepo.findById(batchId, tx);
+        if (!batch) {
+          throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
+        }
+
+        const existingAssignment = await this.assignmentRepo.findByBatchId(batch.id, tx);
+
+        // 2. Détection d'un rejeu idempotent
+        if (batch.status === 'assigned' && existingAssignment && existingAssignment.status === 'active') {
+          if (
+            existingAssignment.pointOfSaleId === validated.pointOfSaleId &&
+            existingAssignment.vendorId === validated.vendorId
+          ) {
+            return { batch, assignment: existingAssignment };
+          }
+          throw new ConflictError(
+            `Le lot "${batch.batchNumber}" a déjà une attribution active (ID: ${existingAssignment.id}) pour un autre vendeur ou point de vente`
+          );
+        }
+
+        validateBatchStatusTransition(batch.status, 'assigned', {
+          actorRole: context.actorRole,
+          actorUserId: context.actorId,
+        });
+
+        const pos = await this.posRepo.findById(validated.pointOfSaleId, tx);
+        if (!pos || pos.status !== 'active') {
+          throw new BadRequestError('Le point de vente spécifié pour l\'attribution est introuvable ou inactif');
+        }
+
+        const vendor = await this.vendorRepo.findById(validated.vendorId, tx);
+        if (!vendor || vendor.status !== 'active') {
+          throw new BadRequestError('Le vendeur spécifié est introuvable ou inactif');
+        }
+
+        if (!vendor.pointOfSaleIds.includes(pos.id) && pos.assignedVendorId !== vendor.id) {
+          throw new BadRequestError(`Le vendeur "${vendor.fullName}" n'est pas assigné au point de vente "${pos.name}"`);
+        }
+
+        if (existingAssignment && existingAssignment.status === 'active') {
+          throw new ConflictError(`Le lot "${batch.batchNumber}" a déjà une attribution active (ID: ${existingAssignment.id})`);
+        }
+
+        const now = new Date();
+        const assignmentId = generateEntityId('ASN');
+
+        // 3. Écritures atomiques (Writes after reads)
+        const assignment = await this.assignmentRepo.create(
+          {
+            batchId: batch.id,
+            pointOfSaleId: pos.id,
+            vendorId: vendor.id,
+            assignedByUserId: context.actorId,
+            handoverDate: now,
+            initialDueAmountXOF: batch.totalNominalValueXOF,
+            status: 'active',
+            notes: validated.notes || null,
+          },
+          assignmentId,
+          tx
+        );
+
+        const updatedBatch = await this.batchRepo.update(
+          batch.id,
+          {
+            status: 'assigned',
+            pointOfSaleId: pos.id,
+            assignedVendorId: vendor.id,
+            assignedAt: now,
+          },
+          tx,
+          batch
+        );
+
+        await this.auditLogRepo.createLog(
+          {
+            action: 'batch.assign',
+            actorId: context.actorId,
+            actorRole: context.actorRole,
+            targetEntity: 'ticket_batches',
+            targetId: batch.id,
+            changes: {
+              before: { status: batch.status },
+              after: {
+                status: 'assigned',
+                assignedVendorId: vendor.id,
+                pointOfSaleId: pos.id,
+              },
+            },
+            ipAddress: context.ipAddress ?? null,
+            userAgent: context.userAgent ?? null,
+          },
+          tx
+        );
+
+        return { batch: updatedBatch, assignment };
+      });
+    }
+
+    // Mode séquentiel avec compensation (fallback sans TransactionRunner)
     const batch = await this.batchRepo.findById(batchId);
     if (!batch) {
       throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
@@ -255,12 +373,10 @@ export class BatchService {
       throw new BadRequestError('Le vendeur spécifié est introuvable ou inactif');
     }
 
-    // Vérifier que le vendeur est bien habilité sur ce point de vente
     if (!vendor.pointOfSaleIds.includes(pos.id) && pos.assignedVendorId !== vendor.id) {
       throw new BadRequestError(`Le vendeur "${vendor.fullName}" n'est pas assigné au point de vente "${pos.name}"`);
     }
 
-    // Vérifier si le lot a déjà une attribution active
     const existingAssignment = await this.assignmentRepo.findByBatchId(batch.id);
     if (existingAssignment && existingAssignment.status === 'active') {
       throw new ConflictError(`Le lot "${batch.batchNumber}" a déjà une attribution active (ID: ${existingAssignment.id})`);
@@ -291,7 +407,6 @@ export class BatchService {
         assignedAt: now,
       });
     } catch (error) {
-      // Rollback de l'attribution si la mise à jour du lot échoue
       await this.assignmentRepo.update(assignment.id, {
         status: 'revoked',
         notes: 'Attribution révoquée suite à l\'échec de mise à jour du lot',
@@ -322,6 +437,7 @@ export class BatchService {
 
   /**
    * Enregistre la remise de fonds collectés par la vendeuse pour ce lot.
+   * Transaction Firestore atomique, idempotence durable sur collectionHistory et unique_locks.
    */
   async recordBatchCollection(
     batchId: string,
@@ -331,6 +447,109 @@ export class BatchService {
     this.requireSuperAdmin(context);
     const validated = recordBatchCollectionSchema.parse(input);
 
+    if (this.transactionRunner) {
+      return this.transactionRunner.runTransaction(async (tx) => {
+        // 1. Lecture préalable (Read before write)
+        const batch = await this.batchRepo.findById(batchId, tx);
+        if (!batch) {
+          throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
+        }
+
+        if (batch.status !== 'assigned' && batch.status !== 'in_reconciliation') {
+          throw new BadRequestError(
+            `Impossible d'enregistrer un encaissement pour un lot au statut "${batch.status}". Le lot doit être au statut "assigned" ou "in_reconciliation"`
+          );
+        }
+
+        // 2. Vérification d'idempotence durable sur l'historique du lot
+        const normPaymentRef = validated.paymentReference.trim().toUpperCase();
+        const existingRecord = (batch.collectionHistory || []).find(
+          (c) => c.paymentReference.trim().toUpperCase() === normPaymentRef
+        );
+
+        if (existingRecord) {
+          if (existingRecord.amountXOF === validated.collectedAmountXOF) {
+            // Rejeu idempotent exact : retourner l'état actuel sans double comptabilisation
+            return batch;
+          }
+          // Conflit : même référence avec un payload différent
+          throw new ConflictError(
+            `Conflit d'idempotence : la référence de paiement "${validated.paymentReference}" a déjà été enregistrée pour ce lot avec un montant différent (${existingRecord.amountXOF} FCFA vs ${validated.collectedAmountXOF} FCFA)`
+          );
+        }
+
+        if (validated.collectedAmountXOF > batch.dueAmountXOF) {
+          throw new BadRequestError(
+            `Le montant collecté (${validated.collectedAmountXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
+          );
+        }
+
+        // 3. Réservation durable de la référence financière dans les verrous uniques
+        const lockAcquired = await this.uniqueLockRepo.acquireLock(
+          'payment_reference',
+          validated.paymentReference,
+          batch.id,
+          tx
+        );
+        if (!lockAcquired) {
+          throw new ConflictError(
+            `La référence de paiement "${validated.paymentReference}" a déjà été enregistrée pour un encaissement`
+          );
+        }
+
+        const newCollected = batch.collectedAmountXOF + validated.collectedAmountXOF;
+        const newDue = Math.max(0, batch.totalNominalValueXOF - (newCollected + batch.discrepancyAmountXOF));
+        const newStatus = batch.status === 'assigned' ? 'in_reconciliation' : batch.status;
+        const now = new Date();
+
+        const newRecord: BatchCollectionRecord = {
+          collectionId: generateEntityId('COL'),
+          paymentReference: normPaymentRef,
+          amountXOF: validated.collectedAmountXOF,
+          collectedAt: now,
+          collectedByUserId: context.actorId,
+          notes: validated.notes || null,
+        };
+
+        // 4. Écritures atomiques
+        const updated = await this.batchRepo.update(
+          batch.id,
+          {
+            collectedAmountXOF: newCollected,
+            dueAmountXOF: newDue,
+            status: newStatus,
+            collectionHistory: [...(batch.collectionHistory || []), newRecord],
+          },
+          tx,
+          batch
+        );
+
+        await this.auditLogRepo.createLog(
+          {
+            action: 'batch.collection',
+            actorId: context.actorId,
+            actorRole: context.actorRole,
+            targetEntity: 'ticket_batches',
+            targetId: batch.id,
+            changes: {
+              before: { collectedAmountXOF: batch.collectedAmountXOF, dueAmountXOF: batch.dueAmountXOF },
+              after: {
+                collectedAmountXOF: newCollected,
+                dueAmountXOF: newDue,
+                paymentReference: validated.paymentReference,
+              },
+            },
+            ipAddress: context.ipAddress ?? null,
+            userAgent: context.userAgent ?? null,
+          },
+          tx
+        );
+
+        return updated;
+      });
+    }
+
+    // Mode séquentiel avec compensation (fallback sans TransactionRunner)
     const batch = await this.batchRepo.findById(batchId);
     if (!batch) {
       throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
@@ -348,7 +567,6 @@ export class BatchService {
       );
     }
 
-    // Protection anti-rejeu et unicité de la référence de paiement
     const lockAcquired = await this.uniqueLockRepo.acquireLock(
       'payment_reference',
       validated.paymentReference,
@@ -362,8 +580,6 @@ export class BatchService {
 
     const newCollected = batch.collectedAmountXOF + validated.collectedAmountXOF;
     const newDue = Math.max(0, batch.totalNominalValueXOF - (newCollected + batch.discrepancyAmountXOF));
-
-    // Si le lot était 'assigned', le premier encaissement le passe en 'in_reconciliation'
     const newStatus = batch.status === 'assigned' ? 'in_reconciliation' : batch.status;
 
     let updated: TicketBatchEntity;
@@ -372,9 +588,19 @@ export class BatchService {
         collectedAmountXOF: newCollected,
         dueAmountXOF: newDue,
         status: newStatus,
+        collectionHistory: [
+          ...(batch.collectionHistory || []),
+          {
+            collectionId: generateEntityId('COL'),
+            paymentReference: validated.paymentReference.trim().toUpperCase(),
+            amountXOF: validated.collectedAmountXOF,
+            collectedAt: new Date(),
+            collectedByUserId: context.actorId,
+            notes: validated.notes || null,
+          },
+        ],
       });
     } catch (error) {
-      // Libérer le verrou si l'écriture échoue
       await this.uniqueLockRepo.releaseLock('payment_reference', validated.paymentReference, batch.id);
       throw error;
     }
@@ -454,9 +680,7 @@ export class BatchService {
 
   /**
    * Clôture commerciale du lot après audit et réconciliation par le Super Admin.
-   * - Vérifie l'équilibre comptable.
-   * - Passe le lot au statut 'closed' (ou 'settled' si commission à 0).
-   * - Crée ou débloque la commission officielle au statut 'payable' (ou 'paid_out' si 0).
+   * Transaction Firestore multi-documents atomique (ticket_batches, commissions, unique_locks, audit_logs).
    */
   async reconcileAndCloseBatch(
     batchId: string,
@@ -466,99 +690,111 @@ export class BatchService {
     this.requireSuperAdmin(context);
     const validated = closeBatchSchema.parse(input);
 
-    const batch = await this.batchRepo.findById(batchId);
-    if (!batch) {
-      throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
-    }
+    return this.executeTx(async (tx) => {
+      // 1. Lectures préalables (Reads before writes)
+      const batch = await this.batchRepo.findById(batchId, tx);
+      if (!batch) {
+        throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
+      }
 
-    if (batch.status !== 'assigned' && batch.status !== 'in_reconciliation') {
-      throw new BadRequestError(
-        `Impossible de clôturer un lot au statut "${batch.status}". Le lot doit être au statut "assigned" ou "in_reconciliation"`
-      );
-    }
+      const existingCommission = await this.commissionRepo.findByBatchId(batch.id, tx);
 
-    // Vérifier si une commission a déjà été générée pour ce lot
-    const existingCommission = await this.commissionRepo.findByBatchId(batch.id);
-    if (existingCommission) {
-      throw new ConflictError(
-        `Une commission a déjà été générée pour le lot "${batch.id}" (Ref: ${existingCommission.commissionReference})`
-      );
-    }
+      // 2. Détection d'un rejeu idempotent
+      if (batch.status === 'closed' || batch.status === 'settled') {
+        if (existingCommission) {
+          if (
+            validated.approvedDiscrepancyAmountXOF === batch.discrepancyAmountXOF ||
+            validated.approvedDiscrepancyAmountXOF === 0
+          ) {
+            // Rejeu idempotent exact : retourner l'état déjà validé
+            return { batch, commission: existingCommission };
+          }
+          throw new ConflictError(
+            `Le lot "${batch.batchNumber}" est déjà clôturé avec un écart approuvé de ${batch.discrepancyAmountXOF} FCFA (demandé: ${validated.approvedDiscrepancyAmountXOF} FCFA)`
+          );
+        }
+        throw new ConflictError(`Le lot "${batch.batchNumber}" est déjà clôturé`);
+      }
 
-    // Détermination de l'écart total approuvé :
-    // Si l'admin confirme l'écart déjà enregistré sur le lot (ex: régularisation de tickets invendus),
-    // ou si aucun écart additionnel n'est fourni (0), on conserve l'écart existant.
-    // Sinon, on calcule l'écart additionnel et on vérifie qu'il ne dépasse pas le solde restant dû.
-    let totalDiscrepancy: number;
-    let additionalDiscrepancy = 0;
+      if (batch.status !== 'assigned' && batch.status !== 'in_reconciliation') {
+        throw new BadRequestError(
+          `Impossible de clôturer un lot au statut "${batch.status}". Le lot doit être au statut "assigned" ou "in_reconciliation"`
+        );
+      }
 
-    if (validated.approvedDiscrepancyAmountXOF === batch.discrepancyAmountXOF || validated.approvedDiscrepancyAmountXOF === 0) {
-      totalDiscrepancy = batch.discrepancyAmountXOF;
-    } else if (validated.approvedDiscrepancyAmountXOF > batch.discrepancyAmountXOF) {
-      totalDiscrepancy = validated.approvedDiscrepancyAmountXOF;
-      additionalDiscrepancy = totalDiscrepancy - batch.discrepancyAmountXOF;
-    } else {
-      totalDiscrepancy = batch.discrepancyAmountXOF + validated.approvedDiscrepancyAmountXOF;
-      additionalDiscrepancy = validated.approvedDiscrepancyAmountXOF;
-    }
+      if (existingCommission) {
+        throw new ConflictError(
+          `Une commission a déjà été générée pour le lot "${batch.id}" (Ref: ${existingCommission.commissionReference})`
+        );
+      }
 
-    if (additionalDiscrepancy > batch.dueAmountXOF) {
-      throw new BadRequestError(
-        `Le montant d'écart approuvé (${additionalDiscrepancy} FCFA) ne peut pas dépasser le montant restant dû (${batch.dueAmountXOF} FCFA)`
-      );
-    }
+      // 3. Calculs financiers et comptables
+      let totalDiscrepancy: number;
+      let additionalDiscrepancy = 0;
 
-    const reconciliation = reconcileBatchAccounting({
-      totalNominalValueXOF: batch.totalNominalValueXOF,
-      collectedAmountXOF: batch.collectedAmountXOF,
-      commissionEarnedXOF: batch.commissionEarnedXOF,
-      commissionPaidXOF: batch.commissionPaidXOF,
-      discrepancyAmountXOF: totalDiscrepancy,
-      isClosedByAdmin: true,
-    });
+      if (validated.approvedDiscrepancyAmountXOF === batch.discrepancyAmountXOF || validated.approvedDiscrepancyAmountXOF === 0) {
+        totalDiscrepancy = batch.discrepancyAmountXOF;
+      } else if (validated.approvedDiscrepancyAmountXOF > batch.discrepancyAmountXOF) {
+        totalDiscrepancy = validated.approvedDiscrepancyAmountXOF;
+        additionalDiscrepancy = totalDiscrepancy - batch.discrepancyAmountXOF;
+      } else {
+        totalDiscrepancy = batch.discrepancyAmountXOF + validated.approvedDiscrepancyAmountXOF;
+        additionalDiscrepancy = validated.approvedDiscrepancyAmountXOF;
+      }
 
-    validateBatchStatusTransition(batch.status, 'closed', {
-      actorRole: context.actorRole,
-      actorUserId: context.actorId,
-      isFullyBalanced: reconciliation.isBalanced,
-    });
+      if (additionalDiscrepancy > batch.dueAmountXOF) {
+        throw new BadRequestError(
+          `Le montant d'écart approuvé (${additionalDiscrepancy} FCFA) ne peut pas dépasser le montant restant dû (${batch.dueAmountXOF} FCFA)`
+        );
+      }
 
-    const isSettled = reconciliation.isSettled;
-    const targetStatus = isSettled ? 'settled' : 'closed';
-    if (isSettled) {
-      validateBatchStatusTransition('closed', 'settled', {
+      const reconciliation = reconcileBatchAccounting({
+        totalNominalValueXOF: batch.totalNominalValueXOF,
+        collectedAmountXOF: batch.collectedAmountXOF,
+        commissionEarnedXOF: batch.commissionEarnedXOF,
+        commissionPaidXOF: batch.commissionPaidXOF,
+        discrepancyAmountXOF: totalDiscrepancy,
+        isClosedByAdmin: true,
+      });
+
+      validateBatchStatusTransition(batch.status, 'closed', {
         actorRole: context.actorRole,
         actorUserId: context.actorId,
-        isCommissionPaid: true,
+        isFullyBalanced: reconciliation.isBalanced,
       });
-    }
 
-    const now = new Date();
+      const isSettled = reconciliation.isSettled;
+      const targetStatus = isSettled ? 'settled' : 'closed';
+      if (isSettled) {
+        validateBatchStatusTransition('closed', 'settled', {
+          actorRole: context.actorRole,
+          actorUserId: context.actorId,
+          isCommissionPaid: true,
+        });
+      }
 
-    // Réservation du verrou d'unicité pour la commission avec boucle de réessai
-    const existingCommissions = await this.commissionRepo.findAll(1000);
-    const baseSeq = existingCommissions.length + 1;
-    let commissionRef = '';
-    let lockAcquired = false;
-    const commissionId = generateEntityId('COM');
+      const now = new Date();
+      const existingCommissions = await this.commissionRepo.findAll(1000, tx);
+      const baseSeq = existingCommissions.length + 1;
+      const commissionId = generateEntityId('COM');
+      let commissionRef = '';
+      let lockAcquired = false;
 
-    for (let attempt = 0; attempt < 5; attempt++) {
-      commissionRef = generateCommissionReference(baseSeq + attempt, now.getFullYear());
-      lockAcquired = await this.uniqueLockRepo.acquireLock('commission_reference', commissionRef, commissionId);
-      if (lockAcquired) break;
-    }
+      for (let attempt = 0; attempt < 5; attempt++) {
+        commissionRef = generateCommissionReference(baseSeq + attempt, now.getFullYear());
+        lockAcquired = await this.uniqueLockRepo.acquireLock('commission_reference', commissionRef, commissionId, tx);
+        if (lockAcquired) break;
+      }
 
-    if (!lockAcquired) {
-      throw new ConflictError(
-        `Impossible d'obtenir une référence de commission unique pour le lot "${batch.id}"`
-      );
-    }
+      if (!lockAcquired) {
+        throw new ConflictError(
+          `Impossible d'obtenir une référence de commission unique pour le lot "${batch.id}"`
+        );
+      }
 
-    // 1. Créer la commission en premier : si cette écriture échoue, le lot n'a jamais été altéré
-    let commission: CommissionEntity;
-    try {
+      // 4. Écritures atomiques multi-documents
       const initialCommissionStatus = batch.commissionEarnedXOF === 0 ? 'paid_out' : 'payable';
-      commission = await this.commissionRepo.create(
+      const commission = await this.commissionRepo.create(
         {
           commissionReference: commissionRef,
           vendorId: batch.assignedVendorId || '',
@@ -576,57 +812,55 @@ export class BatchService {
           payoutHistory: [],
           notes: validated.notes || null,
         },
-        commissionId
+        commissionId,
+        tx
       );
-    } catch (err) {
-      await this.uniqueLockRepo.releaseLock('commission_reference', commissionRef, commissionId);
-      throw err;
-    }
 
-    // 2. Mettre à jour le lot
-    let updatedBatch: TicketBatchEntity;
-    try {
-      updatedBatch = await this.batchRepo.update(batch.id, {
-        status: targetStatus,
-        discrepancyAmountXOF: totalDiscrepancy,
-        dueAmountXOF: reconciliation.dueAmountXOF,
-        reconciledByUserId: context.actorId,
-        reconciledAt: now,
-        closedByUserId: context.actorId,
-        closedAt: now,
-        settledByUserId: isSettled ? context.actorId : null,
-        settledAt: isSettled ? now : null,
-      });
-    } catch (error) {
-      // Si la mise à jour du lot échoue, supprimer la commission et libérer le verrou
-      try {
-        await this.commissionRepo.delete(commission.id);
-      } catch (delErr) {
-        // Log de suppression silencieux
-      }
-      await this.uniqueLockRepo.releaseLock('commission_reference', commissionRef, commissionId);
-      throw error;
-    }
+      const updatedBatch = await this.batchRepo.update(
+        batch.id,
+        {
+          status: targetStatus,
+          discrepancyAmountXOF: totalDiscrepancy,
+          dueAmountXOF: reconciliation.dueAmountXOF,
+          reconciledByUserId: context.actorId,
+          reconciledAt: now,
+          closedByUserId: context.actorId,
+          closedAt: now,
+          settledByUserId: isSettled ? context.actorId : null,
+          settledAt: isSettled ? now : null,
+        },
+        tx,
+        batch
+      );
 
-    await this.auditLogRepo.createLog({
-      action: 'batch.close_reconciled',
-      actorId: context.actorId,
-      actorRole: context.actorRole,
-      targetEntity: 'ticket_batches',
-      targetId: batch.id,
-      changes: {
-        before: { status: batch.status },
-        after: { status: targetStatus, commissionId: commission.id, approvedDiscrepancy: validated.approvedDiscrepancyAmountXOF },
-      },
-      ipAddress: context.ipAddress ?? null,
-      userAgent: context.userAgent ?? null,
+      await this.auditLogRepo.createLog(
+        {
+          action: 'batch.close_reconciled',
+          actorId: context.actorId,
+          actorRole: context.actorRole,
+          targetEntity: 'ticket_batches',
+          targetId: batch.id,
+          changes: {
+            before: { status: batch.status },
+            after: {
+              status: targetStatus,
+              commissionId: commission.id,
+              approvedDiscrepancy: validated.approvedDiscrepancyAmountXOF,
+            },
+          },
+          ipAddress: context.ipAddress ?? null,
+          userAgent: context.userAgent ?? null,
+        },
+        tx
+      );
+
+      return { batch: updatedBatch, commission };
     });
-
-    return { batch: updatedBatch, commission };
   }
 
   /**
    * Enregistre un versement de commission (total ou partiel).
+   * Transaction Firestore multi-documents atomique avec idempotence stricte.
    */
   async payoutCommission(
     commissionId: string,
@@ -636,19 +870,118 @@ export class BatchService {
     this.requireSuperAdmin(context);
     const validated = payoutCommissionSchema.parse(input);
 
+    if (this.transactionRunner) {
+      return this.transactionRunner.runTransaction(async (tx) => {
+        // 1. Lectures préalables (Reads before writes)
+        const commission = await this.commissionRepo.findById(commissionId, tx);
+        if (!commission) {
+          throw new NotFoundError(`Commission introuvable avec l'identifiant ${commissionId}`);
+        }
+
+        // 2. Détection d'un rejeu idempotent sur l'historique inaltérable
+        const normPaymentId = validated.payoutPaymentId.trim().toUpperCase();
+        const existingPayout = commission.payoutHistory.find(
+          (p) => p.paymentId.trim().toUpperCase() === normPaymentId
+        );
+
+        if (existingPayout) {
+          if (existingPayout.amountXOF === validated.amountXOF) {
+            // Rejeu idempotent exact : renvoyer l'état existant sans double débit
+            return { commission, payoutRecord: existingPayout };
+          }
+          throw new ConflictError(
+            `Le versement avec la référence "${validated.payoutPaymentId}" a déjà été enregistré pour cette commission avec un montant différent (${existingPayout.amountXOF} FCFA vs ${validated.amountXOF} FCFA)`
+          );
+        }
+
+        // 3. Verrou d'unicité global durable sur la référence de paiement de versement
+        const lockAcquired = await this.uniqueLockRepo.acquireLock(
+          'payout_payment_id',
+          validated.payoutPaymentId,
+          commission.id,
+          tx
+        );
+        if (!lockAcquired) {
+          throw new ConflictError(
+            `La référence de paiement de versement "${validated.payoutPaymentId}" est déjà utilisée pour un autre versement`
+          );
+        }
+
+        // Lecture préalable du lot associé
+        const batch = await this.batchRepo.findById(commission.batchId, tx);
+
+        const validation = validateCommissionPayout(commission, validated.amountXOF);
+        const now = new Date();
+        const payoutRecord: CommissionPayoutRecord = {
+          payoutId: generateEntityId('PAYOUT'),
+          amountXOF: validated.amountXOF,
+          paymentId: normPaymentId,
+          paidAt: now,
+          paidByUserId: context.actorId,
+        };
+
+        // 4. Écritures atomiques multi-documents
+        const updatedCommission = await this.commissionRepo.update(
+          commission.id,
+          {
+            paidAmountXOF: validation.newPaidAmountXOF,
+            remainingAmountXOF: validation.newRemainingAmountXOF,
+            status: validation.newStatus,
+            payoutHistory: [...commission.payoutHistory, payoutRecord],
+          },
+          tx,
+          commission
+        );
+
+        if (batch) {
+          const newCommissionPaid = batch.commissionPaidXOF + validated.amountXOF;
+          const isBatchSettled = validation.newStatus === 'paid_out' && batch.dueAmountXOF === 0;
+
+          await this.batchRepo.update(
+            batch.id,
+            {
+              commissionPaidXOF: newCommissionPaid,
+              status: isBatchSettled ? 'settled' : batch.status,
+              settledAt: isBatchSettled ? now : null,
+              settledByUserId: isBatchSettled ? context.actorId : null,
+            },
+            tx,
+            batch
+          );
+        }
+
+        await this.auditLogRepo.createLog(
+          {
+            action: 'commission.payout',
+            actorId: context.actorId,
+            actorRole: context.actorRole,
+            targetEntity: 'commissions',
+            targetId: commission.id,
+            changes: {
+              after: payoutRecord as unknown as Record<string, unknown>,
+            },
+            ipAddress: context.ipAddress ?? null,
+            userAgent: context.userAgent ?? null,
+          },
+          tx
+        );
+
+        return { commission: updatedCommission, payoutRecord };
+      });
+    }
+
+    // Mode séquentiel avec compensation (fallback sans TransactionRunner)
     const commission = await this.commissionRepo.findById(commissionId);
     if (!commission) {
       throw new NotFoundError(`Commission introuvable avec l'identifiant ${commissionId}`);
     }
 
-    // 1. Vérifier si ce versement a déjà été enregistré sur cette commission
     if (commission.payoutHistory.some((p) => p.paymentId === validated.payoutPaymentId)) {
       throw new ConflictError(
         `Le versement avec la référence "${validated.payoutPaymentId}" a déjà été enregistré pour cette commission`
       );
     }
 
-    // 2. Verrou d'unicité global sur la référence de paiement de versement
     const lockAcquired = await this.uniqueLockRepo.acquireLock(
       'payout_payment_id',
       validated.payoutPaymentId,
@@ -661,7 +994,6 @@ export class BatchService {
     }
 
     const validation = validateCommissionPayout(commission, validated.amountXOF);
-
     const now = new Date();
     const payoutRecord: CommissionPayoutRecord = {
       payoutId: generateEntityId('PAYOUT'),
@@ -680,7 +1012,6 @@ export class BatchService {
         payoutHistory: [...commission.payoutHistory, payoutRecord],
       });
 
-      // Mettre à jour le batch lié
       const batch = await this.batchRepo.findById(commission.batchId);
       if (batch) {
         const newCommissionPaid = batch.commissionPaidXOF + validated.amountXOF;
@@ -694,7 +1025,6 @@ export class BatchService {
         });
       }
     } catch (error) {
-      // Rollback de la commission pour restaurer le solde et l'historique exacts
       try {
         await this.commissionRepo.update(commission.id, {
           paidAmountXOF: commission.paidAmountXOF,
@@ -702,9 +1032,7 @@ export class BatchService {
           status: commission.status,
           payoutHistory: commission.payoutHistory,
         });
-      } catch (rollbackErr) {
-        // Silencieux pour propager l'erreur d'origine
-      }
+      } catch (rollbackErr) {}
       await this.uniqueLockRepo.releaseLock('payout_payment_id', validated.payoutPaymentId, commission.id);
       throw error;
     }
@@ -727,6 +1055,7 @@ export class BatchService {
 
   /**
    * Gestion du retour et de la désactivation contrôlée de tickets physiques invendus.
+   * Transaction Firestore atomique, traçabilité durable dans returnHistory et protection anti-rejeu.
    */
   async returnUnsoldTickets(
     batchId: string,
@@ -739,6 +1068,126 @@ export class BatchService {
       throw new BadRequestError('Le nombre de tickets retournés doit être un entier positif');
     }
 
+    if (this.transactionRunner) {
+      return this.transactionRunner.runTransaction(async (tx) => {
+        // 1. Lecture transactionnelle préalable (Read before write)
+        const batch = await this.batchRepo.findById(batchId, tx);
+        if (!batch) {
+          throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
+        }
+
+        if (batch.status !== 'assigned' && batch.status !== 'in_reconciliation') {
+          throw new BadRequestError(
+            `Impossible de retourner des tickets sur un lot au statut "${batch.status}". Le lot doit être au statut "assigned" ou "in_reconciliation"`
+          );
+        }
+
+        // 2. Détection d'un rejeu idempotent sur l'historique durable
+        if (input.returnReference) {
+          const normRef = input.returnReference.trim().toUpperCase();
+          const existingReturn = (batch.returnHistory || []).find(
+            (r) => r.returnReference && r.returnReference.trim().toUpperCase() === normRef
+          );
+
+          if (existingReturn) {
+            if (existingReturn.returnedCount === input.returnedCount) {
+              // Rejeu idempotent exact : renvoyer le lot sans modification
+              return batch;
+            }
+            throw new ConflictError(
+              `Conflit d'idempotence : la référence de retour "${input.returnReference}" a déjà été traitée avec un nombre de tickets différent (${existingReturn.returnedCount} vs ${input.returnedCount})`
+            );
+          }
+
+          // Verrouillage durable d'unicité
+          const lockAcquired = await this.uniqueLockRepo.acquireLock(
+            'returned_tickets_ref',
+            input.returnReference,
+            batch.id,
+            tx
+          );
+          if (!lockAcquired) {
+            throw new ConflictError(
+              `La référence de retour "${input.returnReference}" a déjà été traitée pour un retour de tickets`
+            );
+          }
+        }
+
+        const newDisabled = batch.ticketsDisabledCount + input.returnedCount;
+        if (newDisabled > batch.quantity) {
+          throw new BadRequestError(
+            `Le nombre total de tickets désactivés (${newDisabled}) ne peut pas dépasser la quantité du lot (${batch.quantity})`
+          );
+        }
+
+        if (batch.ticketsSoldKnownCount + newDisabled > batch.quantity) {
+          throw new BadRequestError(
+            `Le nombre cumulé de tickets vendus (${batch.ticketsSoldKnownCount}) et désactivés/retournés (${newDisabled}) dépasse la quantité totale du lot (${batch.quantity})`
+          );
+        }
+
+        // Régularisation financière : la valeur des tickets retournés réduit le montant nominal exigible
+        const returnedValueXOF = input.returnedCount * batch.planSnapshot.priceAmountXOF;
+        if (returnedValueXOF > batch.dueAmountXOF) {
+          throw new BadRequestError(
+            `La valeur des tickets retournés (${returnedValueXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
+          );
+        }
+
+        const newDiscrepancy = batch.discrepancyAmountXOF + returnedValueXOF;
+        const newDue = Math.max(0, batch.totalNominalValueXOF - (batch.collectedAmountXOF + newDiscrepancy));
+        const now = new Date();
+
+        const newReturnRecord: BatchReturnRecord = {
+          returnId: generateEntityId('RET'),
+          returnReference: input.returnReference ? input.returnReference.trim().toUpperCase() : null,
+          returnedCount: input.returnedCount,
+          returnedValueXOF,
+          reason: input.reason,
+          returnedAt: now,
+          returnedByUserId: context.actorId,
+        };
+
+        // 3. Écritures atomiques
+        const updated = await this.batchRepo.update(
+          batch.id,
+          {
+            ticketsDisabledCount: newDisabled,
+            discrepancyAmountXOF: newDiscrepancy,
+            dueAmountXOF: newDue,
+            status: 'in_reconciliation',
+            returnHistory: [...(batch.returnHistory || []), newReturnRecord],
+          },
+          tx,
+          batch
+        );
+
+        await this.auditLogRepo.createLog(
+          {
+            action: 'batch.return_unsold_tickets',
+            actorId: context.actorId,
+            actorRole: context.actorRole,
+            targetEntity: 'ticket_batches',
+            targetId: batch.id,
+            changes: {
+              after: {
+                returnedCount: input.returnedCount,
+                returnedValueXOF,
+                reason: input.reason,
+                returnReference: input.returnReference || null,
+              },
+            },
+            ipAddress: context.ipAddress ?? null,
+            userAgent: context.userAgent ?? null,
+          },
+          tx
+        );
+
+        return updated;
+      });
+    }
+
+    // Mode séquentiel avec compensation (fallback sans TransactionRunner)
     const batch = await this.batchRepo.findById(batchId);
     if (!batch) {
       throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
@@ -763,7 +1212,6 @@ export class BatchService {
       );
     }
 
-    // Régularisation financière : la valeur des tickets retournés réduit le montant nominal exigible
     const returnedValueXOF = input.returnedCount * batch.planSnapshot.priceAmountXOF;
     if (returnedValueXOF > batch.dueAmountXOF) {
       throw new BadRequestError(
@@ -771,7 +1219,6 @@ export class BatchService {
       );
     }
 
-    // Verrouillage de la référence de retour si fournie (anti-rejeu)
     if (input.returnReference) {
       const lockAcquired = await this.uniqueLockRepo.acquireLock(
         'returned_tickets_ref',
@@ -795,6 +1242,18 @@ export class BatchService {
         discrepancyAmountXOF: newDiscrepancy,
         dueAmountXOF: newDue,
         status: 'in_reconciliation',
+        returnHistory: [
+          ...(batch.returnHistory || []),
+          {
+            returnId: generateEntityId('RET'),
+            returnReference: input.returnReference || null,
+            returnedCount: input.returnedCount,
+            returnedValueXOF,
+            reason: input.reason,
+            returnedAt: new Date(),
+            returnedByUserId: context.actorId,
+          },
+        ],
       });
     } catch (error) {
       if (input.returnReference) {

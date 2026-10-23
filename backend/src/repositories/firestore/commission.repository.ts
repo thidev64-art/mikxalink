@@ -15,8 +15,9 @@ export class FirestoreCommissionRepository
     return this.findWhere('vendorId', '==', vendorId);
   }
 
-  async findByBatchId(batchId: string): Promise<CommissionEntity | null> {
-    const commissions = await this.findWhere('batchId', '==', batchId, 1);
-    return commissions.length > 0 ? commissions[0] : null;
+  async findByBatchId(batchId: string, tx?: admin.firestore.Transaction): Promise<CommissionEntity | null> {
+    const query = this.collection.where('batchId', '==', batchId).limit(1);
+    const snapshot = tx ? await tx.get(query) : await query.get();
+    return snapshot.docs.length > 0 ? this.mapDoc(snapshot.docs[0]) : null;
   }
 }

@@ -19,11 +19,16 @@ export class FirestoreUniqueLockRepository implements IUniqueLockRepository {
     return this.db.collection(this.collectionName);
   }
 
-  async acquireLock(entityType: string, value: string, entityId: string): Promise<boolean> {
+  async acquireLock(
+    entityType: string,
+    value: string,
+    entityId: string,
+    tx?: admin.firestore.Transaction
+  ): Promise<boolean> {
     const lockId = buildUniqueLockId(entityType as any, value);
     const lockRef = this.collection.doc(lockId);
 
-    return this.db.runTransaction(async (transaction) => {
+    const execute = async (transaction: admin.firestore.Transaction) => {
       const lockDoc = await transaction.get(lockRef);
       if (lockDoc.exists) {
         const data = lockDoc.data();
@@ -43,12 +48,34 @@ export class FirestoreUniqueLockRepository implements IUniqueLockRepository {
       });
 
       return true;
-    });
+    };
+
+    if (tx) {
+      return execute(tx);
+    }
+    return this.db.runTransaction(execute);
   }
 
-  async releaseLock(entityType: string, value: string, entityId?: string): Promise<void> {
+  async releaseLock(
+    entityType: string,
+    value: string,
+    entityId?: string,
+    tx?: admin.firestore.Transaction
+  ): Promise<void> {
     const lockId = buildUniqueLockId(entityType as any, value);
     const docRef = this.collection.doc(lockId);
+    if (tx) {
+      if (entityId) {
+        const doc = await tx.get(docRef);
+        if (doc.exists && doc.data()?.entityId === entityId) {
+          tx.delete(docRef);
+        }
+      } else {
+        tx.delete(docRef);
+      }
+      return;
+    }
+
     if (entityId) {
       await this.db.runTransaction(async (transaction) => {
         const doc = await transaction.get(docRef);
@@ -61,9 +88,14 @@ export class FirestoreUniqueLockRepository implements IUniqueLockRepository {
     }
   }
 
-  async getLockOwner(entityType: string, value: string): Promise<string | null> {
+  async getLockOwner(
+    entityType: string,
+    value: string,
+    tx?: admin.firestore.Transaction
+  ): Promise<string | null> {
     const lockId = buildUniqueLockId(entityType as any, value);
-    const doc = await this.collection.doc(lockId).get();
+    const docRef = this.collection.doc(lockId);
+    const doc = tx ? await tx.get(docRef) : await docRef.get();
     if (!doc.exists) {
       return null;
     }

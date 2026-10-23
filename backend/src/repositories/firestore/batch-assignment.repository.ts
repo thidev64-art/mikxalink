@@ -11,9 +11,10 @@ export class FirestoreBatchAssignmentRepository
     super('batch_assignments', customDb);
   }
 
-  async findByBatchId(batchId: string): Promise<BatchAssignmentEntity | null> {
-    const assignments = await this.findWhere('batchId', '==', batchId, 1);
-    return assignments.length > 0 ? assignments[0] : null;
+  async findByBatchId(batchId: string, tx?: admin.firestore.Transaction): Promise<BatchAssignmentEntity | null> {
+    const query = this.collection.where('batchId', '==', batchId).limit(1);
+    const snapshot = tx ? await tx.get(query) : await query.get();
+    return snapshot.docs.length > 0 ? this.mapDoc(snapshot.docs[0]) : null;
   }
 
   async findByVendorId(vendorId: string): Promise<BatchAssignmentEntity[]> {

@@ -14,6 +14,7 @@ import {
   IAuditLogRepository,
   IIdempotencyRepository,
   IUniqueLockRepository,
+  ITransactionRunner,
 } from '../../repositories/interfaces/repository.interfaces';
 import {
   PlanEntity,
@@ -39,16 +40,16 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
 {
   protected items = new Map<string, T>();
 
-  async findById(id: string): Promise<T | null> {
+  async findById(id: string, _tx?: any): Promise<T | null> {
     const item = this.items.get(id);
     return item ? { ...item } : null;
   }
 
-  async findAll(limit = 100): Promise<T[]> {
+  async findAll(limit = 100, _tx?: any): Promise<T[]> {
     return Array.from(this.items.values()).slice(0, limit);
   }
 
-  async create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string): Promise<T> {
+  async create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string, _tx?: any): Promise<T> {
     const id = customId || generateEntityId('ITEM');
     const now = new Date();
     const item = {
@@ -62,7 +63,7 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
     return { ...item };
   }
 
-  async update(id: string, data: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<T> {
+  async update(id: string, data: Partial<Omit<T, 'id' | 'createdAt'>>, _tx?: any, _currentSnapshot?: T): Promise<T> {
     const existing = this.items.get(id);
     if (!existing) {
       throw new Error(`Document avec l'identifiant ${id} introuvable`);
@@ -78,12 +79,24 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
     return { ...updated };
   }
 
-  async delete(id: string): Promise<boolean> {
+  async delete(id: string, _tx?: any): Promise<boolean> {
     return this.items.delete(id);
   }
 
   clear(): void {
     this.items.clear();
+  }
+
+  snapshot(): Map<string, T> {
+    const snap = new Map<string, T>();
+    for (const [k, v] of this.items.entries()) {
+      snap.set(k, JSON.parse(JSON.stringify(v)));
+    }
+    return snap;
+  }
+
+  restore(snap: Map<string, T>): void {
+    this.items = snap;
   }
 }
 
@@ -123,7 +136,7 @@ export class InMemoryBatchAssignmentRepository
   extends InMemoryBaseRepository<BatchAssignmentEntity>
   implements IBatchAssignmentRepository
 {
-  async findByBatchId(batchId: string): Promise<BatchAssignmentEntity | null> {
+  async findByBatchId(batchId: string, _tx?: any): Promise<BatchAssignmentEntity | null> {
     const item = Array.from(this.items.values()).find((a) => a.batchId === batchId);
     return item ? { ...item } : null;
   }
@@ -194,7 +207,7 @@ export class InMemoryCommissionRepository
     return Array.from(this.items.values()).filter((c) => c.vendorId === vendorId);
   }
 
-  async findByBatchId(batchId: string): Promise<CommissionEntity | null> {
+  async findByBatchId(batchId: string, _tx?: any): Promise<CommissionEntity | null> {
     const item = Array.from(this.items.values()).find((c) => c.batchId === batchId);
     return item ? { ...item } : null;
   }
@@ -254,7 +267,10 @@ export class InMemoryVendorRepository
 export class InMemoryAuditLogRepository implements IAuditLogRepository {
   private logs: AuditLogEntity[] = [];
 
-  async createLog(log: Omit<AuditLogEntity, 'id' | 'timestamp'>): Promise<AuditLogEntity> {
+  async createLog(
+    log: Omit<AuditLogEntity, 'id' | 'timestamp'>,
+    _tx?: any
+  ): Promise<AuditLogEntity> {
     const entry: AuditLogEntity = {
       ...log,
       id: generateEntityId('AUD'),
@@ -263,6 +279,14 @@ export class InMemoryAuditLogRepository implements IAuditLogRepository {
     };
     this.logs.push(entry);
     return { ...entry };
+  }
+
+  snapshot(): AuditLogEntity[] {
+    return [...this.logs];
+  }
+
+  restore(snap: AuditLogEntity[]): void {
+    this.logs = snap;
   }
 
   async findByTarget(targetEntity: string, targetId: string, limit = 50): Promise<AuditLogEntity[]> {
@@ -366,7 +390,12 @@ export class InMemoryIdempotencyRepository implements IIdempotencyRepository {
 export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
   private locks = new Map<string, { entityId: string; lockedAt: Date }>();
 
-  async acquireLock(entityType: string, value: string, entityId: string): Promise<boolean> {
+  async acquireLock(
+    entityType: string,
+    value: string,
+    entityId: string,
+    _tx?: any
+  ): Promise<boolean> {
     const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
     const existing = this.locks.get(lockKey);
     if (existing) {
@@ -380,7 +409,12 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
     return true;
   }
 
-  async releaseLock(entityType: string, value: string, entityId?: string): Promise<void> {
+  async releaseLock(
+    entityType: string,
+    value: string,
+    entityId?: string,
+    _tx?: any
+  ): Promise<void> {
     const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
     if (entityId) {
       const existing = this.locks.get(lockKey);
@@ -392,7 +426,11 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
     }
   }
 
-  async getLockOwner(entityType: string, value: string): Promise<string | null> {
+  async getLockOwner(
+    entityType: string,
+    value: string,
+    _tx?: any
+  ): Promise<string | null> {
     const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
     const lock = this.locks.get(lockKey);
     return lock ? lock.entityId : null;
@@ -400,5 +438,49 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
 
   clear(): void {
     this.locks.clear();
+  }
+
+  snapshot(): Map<string, { entityId: string; lockedAt: Date }> {
+    return new Map(this.locks);
+  }
+
+  restore(snap: Map<string, { entityId: string; lockedAt: Date }>): void {
+    this.locks = snap;
+  }
+}
+
+export interface IInMemoryTransactable {
+  snapshot(): any;
+  restore(snap: any): void;
+}
+
+export class InMemoryTransactionRunner implements ITransactionRunner {
+  private repos: IInMemoryTransactable[] = [];
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(repos: IInMemoryTransactable[] = []) {
+    this.repos = repos;
+  }
+
+  register(repo: IInMemoryTransactable): void {
+    this.repos.push(repo);
+  }
+
+  async runTransaction<T>(updateFunction: (tx: any) => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.queue = this.queue.then(async () => {
+        const snapshots = this.repos.map((r) => ({ repo: r, data: r.snapshot() }));
+        try {
+          const tx = { isTransaction: true };
+          const result = await updateFunction(tx);
+          resolve(result);
+        } catch (err) {
+          for (const { repo, data } of snapshots) {
+            repo.restore(data);
+          }
+          reject(err);
+        }
+      });
+    });
   }
 }

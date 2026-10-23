@@ -109,6 +109,25 @@ export type TicketBatchStatus =
   | 'settled'
   | 'cancelled';
 
+export interface BatchCollectionRecord {
+  collectionId: string;
+  paymentReference: string;
+  amountXOF: number;
+  collectedAt: Date;
+  collectedByUserId: string;
+  notes?: string | null;
+}
+
+export interface BatchReturnRecord {
+  returnId: string;
+  returnReference?: string | null;
+  returnedCount: number;
+  returnedValueXOF: number;
+  reason: string;
+  returnedAt: Date;
+  returnedByUserId: string;
+}
+
 export interface TicketBatchEntity extends BaseDomainEntity {
   batchNumber: string; // Ex: LOT-2026-0001
   planId: string;
@@ -144,6 +163,10 @@ export interface TicketBatchEntity extends BaseDomainEntity {
   closedAt: Date | null;
   settledByUserId: string | null;
   settledAt: Date | null;
+
+  // Historique financier et traçabilité durable (Mission 04.2)
+  collectionHistory: BatchCollectionRecord[];
+  returnHistory: BatchReturnRecord[];
 }
 
 // -------------------------------------------------------------

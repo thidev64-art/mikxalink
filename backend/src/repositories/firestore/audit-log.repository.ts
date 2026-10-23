@@ -22,7 +22,8 @@ export class FirestoreAuditLogRepository implements IAuditLogRepository {
   }
 
   async createLog(
-    log: Omit<AuditLogEntity, 'id' | 'timestamp'>
+    log: Omit<AuditLogEntity, 'id' | 'timestamp'>,
+    tx?: admin.firestore.Transaction
   ): Promise<AuditLogEntity> {
     const now = new Date();
     const docRef = this.collection.doc();
@@ -43,7 +44,11 @@ export class FirestoreAuditLogRepository implements IAuditLogRepository {
       timestamp: now,
     };
 
-    await docRef.set(entity);
+    if (tx) {
+      tx.set(docRef, entity);
+    } else {
+      await docRef.set(entity);
+    }
     return entity;
   }
 
