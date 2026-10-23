@@ -1,0 +1,40 @@
+/**
+ * TikWiFi - Types communs du domaine métier
+ */
+
+export type Currency = 'XOF';
+
+export type UserRole = 'super_admin' | 'vendor' | 'client' | 'system';
+
+export interface BaseDomainEntity {
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type TimeAccountingMode = 'calendar_validity' | 'accumulated_uptime';
+
+export type TicketOriginType = 'physical_batch' | 'online_direct';
+
+export type CommissionRuleType = 'fixed_per_batch' | 'percentage' | 'fixed_per_ticket';
+
+export type CommissionTriggerEvent = 'on_settlement' | 'per_ticket_consumed' | 'hybrid';
+
+export interface PlanSnapshot {
+  planId: string;
+  planName: string;
+  priceAmountXOF: number;
+  timeAccountingMode: TimeAccountingMode;
+  durationMinutes: number;
+  calendarExpiryAfterFirstLoginMinutes?: number | null;
+  rateLimit: string;
+  mikrotikProfile: string;
+}
+
+export interface CommissionRuleSnapshot {
+  ruleType: CommissionRuleType;
+  ruleValue: number;
+  expectedCommissionAmountXOF: number;
+  triggerEvent: CommissionTriggerEvent;
+  description: string;
+}

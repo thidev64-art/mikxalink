@@ -1,0 +1,93 @@
+import {
+  RouterEntity,
+  WifiZoneEntity,
+  PointOfSaleEntity,
+  VendorEntity,
+  PlanEntity,
+  TicketBatchEntity,
+  BatchAssignmentEntity,
+  TicketEntity,
+  SaleEntity,
+  PaymentEntity,
+  CommissionEntity,
+  AuditLogEntity,
+  IdempotencyKeyEntity,
+} from '../../domain/types';
+
+export interface IBaseRepository<T> {
+  findById(id: string): Promise<T | null>;
+  findAll(limit?: number): Promise<T[]>;
+  create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string): Promise<T>;
+  update(id: string, data: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<T>;
+  delete(id: string): Promise<boolean>;
+}
+
+export interface IPlanRepository extends IBaseRepository<PlanEntity> {
+  findActive(): Promise<PlanEntity[]>;
+  findByMikrotikProfile(profile: string): Promise<PlanEntity | null>;
+}
+
+export interface ITicketBatchRepository extends IBaseRepository<TicketBatchEntity> {
+  findByPointOfSaleId(pointOfSaleId: string): Promise<TicketBatchEntity[]>;
+  findByBatchNumber(batchNumber: string): Promise<TicketBatchEntity | null>;
+  findByVendorId(vendorId: string): Promise<TicketBatchEntity[]>;
+}
+
+export interface IBatchAssignmentRepository extends IBaseRepository<BatchAssignmentEntity> {
+  findByBatchId(batchId: string): Promise<BatchAssignmentEntity | null>;
+  findByVendorId(vendorId: string): Promise<BatchAssignmentEntity[]>;
+}
+
+export interface ITicketRepository extends IBaseRepository<TicketEntity> {
+  findByCode(code: string): Promise<TicketEntity | null>;
+  findByBatchId(batchId: string): Promise<TicketEntity[]>;
+  findByOriginPointOfSaleId(pointOfSaleId: string): Promise<TicketEntity[]>;
+}
+
+export interface ISaleRepository extends IBaseRepository<SaleEntity> {
+  findBySaleNumber(saleNumber: string): Promise<SaleEntity | null>;
+  findByPaymentId(paymentId: string): Promise<SaleEntity | null>;
+}
+
+export interface IPaymentRepository extends IBaseRepository<PaymentEntity> {
+  findByIdempotencyKey(key: string): Promise<PaymentEntity | null>;
+  findByPaymentReference(reference: string): Promise<PaymentEntity | null>;
+  findByProviderTransactionId(providerTxId: string): Promise<PaymentEntity | null>;
+}
+
+export interface ICommissionRepository extends IBaseRepository<CommissionEntity> {
+  findByVendorId(vendorId: string): Promise<CommissionEntity[]>;
+  findByBatchId(batchId: string): Promise<CommissionEntity | null>;
+}
+
+export interface IRouterRepository extends IBaseRepository<RouterEntity> {
+  findByIpAddress(ipAddress: string): Promise<RouterEntity | null>;
+  findOnline(): Promise<RouterEntity[]>;
+}
+
+export interface IPointOfSaleRepository extends IBaseRepository<PointOfSaleEntity> {
+  findByZoneId(zoneId: string): Promise<PointOfSaleEntity[]>;
+  findByVendorId(vendorId: string): Promise<PointOfSaleEntity[]>;
+}
+
+export interface IWifiZoneRepository extends IBaseRepository<WifiZoneEntity> {
+  findActive(): Promise<WifiZoneEntity[]>;
+}
+
+export interface IVendorRepository extends IBaseRepository<VendorEntity> {
+  findByUserId(userId: string): Promise<VendorEntity | null>;
+  findByPhone(phone: string): Promise<VendorEntity | null>;
+}
+
+export interface IAuditLogRepository {
+  createLog(log: Omit<AuditLogEntity, 'id' | 'timestamp'>): Promise<AuditLogEntity>;
+  findByTarget(targetEntity: string, targetId: string, limit?: number): Promise<AuditLogEntity[]>;
+  findByActor(actorId: string, limit?: number): Promise<AuditLogEntity[]>;
+}
+
+export interface IIdempotencyRepository {
+  acquireKey(key: string, operationType: string, expiresInSeconds?: number): Promise<boolean>;
+  completeKey(key: string, resourceId: string, responsePayload?: Record<string, unknown>): Promise<void>;
+  failKey(key: string): Promise<void>;
+  getKey(key: string): Promise<IdempotencyKeyEntity | null>;
+}

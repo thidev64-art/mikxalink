@@ -1,0 +1,71 @@
+import { z } from 'zod';
+
+export const commissionRuleSchema = z.object({
+  ruleType: z.enum(['fixed_per_batch', 'percentage', 'fixed_per_ticket'], {
+    errorMap: () => ({ message: 'Type de règle de commission invalide' }),
+  }),
+  ruleValue: z
+    .number()
+    .nonnegative('La valeur de la règle de commission ne peut pas être négative'),
+  expectedCommissionAmountXOF: z
+    .number()
+    .int('Le montant de commission attendu doit être un entier')
+    .nonnegative('Le montant de commission attendu ne peut pas être négatif'),
+  triggerEvent: z.enum(['on_settlement', 'per_ticket_consumed', 'hybrid'], {
+    errorMap: () => ({ message: 'Événement déclencheur de commission invalide' }),
+  }),
+  description: z.string().min(1).max(255),
+});
+
+export const planSnapshotSchema = z.object({
+  planId: z.string().min(1),
+  planName: z.string().min(1),
+  priceAmountXOF: z.number().int().positive(),
+  timeAccountingMode: z.enum(['calendar_validity', 'accumulated_uptime']),
+  durationMinutes: z.number().int().positive(),
+  calendarExpiryAfterFirstLoginMinutes: z.number().int().positive().nullable().optional(),
+  rateLimit: z.string().min(1),
+  mikrotikProfile: z.string().min(1),
+});
+
+export const createTicketBatchSchema = z
+  .object({
+    planId: z.string().min(1, 'L\'identifiant du forfait est obligatoire'),
+    pointOfSaleId: z.string().min(1, 'Le rattachement à un point de vente est obligatoire'),
+    quantity: z
+      .number({ invalid_type_error: 'La quantité doit être un nombre' })
+      .int('La quantité doit être un nombre entier')
+      .positive('La quantité doit être strictement positive')
+      .max(1000, 'Un lot ne peut pas dépasser 1000 tickets par génération'),
+    commissionRule: commissionRuleSchema,
+    assignedVendorId: z.string().nullable().optional(),
+  });
+
+export const assignBatchSchema = z.object({
+  pointOfSaleId: z.string().min(1, 'Le point de vente est obligatoire'),
+  vendorId: z.string().min(1, 'Le vendeur est obligatoire'),
+  notes: z.string().max(500).nullable().optional(),
+});
+
+export const recordBatchCollectionSchema = z.object({
+  collectedAmountXOF: z
+    .number()
+    .int('Le montant encaissé doit être un entier')
+    .positive('Le montant encaissé doit être strictement positif'),
+  paymentReference: z.string().min(1, 'La référence de paiement est obligatoire'),
+  notes: z.string().max(500).nullable().optional(),
+});
+
+export const recordCommissionPayoutSchema = z.object({
+  amountXOF: z
+    .number()
+    .int('Le montant versé doit être un entier')
+    .positive('Le montant versé doit être strictement positif'),
+  payoutPaymentId: z.string().min(1, 'La référence de transaction de versement est obligatoire'),
+  notes: z.string().max(500).nullable().optional(),
+});
+
+export type CreateTicketBatchInput = z.infer<typeof createTicketBatchSchema>;
+export type AssignBatchInput = z.infer<typeof assignBatchSchema>;
+export type RecordBatchCollectionInput = z.infer<typeof recordBatchCollectionSchema>;
+export type RecordCommissionPayoutInput = z.infer<typeof recordCommissionPayoutSchema>;

@@ -1,0 +1,300 @@
+import {
+  BaseDomainEntity,
+  Currency,
+  PlanSnapshot,
+  CommissionRuleSnapshot,
+  TimeAccountingMode,
+  TicketOriginType,
+  UserRole,
+} from './common';
+
+// -------------------------------------------------------------
+// 1. ROUTEURS (routers)
+// -------------------------------------------------------------
+export type RouterStatus = 'online' | 'offline' | 'unreachable' | 'maintenance';
+export type RouterOSVersion = 'v6' | 'v7';
+
+export interface RouterEntity extends BaseDomainEntity {
+  name: string;
+  ipAddress: string;
+  apiPort: number;
+  rosVersion: RouterOSVersion;
+  status: RouterStatus;
+  lastSeenAt: Date | null;
+  zoneIds: string[];
+  credentialsEncrypted: string;
+  macAddress: string | null;
+  model: string | null;
+  uptimeSeconds: number | null;
+  notes: string | null;
+}
+
+// -------------------------------------------------------------
+// 2. ZONES WI-FI (wifi_zones)
+// -------------------------------------------------------------
+export type WifiZoneStatus = 'active' | 'inactive';
+
+export interface WifiZoneEntity extends BaseDomainEntity {
+  name: string;
+  description: string | null;
+  routerIds: string[];
+  status: WifiZoneStatus;
+}
+
+// -------------------------------------------------------------
+// 3. POINTS DE VENTE (points_of_sale)
+// -------------------------------------------------------------
+export type PointOfSaleStatus = 'active' | 'suspended' | 'closed';
+
+export interface PointOfSaleLocation {
+  address: string;
+  city: string;
+  neighborhood?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  notes?: string | null;
+}
+
+export interface PointOfSaleEntity extends BaseDomainEntity {
+  name: string;
+  zoneId: string;
+  assignedVendorId: string | null;
+  location: PointOfSaleLocation;
+  status: PointOfSaleStatus;
+}
+
+// -------------------------------------------------------------
+// 4. VENDEURS (vendors)
+// -------------------------------------------------------------
+export type VendorStatus = 'active' | 'suspended' | 'inactive';
+
+export interface VendorEntity extends BaseDomainEntity {
+  userId: string; // Identifiant Clerk
+  fullName: string;
+  phone: string;
+  email: string | null;
+  pointOfSaleIds: string[];
+  status: VendorStatus;
+}
+
+// -------------------------------------------------------------
+// 5. FORFAITS (plans)
+// -------------------------------------------------------------
+export type PlanStatus = 'active' | 'inactive' | 'archived';
+
+export interface PlanEntity extends BaseDomainEntity {
+  name: string;
+  description: string | null;
+  priceAmountXOF: number; // Entier positif en FCFA (ex: 100, 500, 2000)
+  currency: Currency;
+  timeAccountingMode: TimeAccountingMode; // 'calendar_validity' vs 'accumulated_uptime'
+  durationMinutes: number; // Durée principale
+  calendarExpiryAfterFirstLoginMinutes: number | null; // Limite calendaire max optionnelle pour accumulated_uptime
+  rateLimit: string; // Format MikroTik: "rx/tx" (ex: "2M/1M")
+  mikrotikProfile: string; // Nom du profil Hotspot RouterOS
+  availableOnline: boolean; // Vente directe en ligne (Mode A)
+  availablePhysical: boolean; // Vente par lot physique (Mode B)
+  status: PlanStatus;
+}
+
+// -------------------------------------------------------------
+// 6. LOTS DE TICKETS (ticket_batches)
+// -------------------------------------------------------------
+export type TicketBatchStatus =
+  | 'draft'
+  | 'generated'
+  | 'assigned'
+  | 'active'
+  | 'settled'
+  | 'closed'
+  | 'cancelled';
+
+export interface TicketBatchEntity extends BaseDomainEntity {
+  batchNumber: string; // Ex: LOT-2026-0001
+  planId: string;
+  planSnapshot: PlanSnapshot; // Fige les caractéristiques du forfait à la génération
+  pointOfSaleId: string; // Rattachement OBLIGATOIRE à un point de vente
+  quantity: number; // Nombre de tickets (ex: 100)
+
+  // Comptabilité financière séparée (Règle non-négociable Mission 03)
+  totalNominalValueXOF: number; // Valeur nominale totale (ex: 10 000 FCFA)
+  commissionRuleSnapshot: CommissionRuleSnapshot; // Règle figée au moment du lot (ex: 2 000 FCFA)
+  collectedAmountXOF: number; // Montant réellement remis par la vendeuse à la plateforme
+  dueAmountXOF: number; // Montant restant dû par la vendeuse (totalNominal - collected)
+  commissionEarnedXOF: number; // Commission acquise/débloquée selon conditions
+  commissionPaidXOF: number; // Commission effectivement versée à la vendeuse
+  discrepancyAmountXOF: number; // Écarts, pertes de tickets ou régularisations
+
+  // Compteurs d'état des tickets
+  ticketsGeneratedCount: number;
+  ticketsSoldKnownCount: number;
+  ticketsActiveCount: number;
+  ticketsExhaustedCount: number;
+  ticketsDisabledCount: number;
+
+  status: TicketBatchStatus;
+  generatedByUserId: string;
+  assignedVendorId: string | null;
+  assignedAt: Date | null;
+  settledAt: Date | null;
+  closedAt: Date | null;
+}
+
+// -------------------------------------------------------------
+// 7. ATTRIBUTIONS DE LOTS (batch_assignments)
+// -------------------------------------------------------------
+export type BatchAssignmentStatus = 'active' | 'settled' | 'revoked';
+
+export interface BatchAssignmentEntity extends BaseDomainEntity {
+  batchId: string;
+  pointOfSaleId: string;
+  vendorId: string;
+  assignedByUserId: string;
+  handoverDate: Date;
+  initialDueAmountXOF: number; // Valeur nominale initiale due par la vendeuse
+  status: BatchAssignmentStatus;
+  notes: string | null;
+}
+
+// -------------------------------------------------------------
+// 8. TICKETS HOTSPOT (tickets)
+// -------------------------------------------------------------
+export type TicketStatus =
+  | 'available'
+  | 'assigned'
+  | 'sold'
+  | 'active'
+  | 'exhausted'
+  | 'expired'
+  | 'disabled';
+
+export interface TicketEntity extends BaseDomainEntity {
+  code: string; // Identifiant de connexion unique (login)
+  password: string; // Mot de passe Hotspot
+  planId: string;
+  planSnapshot: PlanSnapshot; // Caractéristiques historiques protégées contre modifications futures
+
+  // Origine et rattachement immuables
+  originType: TicketOriginType; // 'physical_batch' | 'online_direct'
+  batchId: string | null; // Rattaché au lot (null si Mode A en ligne)
+  originPointOfSaleId: string | null; // Point de vente d'origine STRICTEMENT IMMUABLE
+
+  status: TicketStatus;
+
+  // Suivi de consommation et expiration
+  firstLoginAt: Date | null; // Première connexion observée
+  firstLoginRouterId: string | null; // Routeur de première connexion (ne modifie pas originPointOfSaleId)
+  lastSeenAt: Date | null;
+  expiresAt: Date | null; // Date d'expiration calculée (un ticket physique n'expire PAS avant 1ère connexion)
+  consumedUptimeSeconds: number; // Pour le mode temps cumulé (accumulated_uptime)
+  macAddress: string | null;
+}
+
+// -------------------------------------------------------------
+// 9. VENTES (sales)
+// -------------------------------------------------------------
+export type SaleType = 'online_direct' | 'vendor_batch_cash';
+export type BuyerType = 'client' | 'vendor';
+
+export interface SaleEntity extends BaseDomainEntity {
+  saleNumber: string; // Ex: VNT-2026-0001
+  saleType: SaleType;
+  buyerType: BuyerType;
+  buyerUserId: string | null;
+  buyerPhone: string | null;
+  pointOfSaleId: string | null;
+  batchId: string | null;
+  ticketId: string | null; // Si vente en ligne Mode A
+  nominalAmountXOF: number; // Valeur faciale
+  netAmountXOF: number; // Montant réellement perçu par la plateforme
+  currency: Currency;
+  paymentId: string; // Référence au paiement confirmé
+}
+
+// -------------------------------------------------------------
+// 10. PAIEMENTS (payments)
+// -------------------------------------------------------------
+export type PaymentProvider = 'moneyfusion' | 'cash' | 'manual_admin';
+export type PaymentStatus = 'pending' | 'confirmed' | 'failed' | 'cancelled' | 'refunded';
+export type PaymentVerifiedBy = 'server_webhook' | 'admin_manual' | 'system';
+export type PaymentPayerType = 'client' | 'vendor' | 'system';
+export type PaymentRelatedEntityType = 'sale' | 'batch' | 'commission';
+
+export interface PaymentEntity extends BaseDomainEntity {
+  paymentReference: string; // Ex: PAY-2026-0001
+  provider: PaymentProvider;
+  providerTransactionId: string | null;
+  amountXOF: number; // Entier positif
+  currency: Currency;
+  idempotencyKey: string; // Clé d'idempotence anti-doublon serveur
+  status: PaymentStatus;
+  payerType: PaymentPayerType;
+  payerPhone: string | null;
+  payerUserId: string | null;
+  confirmedAt: Date | null;
+  verifiedBy: PaymentVerifiedBy;
+  relatedEntityType: PaymentRelatedEntityType;
+  relatedEntityId: string;
+  metadata: Record<string, unknown>;
+}
+
+// -------------------------------------------------------------
+// 11. COMMISSIONS (commissions)
+// -------------------------------------------------------------
+export type CommissionStatus = 'calculated' | 'acquired' | 'paid_out' | 'cancelled';
+export type CommissionTrigger = 'batch_closure' | 'tickets_consumed' | 'manual_approval';
+
+export interface CommissionEntity extends BaseDomainEntity {
+  commissionReference: string; // Ex: COM-2026-0001
+  vendorId: string;
+  pointOfSaleId: string;
+  batchId: string;
+  nominalBatchValueXOF: number;
+  amountXOF: number; // Montant en FCFA
+  ruleSnapshot: CommissionRuleSnapshot;
+  status: CommissionStatus;
+  triggerEvent: CommissionTrigger;
+  acquiredAt: Date | null;
+  paidOutAt: Date | null;
+  payoutPaymentId: string | null; // Référence au paiement de versement
+  notes: string | null;
+}
+
+// -------------------------------------------------------------
+// 12. JOURNAL DES OPÉRATIONS (audit_logs)
+// -------------------------------------------------------------
+export interface AuditLogEntity {
+  id: string;
+  action: string; // Ex: 'batch.create', 'ticket.disable', 'payment.confirm'
+  actorId: string;
+  actorRole: UserRole;
+  targetEntity: string;
+  targetId: string;
+  changes: {
+    before?: Record<string, unknown>;
+    after?: Record<string, unknown>;
+  };
+  ipAddress: string | null;
+  userAgent: string | null;
+  timestamp: Date; // Immuable serveur
+}
+
+// -------------------------------------------------------------
+// 13. CLÉS D'IDEMPOTENCE (idempotency_keys)
+// Collection complémentaire pour la stricte idempotence financière et technique
+// -------------------------------------------------------------
+export type IdempotencyOperationType =
+  | 'payment_confirmation'
+  | 'ticket_generation'
+  | 'batch_creation'
+  | 'commission_payout';
+
+export type IdempotencyStatus = 'in_progress' | 'completed' | 'failed';
+
+export interface IdempotencyKeyEntity extends BaseDomainEntity {
+  operationType: IdempotencyOperationType;
+  status: IdempotencyStatus;
+  responsePayload: Record<string, unknown> | null;
+  resourceId: string | null;
+  expiresAt: Date;
+}
