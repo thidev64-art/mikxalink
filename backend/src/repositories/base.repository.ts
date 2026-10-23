@@ -1,3 +1,4 @@
+import * as admin from 'firebase-admin';
 import { getDb } from '../config/firebase';
 import { NotFoundError } from '../errors/AppError';
 
@@ -7,15 +8,57 @@ export interface BaseEntity {
   updatedAt: Date;
 }
 
+/**
+ * Convertit récursivement les Timestamps Firestore en instances Date JavaScript standard.
+ */
+export const convertFirestoreTimestamps = (val: unknown): unknown => {
+  if (val === null || val === undefined) {
+    return val;
+  }
+  // Détection d'un Timestamp Firestore (possède la méthode toDate)
+  if (typeof val === 'object' && val !== null && 'toDate' in val && typeof (val as any).toDate === 'function') {
+    return (val as any).toDate();
+  }
+  if (val instanceof Date) {
+    return val;
+  }
+  if (Array.isArray(val)) {
+    return val.map(convertFirestoreTimestamps);
+  }
+  if (typeof val === 'object') {
+    const res: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      res[k] = convertFirestoreTimestamps(v);
+    }
+    return res;
+  }
+  return val;
+};
+
 export abstract class BaseFirestoreRepository<T extends BaseEntity> {
   protected collectionName: string;
+  protected customDb?: admin.firestore.Firestore;
 
-  constructor(collectionName: string) {
+  constructor(collectionName: string, customDb?: admin.firestore.Firestore) {
     this.collectionName = collectionName;
+    this.customDb = customDb;
   }
 
-  protected get collection() {
-    return getDb().collection(this.collectionName);
+  protected get db(): admin.firestore.Firestore {
+    return this.customDb || getDb();
+  }
+
+  protected get collection(): admin.firestore.CollectionReference {
+    return this.db.collection(this.collectionName);
+  }
+
+  protected mapDoc(doc: admin.firestore.DocumentSnapshot): T {
+    const rawData = doc.data() || {};
+    const parsedData = convertFirestoreTimestamps(rawData) as Record<string, unknown>;
+    return {
+      id: doc.id,
+      ...parsedData,
+    } as T;
   }
 
   async findById(id: string): Promise<T | null> {
@@ -23,12 +66,22 @@ export abstract class BaseFirestoreRepository<T extends BaseEntity> {
     if (!doc.exists) {
       return null;
     }
-    return { id: doc.id, ...doc.data() } as T;
+    return this.mapDoc(doc);
   }
 
   async findAll(limit = 100): Promise<T[]> {
     const snapshot = await this.collection.limit(limit).get();
-    return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as T));
+    return snapshot.docs.map((doc) => this.mapDoc(doc));
+  }
+
+  async findWhere(
+    field: string,
+    op: admin.firestore.WhereFilterOp,
+    value: unknown,
+    limit = 100
+  ): Promise<T[]> {
+    const snapshot = await this.collection.where(field, op, value).limit(limit).get();
+    return snapshot.docs.map((doc) => this.mapDoc(doc));
   }
 
   async create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string): Promise<T> {
@@ -49,7 +102,9 @@ export abstract class BaseFirestoreRepository<T extends BaseEntity> {
     const doc = await docRef.get();
 
     if (!doc.exists) {
-      throw new NotFoundError(`Ressource avec l'identifiant ${id} introuvable dans ${this.collectionName}`);
+      throw new NotFoundError(
+        `Ressource avec l'identifiant ${id} introuvable dans ${this.collectionName}`
+      );
     }
 
     const updateData = {
@@ -59,7 +114,7 @@ export abstract class BaseFirestoreRepository<T extends BaseEntity> {
 
     await docRef.update(updateData);
     const updatedDoc = await docRef.get();
-    return { id: updatedDoc.id, ...updatedDoc.data() } as T;
+    return this.mapDoc(updatedDoc);
   }
 
   async delete(id: string): Promise<boolean> {
@@ -67,7 +122,9 @@ export abstract class BaseFirestoreRepository<T extends BaseEntity> {
     const doc = await docRef.get();
 
     if (!doc.exists) {
-      throw new NotFoundError(`Ressource avec l'identifiant ${id} introuvable dans ${this.collectionName}`);
+      throw new NotFoundError(
+        `Ressource avec l'identifiant ${id} introuvable dans ${this.collectionName}`
+      );
     }
 
     await docRef.delete();
