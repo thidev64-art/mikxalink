@@ -29,25 +29,39 @@ export const initializeFirebase = (): void => {
   }
 
   try {
-    // 1. Vérification par fichier de clé de compte de service
-    if (env.GOOGLE_APPLICATION_CREDENTIALS) {
-      const credentialsPath = path.resolve(process.cwd(), env.GOOGLE_APPLICATION_CREDENTIALS);
-      if (fs.existsSync(credentialsPath)) {
-        const serviceAccount = JSON.parse(fs.readFileSync(credentialsPath, 'utf8'));
-        admin.initializeApp({
-          credential: admin.credential.cert(serviceAccount),
-          projectId: serviceAccount.project_id || env.FIREBASE_PROJECT_ID,
-        });
-        firestoreInstance = admin.firestore();
-        initStatus = {
-          status: 'connected',
-          message: 'Firebase Admin SDK connecté via GOOGLE_APPLICATION_CREDENTIALS.',
-          projectId: serviceAccount.project_id || env.FIREBASE_PROJECT_ID,
-        };
-        // eslint-disable-next-line no-console
-        console.log(`[Firebase] Initialisé avec succès (Projet: ${initStatus.projectId})`);
-        return;
-      }
+    // 1. Recherche du fichier de clé de compte de service
+    const candidatePaths = [
+      env.GOOGLE_APPLICATION_CREDENTIALS
+        ? (path.isAbsolute(env.GOOGLE_APPLICATION_CREDENTIALS)
+            ? env.GOOGLE_APPLICATION_CREDENTIALS
+            : path.resolve(process.cwd(), env.GOOGLE_APPLICATION_CREDENTIALS))
+        : null,
+      env.GOOGLE_APPLICATION_CREDENTIALS && !path.isAbsolute(env.GOOGLE_APPLICATION_CREDENTIALS)
+        ? path.resolve(__dirname, '../../..', env.GOOGLE_APPLICATION_CREDENTIALS)
+        : null,
+      path.resolve(process.cwd(), 'serviceAccountKey.json'),
+      path.resolve(process.cwd(), '..', 'serviceAccountKey.json'),
+    ].filter((p): p is string => typeof p === 'string' && fs.existsSync(p));
+
+    if (candidatePaths.length > 0) {
+      const credentialsPath = candidatePaths[0];
+      const serviceAccount = JSON.parse(fs.readFileSync(credentialsPath, 'utf8'));
+      const projectId = serviceAccount.project_id || env.FIREBASE_PROJECT_ID;
+
+      admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount),
+        projectId,
+        storageBucket: env.FIREBASE_STORAGE_BUCKET || (projectId ? `${projectId}.firebasestorage.app` : undefined),
+      });
+      firestoreInstance = admin.firestore();
+      initStatus = {
+        status: 'connected',
+        message: `Firebase Admin SDK connecté via ${path.basename(credentialsPath)}.`,
+        projectId,
+      };
+      // eslint-disable-next-line no-console
+      console.log(`[Firebase] Initialisé avec succès (Projet: ${initStatus.projectId})`);
+      return;
     }
 
     // 2. Vérification par variables d'environnement directes
@@ -61,6 +75,7 @@ export const initializeFirebase = (): void => {
           privateKey,
         }),
         projectId: env.FIREBASE_PROJECT_ID,
+        storageBucket: env.FIREBASE_STORAGE_BUCKET || `${env.FIREBASE_PROJECT_ID}.firebasestorage.app`,
       });
 
       firestoreInstance = admin.firestore();

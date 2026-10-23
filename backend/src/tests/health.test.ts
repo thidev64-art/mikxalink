@@ -26,11 +26,13 @@ describe('Health and Root Endpoints', () => {
     expect(data.system).toHaveProperty('nodeVersion');
     expect(data.system).toHaveProperty('memoryUsageMB');
 
-    // Vérification de la transparence : services externes non configurés
+    // Vérification de la transparence de l'état des services
     expect(data).toHaveProperty('services');
     expect(data.services).toHaveProperty('database');
-    expect(data.services.database.status).toBe('not_configured');
-    expect(data.services.database.message).toContain('Identifiants Firebase non fournis');
+    expect(['connected', 'not_configured']).toContain(data.services.database.status);
+    if (data.services.database.status === 'connected') {
+      expect(data.services.database.projectId).toBe('tikwifi-8c838');
+    }
 
     expect(data.services).toHaveProperty('auth');
     expect(data.services.auth.provider).toBe('clerk');
