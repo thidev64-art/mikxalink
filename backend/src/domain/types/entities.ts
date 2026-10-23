@@ -104,9 +104,9 @@ export type TicketBatchStatus =
   | 'draft'
   | 'generated'
   | 'assigned'
-  | 'active'
-  | 'settled'
+  | 'in_reconciliation'
   | 'closed'
+  | 'settled'
   | 'cancelled';
 
 export interface TicketBatchEntity extends BaseDomainEntity {
@@ -116,14 +116,14 @@ export interface TicketBatchEntity extends BaseDomainEntity {
   pointOfSaleId: string; // Rattachement OBLIGATOIRE à un point de vente
   quantity: number; // Nombre de tickets (ex: 100)
 
-  // Comptabilité financière séparée (Règle non-négociable Mission 03)
+  // Comptabilité financière séparée (Règle non-négociable Mission 03 & 03.1)
   totalNominalValueXOF: number; // Valeur nominale totale (ex: 10 000 FCFA)
   commissionRuleSnapshot: CommissionRuleSnapshot; // Règle figée au moment du lot (ex: 2 000 FCFA)
   collectedAmountXOF: number; // Montant réellement remis par la vendeuse à la plateforme
-  dueAmountXOF: number; // Montant restant dû par la vendeuse (totalNominal - collected)
-  commissionEarnedXOF: number; // Commission acquise/débloquée selon conditions
+  dueAmountXOF: number; // Montant restant dû par la vendeuse (totalNominal - collected - discrepancy)
+  commissionEarnedXOF: number; // Commission devenue exigible après validation de la clôture
   commissionPaidXOF: number; // Commission effectivement versée à la vendeuse
-  discrepancyAmountXOF: number; // Écarts, pertes de tickets ou régularisations
+  discrepancyAmountXOF: number; // Écarts, pertes de tickets ou régularisations approuvées
 
   // Compteurs d'état des tickets
   ticketsGeneratedCount: number;
@@ -136,8 +136,14 @@ export interface TicketBatchEntity extends BaseDomainEntity {
   generatedByUserId: string;
   assignedVendorId: string | null;
   assignedAt: Date | null;
-  settledAt: Date | null;
+
+  // Validation de réconciliation et clôture par le Super Admin (Décision Mission 03.1)
+  reconciledByUserId: string | null;
+  reconciledAt: Date | null;
+  closedByUserId: string | null;
   closedAt: Date | null;
+  settledByUserId: string | null;
+  settledAt: Date | null;
 }
 
 // -------------------------------------------------------------
@@ -241,7 +247,21 @@ export interface PaymentEntity extends BaseDomainEntity {
 // -------------------------------------------------------------
 // 11. COMMISSIONS (commissions)
 // -------------------------------------------------------------
-export type CommissionStatus = 'calculated' | 'acquired' | 'paid_out' | 'cancelled';
+export type CommissionStatus =
+  | 'pending_closure' // En attente de la clôture et validation de réconciliation par le Super Admin
+  | 'payable' // Clôture validée par le Super Admin, commission débloquée et exigible
+  | 'partially_paid' // Versement partiel effectué
+  | 'paid_out' // Intégralité de la commission versée
+  | 'cancelled'; // Lot annulé
+
+export interface CommissionPayoutRecord {
+  payoutId: string;
+  amountXOF: number;
+  paymentId: string; // Référence de la transaction de versement
+  paidAt: Date;
+  paidByUserId: string;
+}
+
 export type CommissionTrigger = 'batch_closure' | 'tickets_consumed' | 'manual_approval';
 
 export interface CommissionEntity extends BaseDomainEntity {
@@ -250,13 +270,15 @@ export interface CommissionEntity extends BaseDomainEntity {
   pointOfSaleId: string;
   batchId: string;
   nominalBatchValueXOF: number;
-  amountXOF: number; // Montant en FCFA
+  amountXOF: number; // Montant total de commission exigible en FCFA
+  paidAmountXOF: number; // Cumul des versements effectués
+  remainingAmountXOF: number; // Solde restant à verser (amountXOF - paidAmountXOF)
   ruleSnapshot: CommissionRuleSnapshot;
   status: CommissionStatus;
   triggerEvent: CommissionTrigger;
-  acquiredAt: Date | null;
-  paidOutAt: Date | null;
-  payoutPaymentId: string | null; // Référence au paiement de versement
+  approvedByUserId: string | null; // Super Admin ayant validé la clôture du lot
+  approvedAt: Date | null;
+  payoutHistory: CommissionPayoutRecord[]; // Historique inaltérable de tous les versements
   notes: string | null;
 }
 

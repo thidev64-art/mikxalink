@@ -75,11 +75,14 @@ export interface BatchReconciliationInput {
   commissionEarnedXOF: number;
   commissionPaidXOF: number;
   discrepancyAmountXOF?: number;
+  isClosedByAdmin?: boolean; // Décision Mission 03.1 : clôture validée par le Super Admin
 }
 
 export interface BatchReconciliationResult {
   dueAmountXOF: number;
-  isFullyCollected: boolean;
+  isBalanced: boolean;
+  canBeClosed: boolean;
+  isCommissionPayable: boolean;
   pendingCommissionPayoutXOF: number;
   isCommissionFullyPaid: boolean;
   isSettled: boolean;
@@ -88,9 +91,9 @@ export interface BatchReconciliationResult {
 /**
  * Réconcilie la comptabilité d'un lot :
  * - Montant restant dû par la vendeuse
- * - État d'encaissement complet
- * - Commission restante à verser
- * - Statut de clôture financière sans double comptabilisation
+ * - État d'encaissement et équilibre comptable
+ * - Règle stricte Mission 03.1 : la commission n'est exigible/payable qu'APRÈS validation de la clôture par le Super Admin
+ * - Statut de clôture financière définitive (settled)
  */
 export const reconcileBatchAccounting = (
   input: BatchReconciliationInput
@@ -99,22 +102,88 @@ export const reconcileBatchAccounting = (
   const effectiveReceived = input.collectedAmountXOF + discrepancy;
 
   const dueAmountXOF = Math.max(0, input.totalNominalValueXOF - effectiveReceived);
-  const isFullyCollected = effectiveReceived >= input.totalNominalValueXOF;
+  const isBalanced = effectiveReceived >= input.totalNominalValueXOF;
+  const canBeClosed = isBalanced;
 
-  const pendingCommissionPayoutXOF = Math.max(
-    0,
-    input.commissionEarnedXOF - input.commissionPaidXOF
-  );
-  const isCommissionFullyPaid = input.commissionPaidXOF >= input.commissionEarnedXOF;
+  // La commission devient payable UNIQUEMENT après validation de la clôture par le Super Admin
+  const isClosedByAdmin = Boolean(input.isClosedByAdmin);
+  const isCommissionPayable = isClosedByAdmin;
 
-  const isSettled = isFullyCollected && isCommissionFullyPaid;
+  const pendingCommissionPayoutXOF = isCommissionPayable
+    ? Math.max(0, input.commissionEarnedXOF - input.commissionPaidXOF)
+    : 0;
+
+  const isCommissionFullyPaid =
+    input.commissionEarnedXOF > 0 && input.commissionPaidXOF >= input.commissionEarnedXOF;
+
+  const isSettled = isBalanced && isClosedByAdmin && isCommissionFullyPaid;
 
   return {
     dueAmountXOF,
-    isFullyCollected,
+    isBalanced,
+    canBeClosed,
+    isCommissionPayable,
     pendingCommissionPayoutXOF,
     isCommissionFullyPaid,
     isSettled,
+  };
+};
+
+export interface CommissionPayoutValidationResult {
+  payoutAmountXOF: number;
+  newPaidAmountXOF: number;
+  newRemainingAmountXOF: number;
+  newStatus: 'partially_paid' | 'paid_out';
+}
+
+/**
+ * Valide un versement de commission (total ou partiel) :
+ * - Empêche de verser une commission avant la clôture administrative
+ * - Empêche de verser plus que le montant restant dû
+ * - Calcule les nouveaux soldes sans écraser l'historique
+ */
+export const validateCommissionPayout = (
+  currentCommission: {
+    status: 'pending_closure' | 'payable' | 'partially_paid' | 'paid_out' | 'cancelled';
+    amountXOF: number;
+    paidAmountXOF: number;
+    remainingAmountXOF: number;
+  },
+  payoutAmountXOF: number
+): CommissionPayoutValidationResult => {
+  if (currentCommission.status === 'pending_closure') {
+    throw new BadRequestError(
+      'Impossible d\'effectuer un versement de commission : le lot n\'a pas encore été clôturé et validé par le Super Admin'
+    );
+  }
+
+  if (currentCommission.status === 'cancelled') {
+    throw new BadRequestError('Impossible de verser une commission pour un lot annulé');
+  }
+
+  if (currentCommission.status === 'paid_out' || currentCommission.remainingAmountXOF <= 0) {
+    throw new BadRequestError('Cette commission a déjà été intégralement versée');
+  }
+
+  if (!Number.isInteger(payoutAmountXOF) || payoutAmountXOF <= 0) {
+    throw new BadRequestError('Le montant du versement doit être un entier positif');
+  }
+
+  if (payoutAmountXOF > currentCommission.remainingAmountXOF) {
+    throw new BadRequestError(
+      `Le montant du versement (${payoutAmountXOF} FCFA) dépasse le solde restant de la commission (${currentCommission.remainingAmountXOF} FCFA)`
+    );
+  }
+
+  const newPaidAmountXOF = currentCommission.paidAmountXOF + payoutAmountXOF;
+  const newRemainingAmountXOF = currentCommission.remainingAmountXOF - payoutAmountXOF;
+  const newStatus = newRemainingAmountXOF === 0 ? 'paid_out' : 'partially_paid';
+
+  return {
+    payoutAmountXOF,
+    newPaidAmountXOF,
+    newRemainingAmountXOF,
+    newStatus,
   };
 };
 

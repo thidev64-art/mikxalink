@@ -1,0 +1,44 @@
+import { ConflictError } from '../../errors/AppError';
+
+export type UniqueLockEntityType =
+  | 'ticket_code'
+  | 'batch_number'
+  | 'payment_reference'
+  | 'sale_number'
+  | 'idempotency_key';
+
+/**
+ * Formatage déterministe d'un identifiant de verrou d'unicité pour Firestore.
+ *
+ * NOTE ARCHITECTURALE CRUCIALE SUR FIRESTORE :
+ * Firestore ne dispose pas de contrainte SQL 'UNIQUE'. Un index Firestore sert uniquement
+ * au filtrage et au tri, il n'empêche JAMAIS deux écritures concurrentes d'insérer la même valeur.
+ *
+ * Pour garantir une unicité stricte sous forte concurrence dans Firestore :
+ * 1. Soit la valeur unique sert d'ID de document direct (ex: doc(tickets, code)).
+ * 2. Soit on utilise une collection de verrous d'unicité ('unique_locks') dans une transaction
+ *    Firestore atomique (transaction.get + transaction.set).
+ */
+export const buildUniqueLockId = (
+  entityType: UniqueLockEntityType,
+  rawUniqueValue: string
+): string => {
+  const normalizedValue = rawUniqueValue.trim().toUpperCase();
+  return `${entityType}:${normalizedValue}`;
+};
+
+/**
+ * Simule et vérifie la logique transactionnelle d'acquisition de verrou d'unicité.
+ */
+export const verifyUniqueLockAcquisition = (
+  existingLockEntityId: string | null,
+  newEntityId: string,
+  entityType: UniqueLockEntityType,
+  value: string
+): void => {
+  if (existingLockEntityId && existingLockEntityId !== newEntityId) {
+    throw new ConflictError(
+      `Conflit d'unicité Firestore : la valeur "${value}" pour "${entityType}" est déjà réservée par l'entité "${existingLockEntityId}"`
+    );
+  }
+};

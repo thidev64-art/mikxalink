@@ -1,5 +1,15 @@
 import { z } from 'zod';
 
+export const batchStatusEnum = z.enum([
+  'draft',
+  'generated',
+  'assigned',
+  'in_reconciliation',
+  'closed',
+  'settled',
+  'cancelled',
+]);
+
 export const commissionRuleSchema = z.object({
   ruleType: z.enum(['fixed_per_batch', 'percentage', 'fixed_per_ticket'], {
     errorMap: () => ({ message: 'Type de règle de commission invalide' }),
@@ -28,18 +38,17 @@ export const planSnapshotSchema = z.object({
   mikrotikProfile: z.string().min(1),
 });
 
-export const createTicketBatchSchema = z
-  .object({
-    planId: z.string().min(1, 'L\'identifiant du forfait est obligatoire'),
-    pointOfSaleId: z.string().min(1, 'Le rattachement à un point de vente est obligatoire'),
-    quantity: z
-      .number({ invalid_type_error: 'La quantité doit être un nombre' })
-      .int('La quantité doit être un nombre entier')
-      .positive('La quantité doit être strictement positive')
-      .max(1000, 'Un lot ne peut pas dépasser 1000 tickets par génération'),
-    commissionRule: commissionRuleSchema,
-    assignedVendorId: z.string().nullable().optional(),
-  });
+export const createTicketBatchSchema = z.object({
+  planId: z.string().min(1, 'L\'identifiant du forfait est obligatoire'),
+  pointOfSaleId: z.string().min(1, 'Le rattachement à un point de vente est obligatoire'),
+  quantity: z
+    .number({ invalid_type_error: 'La quantité doit être un nombre' })
+    .int('La quantité doit être un nombre entier')
+    .positive('La quantité doit être strictement positive')
+    .max(1000, 'Un lot ne peut pas dépasser 1000 tickets par génération'),
+  commissionRule: commissionRuleSchema,
+  assignedVendorId: z.string().nullable().optional(),
+});
 
 export const assignBatchSchema = z.object({
   pointOfSaleId: z.string().min(1, 'Le point de vente est obligatoire'),
@@ -56,6 +65,17 @@ export const recordBatchCollectionSchema = z.object({
   notes: z.string().max(500).nullable().optional(),
 });
 
+export const closeBatchSchema = z.object({
+  batchId: z.string().min(1, 'L\'identifiant du lot est obligatoire'),
+  approvedDiscrepancyAmountXOF: z
+    .number()
+    .int('Le montant d\'écart doit être un entier')
+    .nonnegative('Le montant d\'écart ne peut pas être négatif')
+    .default(0),
+  discrepancyReason: z.string().max(500).nullable().optional(),
+  notes: z.string().max(500).nullable().optional(),
+});
+
 export const recordCommissionPayoutSchema = z.object({
   amountXOF: z
     .number()
@@ -68,4 +88,5 @@ export const recordCommissionPayoutSchema = z.object({
 export type CreateTicketBatchInput = z.infer<typeof createTicketBatchSchema>;
 export type AssignBatchInput = z.infer<typeof assignBatchSchema>;
 export type RecordBatchCollectionInput = z.infer<typeof recordBatchCollectionSchema>;
+export type CloseBatchInput = z.infer<typeof closeBatchSchema>;
 export type RecordCommissionPayoutInput = z.infer<typeof recordCommissionPayoutSchema>;

@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { commissionRuleSchema } from './batch.schema';
 
 export const commissionStatusEnum = z.enum([
-  'calculated',
-  'acquired',
+  'pending_closure',
+  'payable',
+  'partially_paid',
   'paid_out',
   'cancelled',
 ]);
@@ -28,16 +29,28 @@ export const createCommissionRecordSchema = z.object({
     .int('Le montant de commission doit être un entier')
     .positive('Le montant de commission doit être supérieur à 0'),
   ruleSnapshot: commissionRuleSchema,
-  status: commissionStatusEnum.default('calculated'),
+  status: commissionStatusEnum.default('pending_closure'),
   triggerEvent: commissionTriggerEnum.default('batch_closure'),
   notes: z.string().max(500).nullable().optional(),
 });
 
 export const payoutCommissionSchema = z.object({
   commissionId: z.string().min(1),
+  amountXOF: z
+    .number()
+    .int('Le montant du versement doit être un entier')
+    .positive('Le montant du versement doit être supérieur à 0'),
   payoutPaymentId: z.string().min(1, 'L\'identifiant de la transaction de versement est obligatoire'),
+  notes: z.string().max(500).nullable().optional(),
+});
+
+export const validateClosureSchema = z.object({
+  batchId: z.string().min(1),
+  approvedDiscrepancyAmountXOF: z.number().int().nonnegative().default(0),
+  discrepancyReason: z.string().max(500).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
 });
 
 export type CreateCommissionRecordInput = z.infer<typeof createCommissionRecordSchema>;
 export type PayoutCommissionInput = z.infer<typeof payoutCommissionSchema>;
+export type ValidateClosureInput = z.infer<typeof validateClosureSchema>;
