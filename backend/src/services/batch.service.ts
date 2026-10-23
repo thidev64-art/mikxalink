@@ -169,7 +169,7 @@ export class BatchService {
     try {
       newBatch = await this.batchRepo.create(batchData, batchId);
     } catch (error) {
-      await this.uniqueLockRepo.releaseLock('batch_number', batchNumber);
+      await this.uniqueLockRepo.releaseLock('batch_number', batchNumber, batchId);
       throw error;
     }
 
@@ -342,6 +342,12 @@ export class BatchService {
       );
     }
 
+    if (validated.collectedAmountXOF > batch.dueAmountXOF) {
+      throw new BadRequestError(
+        `Le montant collecté (${validated.collectedAmountXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
+      );
+    }
+
     // Protection anti-rejeu et unicité de la référence de paiement
     const lockAcquired = await this.uniqueLockRepo.acquireLock(
       'payment_reference',
@@ -369,7 +375,7 @@ export class BatchService {
       });
     } catch (error) {
       // Libérer le verrou si l'écriture échoue
-      await this.uniqueLockRepo.releaseLock('payment_reference', validated.paymentReference);
+      await this.uniqueLockRepo.releaseLock('payment_reference', validated.paymentReference, batch.id);
       throw error;
     }
 
@@ -403,6 +409,12 @@ export class BatchService {
       throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
     }
 
+    if (batch.status !== 'assigned' && batch.status !== 'in_reconciliation') {
+      throw new BadRequestError(
+        `Impossible de déclarer un écart sur un lot au statut "${batch.status}". Le lot doit être au statut "assigned" ou "in_reconciliation"`
+      );
+    }
+
     if (context.actorRole === 'vendor') {
       const vendor = await this.vendorRepo.findByUserId(context.actorId);
       if (!vendor || batch.assignedVendorId !== vendor.id) {
@@ -412,6 +424,12 @@ export class BatchService {
 
     if (input.amountXOF <= 0 || !Number.isInteger(input.amountXOF)) {
       throw new BadRequestError('Le montant de l\'écart doit être un entier positif');
+    }
+
+    if (input.amountXOF > batch.dueAmountXOF) {
+      throw new BadRequestError(
+        `Le montant de l'écart déclaré (${input.amountXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
+      );
     }
 
     await this.auditLogRepo.createLog({
@@ -453,6 +471,12 @@ export class BatchService {
       throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
     }
 
+    if (batch.status !== 'assigned' && batch.status !== 'in_reconciliation') {
+      throw new BadRequestError(
+        `Impossible de clôturer un lot au statut "${batch.status}". Le lot doit être au statut "assigned" ou "in_reconciliation"`
+      );
+    }
+
     // Vérifier si une commission a déjà été générée pour ce lot
     const existingCommission = await this.commissionRepo.findByBatchId(batch.id);
     if (existingCommission) {
@@ -461,7 +485,28 @@ export class BatchService {
       );
     }
 
-    const totalDiscrepancy = batch.discrepancyAmountXOF + validated.approvedDiscrepancyAmountXOF;
+    // Détermination de l'écart total approuvé :
+    // Si l'admin confirme l'écart déjà enregistré sur le lot (ex: régularisation de tickets invendus),
+    // ou si aucun écart additionnel n'est fourni (0), on conserve l'écart existant.
+    // Sinon, on calcule l'écart additionnel et on vérifie qu'il ne dépasse pas le solde restant dû.
+    let totalDiscrepancy: number;
+    let additionalDiscrepancy = 0;
+
+    if (validated.approvedDiscrepancyAmountXOF === batch.discrepancyAmountXOF || validated.approvedDiscrepancyAmountXOF === 0) {
+      totalDiscrepancy = batch.discrepancyAmountXOF;
+    } else if (validated.approvedDiscrepancyAmountXOF > batch.discrepancyAmountXOF) {
+      totalDiscrepancy = validated.approvedDiscrepancyAmountXOF;
+      additionalDiscrepancy = totalDiscrepancy - batch.discrepancyAmountXOF;
+    } else {
+      totalDiscrepancy = batch.discrepancyAmountXOF + validated.approvedDiscrepancyAmountXOF;
+      additionalDiscrepancy = validated.approvedDiscrepancyAmountXOF;
+    }
+
+    if (additionalDiscrepancy > batch.dueAmountXOF) {
+      throw new BadRequestError(
+        `Le montant d'écart approuvé (${additionalDiscrepancy} FCFA) ne peut pas dépasser le montant restant dû (${batch.dueAmountXOF} FCFA)`
+      );
+    }
 
     const reconciliation = reconcileBatchAccounting({
       totalNominalValueXOF: batch.totalNominalValueXOF,
@@ -509,18 +554,7 @@ export class BatchService {
       );
     }
 
-    const updatedBatch = await this.batchRepo.update(batch.id, {
-      status: targetStatus,
-      discrepancyAmountXOF: totalDiscrepancy,
-      dueAmountXOF: reconciliation.dueAmountXOF,
-      reconciledByUserId: context.actorId,
-      reconciledAt: now,
-      closedByUserId: context.actorId,
-      closedAt: now,
-      settledByUserId: isSettled ? context.actorId : null,
-      settledAt: isSettled ? now : null,
-    });
-
+    // 1. Créer la commission en premier : si cette écriture échoue, le lot n'a jamais été altéré
     let commission: CommissionEntity;
     try {
       const initialCommissionStatus = batch.commissionEarnedXOF === 0 ? 'paid_out' : 'payable';
@@ -544,20 +578,33 @@ export class BatchService {
         },
         commissionId
       );
-    } catch (error) {
-      // Rollback de l'état du lot en cas d'échec de création de la commission
-      await this.batchRepo.update(batch.id, {
-        status: batch.status,
-        discrepancyAmountXOF: batch.discrepancyAmountXOF,
-        dueAmountXOF: batch.dueAmountXOF,
-        reconciledByUserId: batch.reconciledByUserId,
-        reconciledAt: batch.reconciledAt,
-        closedByUserId: batch.closedByUserId,
-        closedAt: batch.closedAt,
-        settledByUserId: batch.settledByUserId,
-        settledAt: batch.settledAt,
+    } catch (err) {
+      await this.uniqueLockRepo.releaseLock('commission_reference', commissionRef, commissionId);
+      throw err;
+    }
+
+    // 2. Mettre à jour le lot
+    let updatedBatch: TicketBatchEntity;
+    try {
+      updatedBatch = await this.batchRepo.update(batch.id, {
+        status: targetStatus,
+        discrepancyAmountXOF: totalDiscrepancy,
+        dueAmountXOF: reconciliation.dueAmountXOF,
+        reconciledByUserId: context.actorId,
+        reconciledAt: now,
+        closedByUserId: context.actorId,
+        closedAt: now,
+        settledByUserId: isSettled ? context.actorId : null,
+        settledAt: isSettled ? now : null,
       });
-      await this.uniqueLockRepo.releaseLock('commission_reference', commissionRef);
+    } catch (error) {
+      // Si la mise à jour du lot échoue, supprimer la commission et libérer le verrou
+      try {
+        await this.commissionRepo.delete(commission.id);
+      } catch (delErr) {
+        // Log de suppression silencieux
+      }
+      await this.uniqueLockRepo.releaseLock('commission_reference', commissionRef, commissionId);
       throw error;
     }
 
@@ -647,7 +694,18 @@ export class BatchService {
         });
       }
     } catch (error) {
-      await this.uniqueLockRepo.releaseLock('payout_payment_id', validated.payoutPaymentId);
+      // Rollback de la commission pour restaurer le solde et l'historique exacts
+      try {
+        await this.commissionRepo.update(commission.id, {
+          paidAmountXOF: commission.paidAmountXOF,
+          remainingAmountXOF: commission.remainingAmountXOF,
+          status: commission.status,
+          payoutHistory: commission.payoutHistory,
+        });
+      } catch (rollbackErr) {
+        // Silencieux pour propager l'erreur d'origine
+      }
+      await this.uniqueLockRepo.releaseLock('payout_payment_id', validated.payoutPaymentId, commission.id);
       throw error;
     }
 
@@ -672,7 +730,7 @@ export class BatchService {
    */
   async returnUnsoldTickets(
     batchId: string,
-    input: { returnedCount: number; reason: string },
+    input: { returnedCount: number; reason: string; returnReference?: string },
     context: ExecutionContext
   ): Promise<TicketBatchEntity> {
     this.requireSuperAdmin(context);
@@ -707,15 +765,43 @@ export class BatchService {
 
     // Régularisation financière : la valeur des tickets retournés réduit le montant nominal exigible
     const returnedValueXOF = input.returnedCount * batch.planSnapshot.priceAmountXOF;
+    if (returnedValueXOF > batch.dueAmountXOF) {
+      throw new BadRequestError(
+        `La valeur des tickets retournés (${returnedValueXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
+      );
+    }
+
+    // Verrouillage de la référence de retour si fournie (anti-rejeu)
+    if (input.returnReference) {
+      const lockAcquired = await this.uniqueLockRepo.acquireLock(
+        'returned_tickets_ref',
+        input.returnReference,
+        batch.id
+      );
+      if (!lockAcquired) {
+        throw new ConflictError(
+          `La référence de retour "${input.returnReference}" a déjà été traitée pour un retour de tickets`
+        );
+      }
+    }
+
     const newDiscrepancy = batch.discrepancyAmountXOF + returnedValueXOF;
     const newDue = Math.max(0, batch.totalNominalValueXOF - (batch.collectedAmountXOF + newDiscrepancy));
 
-    const updated = await this.batchRepo.update(batch.id, {
-      ticketsDisabledCount: newDisabled,
-      discrepancyAmountXOF: newDiscrepancy,
-      dueAmountXOF: newDue,
-      status: 'in_reconciliation',
-    });
+    let updated: TicketBatchEntity;
+    try {
+      updated = await this.batchRepo.update(batch.id, {
+        ticketsDisabledCount: newDisabled,
+        discrepancyAmountXOF: newDiscrepancy,
+        dueAmountXOF: newDue,
+        status: 'in_reconciliation',
+      });
+    } catch (error) {
+      if (input.returnReference) {
+        await this.uniqueLockRepo.releaseLock('returned_tickets_ref', input.returnReference, batch.id);
+      }
+      throw error;
+    }
 
     await this.auditLogRepo.createLog({
       action: 'batch.return_unsold_tickets',
@@ -728,6 +814,7 @@ export class BatchService {
           returnedCount: input.returnedCount,
           returnedValueXOF,
           reason: input.reason,
+          returnReference: input.returnReference || null,
         },
       },
       ipAddress: context.ipAddress ?? null,
@@ -735,5 +822,67 @@ export class BatchService {
     });
 
     return updated;
+  }
+
+  /**
+   * Consultation sécurisée d'un lot par son ID avec cloisonnement vendeur strict.
+   */
+  async getBatchById(batchId: string, context: ExecutionContext): Promise<TicketBatchEntity> {
+    const batch = await this.batchRepo.findById(batchId);
+    if (!batch) {
+      throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
+    }
+
+    if (context.actorRole === 'vendor') {
+      const vendor = await this.vendorRepo.findByUserId(context.actorId);
+      if (!vendor || batch.assignedVendorId !== vendor.id) {
+        throw new ForbiddenError('Accès non autorisé aux données de ce lot');
+      }
+    }
+
+    return batch;
+  }
+
+  /**
+   * Liste des lots pour un vendeur donné avec contrôle de cloisonnement.
+   */
+  async listBatchesForVendor(vendorId: string, context: ExecutionContext): Promise<TicketBatchEntity[]> {
+    if (context.actorRole === 'vendor') {
+      const currentVendor = await this.vendorRepo.findByUserId(context.actorId);
+      if (!currentVendor || currentVendor.id !== vendorId) {
+        throw new ForbiddenError('Un vendeur ne peut consulter que ses propres lots');
+      }
+    }
+    return this.batchRepo.findByVendorId(vendorId);
+  }
+
+  /**
+   * Liste des lots pour un point de vente donné avec contrôle de cloisonnement.
+   */
+  async listBatchesByPointOfSale(
+    pointOfSaleId: string,
+    context: ExecutionContext
+  ): Promise<TicketBatchEntity[]> {
+    const pos = await this.posRepo.findById(pointOfSaleId);
+    if (!pos) {
+      throw new NotFoundError(`Point de vente introuvable avec l'identifiant ${pointOfSaleId}`);
+    }
+
+    if (context.actorRole === 'vendor') {
+      const currentVendor = await this.vendorRepo.findByUserId(context.actorId);
+      if (!currentVendor || (pos.assignedVendorId !== currentVendor.id && !currentVendor.pointOfSaleIds.includes(pos.id))) {
+        throw new ForbiddenError('Accès non autorisé aux lots de ce point de vente');
+      }
+    }
+
+    return this.batchRepo.findByPointOfSaleId(pointOfSaleId);
+  }
+
+  /**
+   * Liste complète des lots (réservée au Super Admin).
+   */
+  async listAllBatches(context: ExecutionContext): Promise<TicketBatchEntity[]> {
+    this.requireSuperAdmin(context);
+    return this.batchRepo.findAll(200);
   }
 }

@@ -94,6 +94,6 @@ export interface IIdempotencyRepository {
 
 export interface IUniqueLockRepository {
   acquireLock(entityType: string, value: string, entityId: string): Promise<boolean>;
-  releaseLock(entityType: string, value: string): Promise<void>;
+  releaseLock(entityType: string, value: string, entityId?: string): Promise<void>;
   getLockOwner(entityType: string, value: string): Promise<string | null>;
 }

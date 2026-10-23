@@ -93,31 +93,67 @@ export class PlanService {
     }
 
     if (validated.mikrotikProfile && validated.mikrotikProfile !== existing.mikrotikProfile) {
+      if (this.uniqueLockRepo) {
+        const lockAcquired = await this.uniqueLockRepo.acquireLock(
+          'mikrotik_profile',
+          validated.mikrotikProfile,
+          id
+        );
+        if (!lockAcquired) {
+          throw new ConflictError(
+            `Un forfait actif utilise déjà le profil MikroTik "${validated.mikrotikProfile}"`
+          );
+        }
+      }
+
       const existingWithProfile = await this.planRepo.findByMikrotikProfile(validated.mikrotikProfile);
       if (existingWithProfile && existingWithProfile.id !== id && existingWithProfile.status === 'active') {
+        if (this.uniqueLockRepo) {
+          await this.uniqueLockRepo.releaseLock('mikrotik_profile', validated.mikrotikProfile, id);
+        }
         throw new ConflictError(
           `Un forfait actif utilise déjà le profil MikroTik "${validated.mikrotikProfile}"`
         );
       }
     }
 
-    const updated = await this.planRepo.update(id, validated);
+    try {
+      const updated = await this.planRepo.update(id, validated);
 
-    await this.auditLogRepo.createLog({
-      action: 'plan.update',
-      actorId: context.actorId,
-      actorRole: context.actorRole,
-      targetEntity: 'plans',
-      targetId: id,
-      changes: {
-        before: existing as unknown as Record<string, unknown>,
-        after: updated as unknown as Record<string, unknown>,
-      },
-      ipAddress: context.ipAddress ?? null,
-      userAgent: context.userAgent ?? null,
-    });
+      // Si le profil MikroTik a changé, libérer le verrou sur l'ancien profil
+      if (
+        validated.mikrotikProfile &&
+        validated.mikrotikProfile !== existing.mikrotikProfile &&
+        this.uniqueLockRepo
+      ) {
+        await this.uniqueLockRepo.releaseLock('mikrotik_profile', existing.mikrotikProfile, id);
+      }
 
-    return updated;
+      await this.auditLogRepo.createLog({
+        action: 'plan.update',
+        actorId: context.actorId,
+        actorRole: context.actorRole,
+        targetEntity: 'plans',
+        targetId: id,
+        changes: {
+          before: existing as unknown as Record<string, unknown>,
+          after: updated as unknown as Record<string, unknown>,
+        },
+        ipAddress: context.ipAddress ?? null,
+        userAgent: context.userAgent ?? null,
+      });
+
+      return updated;
+    } catch (err) {
+      if (
+        validated.mikrotikProfile &&
+        validated.mikrotikProfile !== existing.mikrotikProfile &&
+        this.uniqueLockRepo
+      ) {
+        await this.uniqueLockRepo.releaseLock('mikrotik_profile', validated.mikrotikProfile, id);
+      }
+      throw err;
+    }
   }
 
   async getPlanById(id: string): Promise<PlanEntity> {

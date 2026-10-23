@@ -510,9 +510,329 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
 
       commissionRepo.create = originalCreate;
     });
+
+    it('doit restaurer la commission et libérer le verrou si la mise à jour du lot échoue lors du versement de commission (Rollback de versement)', async () => {
+      const batch = await batchService.createBatch({
+        planId: 'plan_1h',
+        pointOfSaleId: 'pos_01',
+        quantity: 50,
+        commissionRule: {
+          ruleType: 'fixed_per_batch',
+          ruleValue: 1000,
+          expectedCommissionAmountXOF: 1000,
+          description: 'Fixe 1000',
+          triggerEvent: 'on_settlement',
+        },
+      }, adminContext);
+
+      await batchService.markBatchAsGenerated(batch.id, adminContext);
+      await batchService.assignBatch(batch.id, {
+        pointOfSaleId: 'pos_01',
+        vendorId: 'vendor_01',
+      }, adminContext);
+
+      await batchService.recordBatchCollection(batch.id, {
+        collectedAmountXOF: 5000,
+        paymentReference: 'PAY_PAYOUT_ROLLBACK_TEST',
+        paymentMethod: 'cash',
+      }, adminContext);
+
+      const { commission } = await batchService.reconcileAndCloseBatch(batch.id, {
+        batchId: batch.id,
+        approvedDiscrepancyAmountXOF: 0,
+        notes: 'Pret pour versement',
+      }, adminContext);
+
+      expect(commission.status).toBe('payable');
+      expect(commission.paidAmountXOF).toBe(0);
+
+      // Simuler une panne sur batchRepo.update lors de payoutCommission
+      const originalBatchUpdate = batchRepo.update.bind(batchRepo);
+      batchRepo.update = async () => {
+        throw new Error('Panne Firestore lors de la mise à jour du lot');
+      };
+
+      await expect(
+        batchService.payoutCommission(commission.id, {
+          commissionId: commission.id,
+          amountXOF: 500,
+          payoutPaymentId: 'VIR_FAIL_RETRY',
+        }, adminContext)
+      ).rejects.toThrow('Panne Firestore lors de la mise à jour du lot');
+
+      // Vérifier que la commission a été restaurée à son état antérieur
+      const restoredCommission = await commissionRepo.findById(commission.id);
+      expect(restoredCommission?.paidAmountXOF).toBe(0);
+      expect(restoredCommission?.remainingAmountXOF).toBe(1000);
+      expect(restoredCommission?.status).toBe('payable');
+      expect(restoredCommission?.payoutHistory).toHaveLength(0);
+
+      // Vérifier que le verrou de transaction a été libéré pour permettre le rejeu
+      const lockOwner = await uniqueLockRepo.getLockOwner('payout_payment_id', 'VIR_FAIL_RETRY');
+      expect(lockOwner).toBeNull();
+
+      // Restaurer batchRepo et rejouer la transaction avec le MÊME identifiant -> doit réussir
+      batchRepo.update = originalBatchUpdate;
+      const replayResult = await batchService.payoutCommission(commission.id, {
+        commissionId: commission.id,
+        amountXOF: 500,
+        payoutPaymentId: 'VIR_FAIL_RETRY',
+      }, adminContext);
+
+      expect(replayResult.commission.paidAmountXOF).toBe(500);
+      expect(replayResult.commission.remainingAmountXOF).toBe(500);
+      expect(replayResult.commission.status).toBe('partially_paid');
+    });
+
+    it('doit interdire de collecter un montant supérieur au montant restant dû sur le lot', async () => {
+      const batch = await batchService.createBatch({
+        planId: 'plan_1h',
+        pointOfSaleId: 'pos_01',
+        quantity: 50, // 5 000 FCFA
+        commissionRule: {
+          ruleType: 'percentage',
+          ruleValue: 10,
+          expectedCommissionAmountXOF: 500,
+          description: '10%',
+          triggerEvent: 'on_settlement',
+        },
+      }, adminContext);
+
+      await batchService.markBatchAsGenerated(batch.id, adminContext);
+      await batchService.assignBatch(batch.id, {
+        pointOfSaleId: 'pos_01',
+        vendorId: 'vendor_01',
+      }, adminContext);
+
+      // Tenter d'encaisser 6 000 FCFA alors que le lot ne vaut que 5 000 FCFA
+      await expect(
+        batchService.recordBatchCollection(batch.id, {
+          collectedAmountXOF: 6000,
+          paymentReference: 'PAY_EXCEED_DUE',
+          paymentMethod: 'cash',
+        }, adminContext)
+      ).rejects.toThrow(BadRequestError);
+    });
+
+    it('doit interdire de déclarer un écart sur un lot au statut draft ou closed', async () => {
+      const batch = await batchService.createBatch({
+        planId: 'plan_1h',
+        pointOfSaleId: 'pos_01',
+        quantity: 50,
+        commissionRule: {
+          ruleType: 'percentage',
+          ruleValue: 10,
+          expectedCommissionAmountXOF: 500,
+          description: '10%',
+          triggerEvent: 'on_settlement',
+        },
+      }, adminContext);
+
+      // Lot encore en 'draft'
+      await expect(
+        batchService.declareDiscrepancy(batch.id, {
+          amountXOF: 500,
+          reason: 'Tickets perdus',
+        }, adminContext)
+      ).rejects.toThrow(BadRequestError);
+    });
+
+    it('doit interdire de déclarer un écart supérieur au montant restant dû sur le lot', async () => {
+      const batch = await batchService.createBatch({
+        planId: 'plan_1h',
+        pointOfSaleId: 'pos_01',
+        quantity: 50, // 5 000 FCFA
+        commissionRule: {
+          ruleType: 'percentage',
+          ruleValue: 10,
+          expectedCommissionAmountXOF: 500,
+          description: '10%',
+          triggerEvent: 'on_settlement',
+        },
+      }, adminContext);
+
+      await batchService.markBatchAsGenerated(batch.id, adminContext);
+      await batchService.assignBatch(batch.id, {
+        pointOfSaleId: 'pos_01',
+        vendorId: 'vendor_01',
+      }, adminContext);
+
+      // Tenter de déclarer un écart de 6 000 FCFA sur un lot de 5 000 FCFA
+      await expect(
+        batchService.declareDiscrepancy(batch.id, {
+          amountXOF: 6000,
+          reason: 'Écart excessif',
+        }, adminContext)
+      ).rejects.toThrow(BadRequestError);
+    });
+
+    it('doit interdire d\'approuver un écart de clôture supérieur au montant restant dû', async () => {
+      const batch = await batchService.createBatch({
+        planId: 'plan_1h',
+        pointOfSaleId: 'pos_01',
+        quantity: 50, // 5 000 FCFA
+        commissionRule: {
+          ruleType: 'percentage',
+          ruleValue: 0,
+          expectedCommissionAmountXOF: 0,
+          description: 'Sans commission',
+          triggerEvent: 'on_settlement',
+        },
+      }, adminContext);
+
+      await batchService.markBatchAsGenerated(batch.id, adminContext);
+      await batchService.assignBatch(batch.id, {
+        pointOfSaleId: 'pos_01',
+        vendorId: 'vendor_01',
+      }, adminContext);
+
+      await batchService.recordBatchCollection(batch.id, {
+        collectedAmountXOF: 4000, // Reste 1 000 FCFA dû
+        paymentReference: 'PAY_REMAIN_1000',
+        paymentMethod: 'cash',
+      }, adminContext);
+
+      // Tenter d'approuver un écart de 2 000 FCFA (alors qu'il ne reste que 1 000 FCFA dû)
+      await expect(
+        batchService.reconcileAndCloseBatch(batch.id, {
+          batchId: batch.id,
+          approvedDiscrepancyAmountXOF: 2000,
+        }, adminContext)
+      ).rejects.toThrow(BadRequestError);
+    });
+
+    it('doit empêcher le double retour de tickets avec la même référence de retour (anti-rejeu)', async () => {
+      const batch = await batchService.createBatch({
+        planId: 'plan_1h',
+        pointOfSaleId: 'pos_01',
+        quantity: 50,
+        commissionRule: {
+          ruleType: 'fixed_per_batch',
+          ruleValue: 500,
+          expectedCommissionAmountXOF: 500,
+          description: 'Fixe',
+          triggerEvent: 'on_settlement',
+        },
+      }, adminContext);
+
+      await batchService.markBatchAsGenerated(batch.id, adminContext);
+      await batchService.assignBatch(batch.id, {
+        pointOfSaleId: 'pos_01',
+        vendorId: 'vendor_01',
+      }, adminContext);
+
+      // Premier retour avec la référence RET_1001
+      const updated = await batchService.returnUnsoldTickets(batch.id, {
+        returnedCount: 10,
+        reason: 'Invendus semaine 1',
+        returnReference: 'RET_1001',
+      }, adminContext);
+      expect(updated.ticketsDisabledCount).toBe(10);
+
+      // Tentative de rejeu avec la MÊME référence de retour
+      await expect(
+        batchService.returnUnsoldTickets(batch.id, {
+          returnedCount: 10,
+          reason: 'Invendus semaine 1 (rejeu)',
+          returnReference: 'RET_1001',
+        }, adminContext)
+      ).rejects.toThrow(ConflictError);
+    });
+
+    it('doit refuser un retour de tickets si la valeur des tickets dépasse le montant restant dû', async () => {
+      const batch = await batchService.createBatch({
+        planId: 'plan_1h',
+        pointOfSaleId: 'pos_01',
+        quantity: 50, // 5 000 FCFA
+        commissionRule: {
+          ruleType: 'fixed_per_batch',
+          ruleValue: 500,
+          expectedCommissionAmountXOF: 500,
+          description: 'Fixe',
+          triggerEvent: 'on_settlement',
+        },
+      }, adminContext);
+
+      await batchService.markBatchAsGenerated(batch.id, adminContext);
+      await batchService.assignBatch(batch.id, {
+        pointOfSaleId: 'pos_01',
+        vendorId: 'vendor_01',
+      }, adminContext);
+
+      // La vendeuse a déjà collecté 4 500 FCFA (il reste 500 FCFA dû, soit 5 tickets)
+      await batchService.recordBatchCollection(batch.id, {
+        collectedAmountXOF: 4500,
+        paymentReference: 'PAY_ALMOST_FULL',
+        paymentMethod: 'cash',
+      }, adminContext);
+
+      // Tenter de retourner 10 tickets (valeur 1 000 FCFA > 500 FCFA dû)
+      await expect(
+        batchService.returnUnsoldTickets(batch.id, {
+          returnedCount: 10,
+          reason: 'Tickets en trop',
+        }, adminContext)
+      ).rejects.toThrow(BadRequestError);
+    });
   });
 
-  describe('Axe 4 : Autorisations et Cloisonnement Vendeur', () => {
+  describe('Axe 2 : Idempotence et Intégrité des Verrous', () => {
+    it('ne doit JAMAIS permettre la réacquisition d\'une clé d\'idempotence complétée même après expiration', async () => {
+      const key = 'idem_key_payment_completed';
+      const hash = 'hash_payload_123';
+
+      await idempotencyRepo.acquireKey(key, 'payment.create', -10, hash); // Clé expirée dès la création (-10s)
+      await idempotencyRepo.completeKey(key, 'PAY_001', { success: true });
+
+      // Tentative de réacquisition de la clé complétée expirée
+      const reacquired = await idempotencyRepo.acquireKey(key, 'payment.create', 300, hash);
+      expect(reacquired).toBe(false); // Doit formellement refuser la réacquisition pour préserver l'unicité financière
+    });
+
+    it('doit empêcher la libération d\'un verrou par une entité qui n\'en est pas propriétaire', async () => {
+      // Entité A acquiert le verrou sur le numéro de téléphone
+      const acquired = await uniqueLockRepo.acquireLock('vendor_phone', '+22997111111', 'vendor_A');
+      expect(acquired).toBe(true);
+
+      // Entité B tente de libérer le verrou en spécifiant son propre ID 'vendor_B'
+      await uniqueLockRepo.releaseLock('vendor_phone', '+22997111111', 'vendor_B');
+
+      // Le verrou doit TOUJOURS appartenir à vendor_A
+      const owner = await uniqueLockRepo.getLockOwner('vendor_phone', '+22997111111');
+      expect(owner).toBe('vendor_A');
+
+      // Maintenant vendor_A libère le verrou avec son propre ID
+      await uniqueLockRepo.releaseLock('vendor_phone', '+22997111111', 'vendor_A');
+      const ownerAfter = await uniqueLockRepo.getLockOwner('vendor_phone', '+22997111111');
+      expect(ownerAfter).toBeNull();
+    });
+
+    it('doit protéger la modification concurrente du profil MikroTik lors de updatePlan', async () => {
+      const plan = await planService.createPlan({
+        name: 'Forfait 3H',
+        description: '3 heures',
+        priceAmountXOF: 300,
+        timeAccountingMode: 'calendar_validity',
+        durationMinutes: 180,
+        rateLimit: '2M/2M',
+        mikrotikProfile: 'prof_3h_orig',
+        availablePhysical: true,
+        availableOnline: true,
+      }, adminContext);
+
+      // Verrouiller manuellement le profil cible 'prof_3h_conflict' par une autre entité
+      await uniqueLockRepo.acquireLock('mikrotik_profile', 'prof_3h_conflict', 'other_plan_entity');
+
+      // La mise à jour vers ce profil doit être rejetée avec ConflictError
+      await expect(
+        planService.updatePlan(plan.id, {
+          mikrotikProfile: 'prof_3h_conflict',
+        }, adminContext)
+      ).rejects.toThrow(ConflictError);
+    });
+  });
+
+  describe('Axe 4 : Cloisonnement Vendeur et Consultation des Lots', () => {
     it('doit filtrer les points de vente d\'une zone pour ne renvoyer que ceux appartenant au vendeur connecté', async () => {
       // L'admin voit les 2 points de vente
       const allPos = await posService.listPointsOfSaleByZone('zone_01', adminContext);
@@ -531,6 +851,56 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
           pointOfSaleId: 'pos_01',
           vendorId: 'vendor_01',
         }, vendorContext)
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('doit empêcher un vendeur de consulter un lot assigné à un autre vendeur via getBatchById', async () => {
+      // Créer et assigner un lot au vendeur 2 (Brice Koffi, vendor_02)
+      const batchV2 = await batchService.createBatch({
+        planId: 'plan_1h',
+        pointOfSaleId: 'pos_02',
+        quantity: 50,
+        commissionRule: {
+          ruleType: 'fixed_per_batch',
+          ruleValue: 500,
+          expectedCommissionAmountXOF: 500,
+          description: 'Fixe',
+          triggerEvent: 'on_settlement',
+        },
+      }, adminContext);
+
+      await batchService.markBatchAsGenerated(batchV2.id, adminContext);
+      await batchService.assignBatch(batchV2.id, {
+        pointOfSaleId: 'pos_02',
+        vendorId: 'vendor_02',
+      }, adminContext);
+
+      // Le Super Admin peut consulter le lot
+      const adminView = await batchService.getBatchById(batchV2.id, adminContext);
+      expect(adminView.id).toBe(batchV2.id);
+
+      // Le vendeur 1 (Amina Diallo, vendorContext) tente de consulter le lot du vendeur 2 -> ForbiddenError
+      await expect(
+        batchService.getBatchById(batchV2.id, vendorContext)
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('doit empêcher un vendeur de lister les lots d\'un autre vendeur via listBatchesForVendor', async () => {
+      // Le vendeur 1 tente de lister les lots de vendor_02 -> ForbiddenError
+      await expect(
+        batchService.listBatchesForVendor('vendor_02', vendorContext)
+      ).rejects.toThrow(ForbiddenError);
+
+      // Le vendeur 1 liste ses propres lots -> Succès
+      const myBatches = await batchService.listBatchesForVendor('vendor_01', vendorContext);
+      expect(Array.isArray(myBatches)).toBe(true);
+    });
+
+    it('doit empêcher un vendeur de lister les lots d\'un point de vente qui ne lui est pas assigné', async () => {
+      // pos_02 est assigné au vendeur 2 (vendor_02)
+      // Le vendeur 1 tente de lister les lots de pos_02 -> ForbiddenError
+      await expect(
+        batchService.listBatchesByPointOfSale('pos_02', vendorContext)
       ).rejects.toThrow(ForbiddenError);
     });
   });

@@ -27,10 +27,11 @@ export class FirestoreUniqueLockRepository implements IUniqueLockRepository {
       const lockDoc = await transaction.get(lockRef);
       if (lockDoc.exists) {
         const data = lockDoc.data();
-        if (data?.entityId === entityId) {
-          return true; // Déjà détenu par la même entité
+        const nonReentrantTypes = ['payment_reference', 'payout_payment_id', 'returned_tickets_ref', 'sale_number'];
+        if (!nonReentrantTypes.includes(entityType) && data?.entityId === entityId) {
+          return true; // Déjà détenu par la même entité pour les ressources modifiables
         }
-        return false; // Conflit : verrou détenu par une autre entité
+        return false; // Conflit : verrou détenu ou référence financière déjà consommée
       }
 
       transaction.set(lockRef, {
@@ -45,9 +46,19 @@ export class FirestoreUniqueLockRepository implements IUniqueLockRepository {
     });
   }
 
-  async releaseLock(entityType: string, value: string): Promise<void> {
+  async releaseLock(entityType: string, value: string, entityId?: string): Promise<void> {
     const lockId = buildUniqueLockId(entityType as any, value);
-    await this.collection.doc(lockId).delete();
+    const docRef = this.collection.doc(lockId);
+    if (entityId) {
+      await this.db.runTransaction(async (transaction) => {
+        const doc = await transaction.get(docRef);
+        if (doc.exists && doc.data()?.entityId === entityId) {
+          transaction.delete(docRef);
+        }
+      });
+    } else {
+      await docRef.delete();
+    }
   }
 
   async getLockOwner(entityType: string, value: string): Promise<string | null> {

@@ -4,6 +4,8 @@ import { IdempotencyKeyEntity } from '../../domain/types';
 import { IIdempotencyRepository } from '../interfaces/repository.interfaces';
 import { convertFirestoreTimestamps } from '../base.repository';
 
+import { ConflictError } from '../../errors/AppError';
+
 export class FirestoreIdempotencyRepository implements IIdempotencyRepository {
   private collectionName = 'idempotency_keys';
   private customDb?: admin.firestore.Firestore;
@@ -41,9 +43,14 @@ export class FirestoreIdempotencyRepository implements IIdempotencyRepository {
           rawData?.requestHash &&
           rawData.requestHash !== requestHash
         ) {
-          throw new Error(
+          throw new ConflictError(
             `Conflit d'idempotence : la clé "${key}" a déjà été utilisée avec un contenu de requête différent`
           );
+        }
+
+        // Une opération financière ou métier déjà complétée ne doit JAMAIS être ré-exécutée
+        if (rawData?.status === 'completed') {
+          return false;
         }
 
         // Conversion sécurisée du Timestamp Firestore en Date
@@ -57,7 +64,7 @@ export class FirestoreIdempotencyRepository implements IIdempotencyRepository {
             ? new Date(rawExpiresAt)
             : null;
 
-        // Si la clé a expiré, on permet sa réacquisition
+        // Si la clé a expiré et n'était pas complétée, on permet sa réacquisition
         if (expiresAtDate && expiresAtDate.getTime() <= now.getTime()) {
           transaction.set(docRef, {
             id: key,
@@ -72,7 +79,7 @@ export class FirestoreIdempotencyRepository implements IIdempotencyRepository {
           });
           return true;
         }
-        return false; // Clé active -> déjà en cours ou complétée
+        return false; // Clé active -> déjà en cours
       }
 
       transaction.set(docRef, {

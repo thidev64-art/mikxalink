@@ -305,6 +305,9 @@ export class InMemoryIdempotencyRepository implements IIdempotencyRepository {
           `Conflit d'idempotence : la clé "${key}" a déjà été utilisée avec un contenu de requête différent`
         );
       }
+      if (existing.status === 'completed') {
+        return false; // Clé complétée : jamais ré-acquise
+      }
       if (existing.expiresAt > now) {
         return false;
       }
@@ -364,21 +367,33 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
   private locks = new Map<string, { entityId: string; lockedAt: Date }>();
 
   async acquireLock(entityType: string, value: string, entityId: string): Promise<boolean> {
-    const lockKey = `${entityType}__${value}`;
-    if (this.locks.has(lockKey)) {
+    const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
+    const existing = this.locks.get(lockKey);
+    if (existing) {
+      const nonReentrantTypes = ['payment_reference', 'payout_payment_id', 'returned_tickets_ref', 'sale_number'];
+      if (!nonReentrantTypes.includes(entityType) && existing.entityId === entityId) {
+        return true; // Déjà détenu par la même entité pour les ressources modifiables
+      }
       return false;
     }
     this.locks.set(lockKey, { entityId, lockedAt: new Date() });
     return true;
   }
 
-  async releaseLock(entityType: string, value: string): Promise<void> {
-    const lockKey = `${entityType}__${value}`;
-    this.locks.delete(lockKey);
+  async releaseLock(entityType: string, value: string, entityId?: string): Promise<void> {
+    const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
+    if (entityId) {
+      const existing = this.locks.get(lockKey);
+      if (existing && existing.entityId === entityId) {
+        this.locks.delete(lockKey);
+      }
+    } else {
+      this.locks.delete(lockKey);
+    }
   }
 
   async getLockOwner(entityType: string, value: string): Promise<string | null> {
-    const lockKey = `${entityType}__${value}`;
+    const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
     const lock = this.locks.get(lockKey);
     return lock ? lock.entityId : null;
   }
