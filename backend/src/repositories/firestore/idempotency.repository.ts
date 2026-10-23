@@ -23,7 +23,8 @@ export class FirestoreIdempotencyRepository implements IIdempotencyRepository {
   async acquireKey(
     key: string,
     operationType: string,
-    expiresInSeconds = 86400
+    expiresInSeconds = 86400,
+    requestHash?: string
   ): Promise<boolean> {
     const docRef = this.collection.doc(key);
     const now = new Date();
@@ -32,13 +33,37 @@ export class FirestoreIdempotencyRepository implements IIdempotencyRepository {
     return this.db.runTransaction(async (transaction) => {
       const doc = await transaction.get(docRef);
       if (doc.exists) {
-        const data = doc.data() as IdempotencyKeyEntity;
+        const rawData = doc.data() as Record<string, unknown>;
+
+        // Détection de conflit : réutilisation de la même clé avec un corps de requête différent
+        if (
+          requestHash &&
+          rawData?.requestHash &&
+          rawData.requestHash !== requestHash
+        ) {
+          throw new Error(
+            `Conflit d'idempotence : la clé "${key}" a déjà été utilisée avec un contenu de requête différent`
+          );
+        }
+
+        // Conversion sécurisée du Timestamp Firestore en Date
+        const rawExpiresAt = rawData?.expiresAt;
+        const expiresAtDate =
+          rawExpiresAt && typeof (rawExpiresAt as any).toDate === 'function'
+            ? (rawExpiresAt as any).toDate()
+            : rawExpiresAt instanceof Date
+            ? rawExpiresAt
+            : typeof rawExpiresAt === 'string' || typeof rawExpiresAt === 'number'
+            ? new Date(rawExpiresAt)
+            : null;
+
         // Si la clé a expiré, on permet sa réacquisition
-        if (data.expiresAt && data.expiresAt.getTime() <= now.getTime()) {
+        if (expiresAtDate && expiresAtDate.getTime() <= now.getTime()) {
           transaction.set(docRef, {
             id: key,
             operationType,
             status: 'in_progress',
+            requestHash: requestHash || null,
             responsePayload: null,
             resourceId: null,
             expiresAt,
@@ -54,6 +79,7 @@ export class FirestoreIdempotencyRepository implements IIdempotencyRepository {
         id: key,
         operationType,
         status: 'in_progress',
+        requestHash: requestHash || null,
         responsePayload: null,
         resourceId: null,
         expiresAt,

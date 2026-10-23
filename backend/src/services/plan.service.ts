@@ -1,4 +1,8 @@
-import { IPlanRepository, IAuditLogRepository } from '../repositories/interfaces/repository.interfaces';
+import {
+  IPlanRepository,
+  IAuditLogRepository,
+  IUniqueLockRepository,
+} from '../repositories/interfaces/repository.interfaces';
 import { PlanEntity } from '../domain/types';
 import { CreatePlanInput, UpdatePlanInput, createPlanSchema, updatePlanSchema } from '../domain/schemas/plan.schema';
 import { ExecutionContext } from './interfaces/context.interface';
@@ -8,7 +12,8 @@ import { generateEntityId } from '../domain/utils/id-generator';
 export class PlanService {
   constructor(
     private planRepo: IPlanRepository,
-    private auditLogRepo: IAuditLogRepository
+    private auditLogRepo: IAuditLogRepository,
+    private uniqueLockRepo?: IUniqueLockRepository
   ) {}
 
   private requireSuperAdmin(context: ExecutionContext): void {
@@ -21,36 +26,61 @@ export class PlanService {
     this.requireSuperAdmin(context);
     const validated = createPlanSchema.parse(input);
 
+    const planId = generateEntityId('PLN');
+
+    // Réservation transactionnelle du profil MikroTik si le repo de verrous est fourni
+    if (this.uniqueLockRepo) {
+      const lockAcquired = await this.uniqueLockRepo.acquireLock(
+        'mikrotik_profile',
+        validated.mikrotikProfile,
+        planId
+      );
+      if (!lockAcquired) {
+        throw new ConflictError(
+          `Un forfait actif utilise déjà le profil MikroTik "${validated.mikrotikProfile}"`
+        );
+      }
+    }
+
     // Vérifier l'unicité du profil Hotspot pour éviter les collisions RouterOS
     const existingWithProfile = await this.planRepo.findByMikrotikProfile(validated.mikrotikProfile);
     if (existingWithProfile && existingWithProfile.status === 'active') {
+      if (this.uniqueLockRepo) {
+        await this.uniqueLockRepo.releaseLock('mikrotik_profile', validated.mikrotikProfile);
+      }
       throw new ConflictError(
         `Un forfait actif utilise déjà le profil MikroTik "${validated.mikrotikProfile}"`
       );
     }
 
-    const planId = generateEntityId('PLN');
-    const newPlan = await this.planRepo.create(
-      {
-        ...validated,
-        description: validated.description ?? null,
-        calendarExpiryAfterFirstLoginMinutes: validated.calendarExpiryAfterFirstLoginMinutes ?? null,
-      },
-      planId
-    );
+    try {
+      const newPlan = await this.planRepo.create(
+        {
+          ...validated,
+          description: validated.description ?? null,
+          calendarExpiryAfterFirstLoginMinutes: validated.calendarExpiryAfterFirstLoginMinutes ?? null,
+        },
+        planId
+      );
 
-    await this.auditLogRepo.createLog({
-      action: 'plan.create',
-      actorId: context.actorId,
-      actorRole: context.actorRole,
-      targetEntity: 'plans',
-      targetId: newPlan.id,
-      changes: { after: newPlan as unknown as Record<string, unknown> },
-      ipAddress: context.ipAddress ?? null,
-      userAgent: context.userAgent ?? null,
-    });
+      await this.auditLogRepo.createLog({
+        action: 'plan.create',
+        actorId: context.actorId,
+        actorRole: context.actorRole,
+        targetEntity: 'plans',
+        targetId: newPlan.id,
+        changes: { after: newPlan as unknown as Record<string, unknown> },
+        ipAddress: context.ipAddress ?? null,
+        userAgent: context.userAgent ?? null,
+      });
 
-    return newPlan;
+      return newPlan;
+    } catch (err) {
+      if (this.uniqueLockRepo) {
+        await this.uniqueLockRepo.releaseLock('mikrotik_profile', validated.mikrotikProfile);
+      }
+      throw err;
+    }
   }
 
   async updatePlan(id: string, input: UpdatePlanInput, context: ExecutionContext): Promise<PlanEntity> {
@@ -115,6 +145,11 @@ export class PlanService {
     }
 
     const updated = await this.planRepo.update(id, { status: 'archived' });
+
+    // Libération du profil MikroTik pour réutilisation éventuelle si désiré
+    if (this.uniqueLockRepo) {
+      await this.uniqueLockRepo.releaseLock('mikrotik_profile', existing.mikrotikProfile);
+    }
 
     await this.auditLogRepo.createLog({
       action: 'plan.archive',

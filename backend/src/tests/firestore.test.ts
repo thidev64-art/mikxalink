@@ -8,7 +8,7 @@ describe('Firebase Firestore Configuration & Real Read Verification', () => {
 
     expect(health.status).toBe('connected');
     expect(health.projectId).toBe('tikwifi-8c838');
-  });
+  }, 15000);
 
   it('doit fournir une instance Firestore exploitable', () => {
     initializeFirebase();
@@ -26,5 +26,5 @@ describe('Firebase Firestore Configuration & Real Read Verification', () => {
     const collections = await db.listCollections();
     expect(Array.isArray(collections)).toBe(true);
     // Aucune collection n'est modifiée ou créée
-  }, 15000);
+  }, 30000);
 });

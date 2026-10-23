@@ -114,7 +114,7 @@ export const reconcileBatchAccounting = (
     : 0;
 
   const isCommissionFullyPaid =
-    input.commissionEarnedXOF > 0 && input.commissionPaidXOF >= input.commissionEarnedXOF;
+    input.commissionEarnedXOF === 0 || input.commissionPaidXOF >= input.commissionEarnedXOF;
 
   const isSettled = isBalanced && isClosedByAdmin && isCommissionFullyPaid;
 

@@ -129,8 +129,16 @@ export class PointOfSaleService {
     return pos;
   }
 
-  async listPointsOfSaleByZone(zoneId: string): Promise<PointOfSaleEntity[]> {
-    return this.posRepo.findByZoneId(zoneId);
+  async listPointsOfSaleByZone(zoneId: string, context?: ExecutionContext): Promise<PointOfSaleEntity[]> {
+    const list = await this.posRepo.findByZoneId(zoneId);
+    if (context && context.actorRole === 'vendor') {
+      const currentVendor = await this.vendorRepo.findByUserId(context.actorId);
+      if (!currentVendor) {
+        return [];
+      }
+      return list.filter((p) => p.assignedVendorId === currentVendor.id);
+    }
+    return list;
   }
 
   async listPointsOfSaleForVendor(vendorId: string, context: ExecutionContext): Promise<PointOfSaleEntity[]> {

@@ -86,7 +86,7 @@ export interface IAuditLogRepository {
 }
 
 export interface IIdempotencyRepository {
-  acquireKey(key: string, operationType: string, expiresInSeconds?: number): Promise<boolean>;
+  acquireKey(key: string, operationType: string, expiresInSeconds?: number, requestHash?: string): Promise<boolean>;
   completeKey(key: string, resourceId: string, responsePayload?: Record<string, unknown>): Promise<void>;
   failKey(key: string): Promise<void>;
   getKey(key: string): Promise<IdempotencyKeyEntity | null>;

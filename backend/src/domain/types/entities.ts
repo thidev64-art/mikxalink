@@ -316,6 +316,7 @@ export type IdempotencyStatus = 'in_progress' | 'completed' | 'failed';
 export interface IdempotencyKeyEntity extends BaseDomainEntity {
   operationType: IdempotencyOperationType;
   status: IdempotencyStatus;
+  requestHash?: string | null;
   responsePayload: Record<string, unknown> | null;
   resourceId: string | null;
   expiresAt: Date;

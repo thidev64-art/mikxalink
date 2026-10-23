@@ -114,16 +114,22 @@ export class BatchService {
       mikrotikProfile: plan.mikrotikProfile,
     };
 
-    // 4. Génération de référence et réservation de verrou d'unicité
+    // 4. Génération de référence et réservation de verrou d'unicité avec boucle de réessai
     const now = new Date();
     const batchId = generateEntityId('LOT');
     const existingBatches = await this.batchRepo.findAll(1000);
-    const sequenceNumber = existingBatches.length + 1;
-    const batchNumber = generateBatchNumber(sequenceNumber, now.getFullYear());
+    const baseSeq = existingBatches.length + 1;
+    let batchNumber = '';
+    let lockAcquired = false;
 
-    const lockAcquired = await this.uniqueLockRepo.acquireLock('batch_number', batchNumber, batchId);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      batchNumber = generateBatchNumber(baseSeq + attempt, now.getFullYear());
+      lockAcquired = await this.uniqueLockRepo.acquireLock('batch_number', batchNumber, batchId);
+      if (lockAcquired) break;
+    }
+
     if (!lockAcquired) {
-      throw new ConflictError(`Collision de référence : le numéro de lot "${batchNumber}" est déjà réservé`);
+      throw new ConflictError(`Collision de référence : impossible de réserver un numéro de lot unique après plusieurs tentatives`);
     }
 
     const batchData: Omit<TicketBatchEntity, 'id' | 'createdAt' | 'updatedAt'> = {
@@ -159,7 +165,13 @@ export class BatchService {
       settledAt: null,
     };
 
-    const newBatch = await this.batchRepo.create(batchData, batchId);
+    let newBatch: TicketBatchEntity;
+    try {
+      newBatch = await this.batchRepo.create(batchData, batchId);
+    } catch (error) {
+      await this.uniqueLockRepo.releaseLock('batch_number', batchNumber);
+      throw error;
+    }
 
     await this.auditLogRepo.createLog({
       action: 'batch.create',
@@ -248,6 +260,12 @@ export class BatchService {
       throw new BadRequestError(`Le vendeur "${vendor.fullName}" n'est pas assigné au point de vente "${pos.name}"`);
     }
 
+    // Vérifier si le lot a déjà une attribution active
+    const existingAssignment = await this.assignmentRepo.findByBatchId(batch.id);
+    if (existingAssignment && existingAssignment.status === 'active') {
+      throw new ConflictError(`Le lot "${batch.batchNumber}" a déjà une attribution active (ID: ${existingAssignment.id})`);
+    }
+
     const now = new Date();
     const assignmentId = generateEntityId('ASN');
     const assignment = await this.assignmentRepo.create(
@@ -264,12 +282,22 @@ export class BatchService {
       assignmentId
     );
 
-    const updatedBatch = await this.batchRepo.update(batch.id, {
-      status: 'assigned',
-      pointOfSaleId: pos.id,
-      assignedVendorId: vendor.id,
-      assignedAt: now,
-    });
+    let updatedBatch: TicketBatchEntity;
+    try {
+      updatedBatch = await this.batchRepo.update(batch.id, {
+        status: 'assigned',
+        pointOfSaleId: pos.id,
+        assignedVendorId: vendor.id,
+        assignedAt: now,
+      });
+    } catch (error) {
+      // Rollback de l'attribution si la mise à jour du lot échoue
+      await this.assignmentRepo.update(assignment.id, {
+        status: 'revoked',
+        notes: 'Attribution révoquée suite à l\'échec de mise à jour du lot',
+      });
+      throw error;
+    }
 
     await this.auditLogRepo.createLog({
       action: 'batch.assign',
@@ -314,17 +342,36 @@ export class BatchService {
       );
     }
 
+    // Protection anti-rejeu et unicité de la référence de paiement
+    const lockAcquired = await this.uniqueLockRepo.acquireLock(
+      'payment_reference',
+      validated.paymentReference,
+      batch.id
+    );
+    if (!lockAcquired) {
+      throw new ConflictError(
+        `La référence de paiement "${validated.paymentReference}" a déjà été enregistrée pour un encaissement`
+      );
+    }
+
     const newCollected = batch.collectedAmountXOF + validated.collectedAmountXOF;
     const newDue = Math.max(0, batch.totalNominalValueXOF - (newCollected + batch.discrepancyAmountXOF));
 
     // Si le lot était 'assigned', le premier encaissement le passe en 'in_reconciliation'
     const newStatus = batch.status === 'assigned' ? 'in_reconciliation' : batch.status;
 
-    const updated = await this.batchRepo.update(batch.id, {
-      collectedAmountXOF: newCollected,
-      dueAmountXOF: newDue,
-      status: newStatus,
-    });
+    let updated: TicketBatchEntity;
+    try {
+      updated = await this.batchRepo.update(batch.id, {
+        collectedAmountXOF: newCollected,
+        dueAmountXOF: newDue,
+        status: newStatus,
+      });
+    } catch (error) {
+      // Libérer le verrou si l'écriture échoue
+      await this.uniqueLockRepo.releaseLock('payment_reference', validated.paymentReference);
+      throw error;
+    }
 
     await this.auditLogRepo.createLog({
       action: 'batch.collection',
@@ -390,8 +437,8 @@ export class BatchService {
   /**
    * Clôture commerciale du lot après audit et réconciliation par le Super Admin.
    * - Vérifie l'équilibre comptable.
-   * - Passe le lot au statut 'closed'.
-   * - Crée ou débloque la commission officielle au statut 'payable'.
+   * - Passe le lot au statut 'closed' (ou 'settled' si commission à 0).
+   * - Crée ou débloque la commission officielle au statut 'payable' (ou 'paid_out' si 0).
    */
   async reconcileAndCloseBatch(
     batchId: string,
@@ -404,6 +451,14 @@ export class BatchService {
     const batch = await this.batchRepo.findById(batchId);
     if (!batch) {
       throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
+    }
+
+    // Vérifier si une commission a déjà été générée pour ce lot
+    const existingCommission = await this.commissionRepo.findByBatchId(batch.id);
+    if (existingCommission) {
+      throw new ConflictError(
+        `Une commission a déjà été générée pour le lot "${batch.id}" (Ref: ${existingCommission.commissionReference})`
+      );
     }
 
     const totalDiscrepancy = batch.discrepancyAmountXOF + validated.approvedDiscrepancyAmountXOF;
@@ -423,42 +478,88 @@ export class BatchService {
       isFullyBalanced: reconciliation.isBalanced,
     });
 
+    const isSettled = reconciliation.isSettled;
+    const targetStatus = isSettled ? 'settled' : 'closed';
+    if (isSettled) {
+      validateBatchStatusTransition('closed', 'settled', {
+        actorRole: context.actorRole,
+        actorUserId: context.actorId,
+        isCommissionPaid: true,
+      });
+    }
+
     const now = new Date();
+
+    // Réservation du verrou d'unicité pour la commission avec boucle de réessai
+    const existingCommissions = await this.commissionRepo.findAll(1000);
+    const baseSeq = existingCommissions.length + 1;
+    let commissionRef = '';
+    let lockAcquired = false;
+    const commissionId = generateEntityId('COM');
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      commissionRef = generateCommissionReference(baseSeq + attempt, now.getFullYear());
+      lockAcquired = await this.uniqueLockRepo.acquireLock('commission_reference', commissionRef, commissionId);
+      if (lockAcquired) break;
+    }
+
+    if (!lockAcquired) {
+      throw new ConflictError(
+        `Impossible d'obtenir une référence de commission unique pour le lot "${batch.id}"`
+      );
+    }
+
     const updatedBatch = await this.batchRepo.update(batch.id, {
-      status: 'closed',
+      status: targetStatus,
       discrepancyAmountXOF: totalDiscrepancy,
       dueAmountXOF: reconciliation.dueAmountXOF,
       reconciledByUserId: context.actorId,
       reconciledAt: now,
       closedByUserId: context.actorId,
       closedAt: now,
+      settledByUserId: isSettled ? context.actorId : null,
+      settledAt: isSettled ? now : null,
     });
 
-    // Création de l'enregistrement de commission payable
-    const existingCommissions = await this.commissionRepo.findAll(1000);
-    const commissionRef = generateCommissionReference(existingCommissions.length + 1, now.getFullYear());
-    const commissionId = generateEntityId('COM');
-
-    const commission = await this.commissionRepo.create(
-      {
-        commissionReference: commissionRef,
-        vendorId: batch.assignedVendorId || '',
-        pointOfSaleId: batch.pointOfSaleId,
-        batchId: batch.id,
-        nominalBatchValueXOF: batch.totalNominalValueXOF,
-        amountXOF: batch.commissionEarnedXOF,
-        paidAmountXOF: 0,
-        remainingAmountXOF: batch.commissionEarnedXOF,
-        ruleSnapshot: batch.commissionRuleSnapshot,
-        status: 'payable', // Débloquée suite à la clôture Super Admin !
-        triggerEvent: 'batch_closure',
-        approvedByUserId: context.actorId,
-        approvedAt: now,
-        payoutHistory: [],
-        notes: validated.notes || null,
-      },
-      commissionId
-    );
+    let commission: CommissionEntity;
+    try {
+      const initialCommissionStatus = batch.commissionEarnedXOF === 0 ? 'paid_out' : 'payable';
+      commission = await this.commissionRepo.create(
+        {
+          commissionReference: commissionRef,
+          vendorId: batch.assignedVendorId || '',
+          pointOfSaleId: batch.pointOfSaleId,
+          batchId: batch.id,
+          nominalBatchValueXOF: batch.totalNominalValueXOF,
+          amountXOF: batch.commissionEarnedXOF,
+          paidAmountXOF: 0,
+          remainingAmountXOF: batch.commissionEarnedXOF,
+          ruleSnapshot: batch.commissionRuleSnapshot,
+          status: initialCommissionStatus,
+          triggerEvent: 'batch_closure',
+          approvedByUserId: context.actorId,
+          approvedAt: now,
+          payoutHistory: [],
+          notes: validated.notes || null,
+        },
+        commissionId
+      );
+    } catch (error) {
+      // Rollback de l'état du lot en cas d'échec de création de la commission
+      await this.batchRepo.update(batch.id, {
+        status: batch.status,
+        discrepancyAmountXOF: batch.discrepancyAmountXOF,
+        dueAmountXOF: batch.dueAmountXOF,
+        reconciledByUserId: batch.reconciledByUserId,
+        reconciledAt: batch.reconciledAt,
+        closedByUserId: batch.closedByUserId,
+        closedAt: batch.closedAt,
+        settledByUserId: batch.settledByUserId,
+        settledAt: batch.settledAt,
+      });
+      await this.uniqueLockRepo.releaseLock('commission_reference', commissionRef);
+      throw error;
+    }
 
     await this.auditLogRepo.createLog({
       action: 'batch.close_reconciled',
@@ -468,7 +569,7 @@ export class BatchService {
       targetId: batch.id,
       changes: {
         before: { status: batch.status },
-        after: { status: 'closed', commissionId: commission.id, approvedDiscrepancy: validated.approvedDiscrepancyAmountXOF },
+        after: { status: targetStatus, commissionId: commission.id, approvedDiscrepancy: validated.approvedDiscrepancyAmountXOF },
       },
       ipAddress: context.ipAddress ?? null,
       userAgent: context.userAgent ?? null,
@@ -493,6 +594,25 @@ export class BatchService {
       throw new NotFoundError(`Commission introuvable avec l'identifiant ${commissionId}`);
     }
 
+    // 1. Vérifier si ce versement a déjà été enregistré sur cette commission
+    if (commission.payoutHistory.some((p) => p.paymentId === validated.payoutPaymentId)) {
+      throw new ConflictError(
+        `Le versement avec la référence "${validated.payoutPaymentId}" a déjà été enregistré pour cette commission`
+      );
+    }
+
+    // 2. Verrou d'unicité global sur la référence de paiement de versement
+    const lockAcquired = await this.uniqueLockRepo.acquireLock(
+      'payout_payment_id',
+      validated.payoutPaymentId,
+      commission.id
+    );
+    if (!lockAcquired) {
+      throw new ConflictError(
+        `La référence de paiement de versement "${validated.payoutPaymentId}" est déjà utilisée pour un autre versement`
+      );
+    }
+
     const validation = validateCommissionPayout(commission, validated.amountXOF);
 
     const now = new Date();
@@ -504,25 +624,31 @@ export class BatchService {
       paidByUserId: context.actorId,
     };
 
-    const updatedCommission = await this.commissionRepo.update(commission.id, {
-      paidAmountXOF: validation.newPaidAmountXOF,
-      remainingAmountXOF: validation.newRemainingAmountXOF,
-      status: validation.newStatus,
-      payoutHistory: [...commission.payoutHistory, payoutRecord],
-    });
-
-    // Mettre à jour le batch lié
-    const batch = await this.batchRepo.findById(commission.batchId);
-    if (batch) {
-      const newCommissionPaid = batch.commissionPaidXOF + validated.amountXOF;
-      const isBatchSettled = validation.newStatus === 'paid_out' && batch.dueAmountXOF === 0;
-
-      await this.batchRepo.update(batch.id, {
-        commissionPaidXOF: newCommissionPaid,
-        status: isBatchSettled ? 'settled' : batch.status,
-        settledAt: isBatchSettled ? now : null,
-        settledByUserId: isBatchSettled ? context.actorId : null,
+    let updatedCommission: CommissionEntity;
+    try {
+      updatedCommission = await this.commissionRepo.update(commission.id, {
+        paidAmountXOF: validation.newPaidAmountXOF,
+        remainingAmountXOF: validation.newRemainingAmountXOF,
+        status: validation.newStatus,
+        payoutHistory: [...commission.payoutHistory, payoutRecord],
       });
+
+      // Mettre à jour le batch lié
+      const batch = await this.batchRepo.findById(commission.batchId);
+      if (batch) {
+        const newCommissionPaid = batch.commissionPaidXOF + validated.amountXOF;
+        const isBatchSettled = validation.newStatus === 'paid_out' && batch.dueAmountXOF === 0;
+
+        await this.batchRepo.update(batch.id, {
+          commissionPaidXOF: newCommissionPaid,
+          status: isBatchSettled ? 'settled' : batch.status,
+          settledAt: isBatchSettled ? now : null,
+          settledByUserId: isBatchSettled ? context.actorId : null,
+        });
+      }
+    } catch (error) {
+      await this.uniqueLockRepo.releaseLock('payout_payment_id', validated.payoutPaymentId);
+      throw error;
     }
 
     await this.auditLogRepo.createLog({
@@ -570,6 +696,12 @@ export class BatchService {
     if (newDisabled > batch.quantity) {
       throw new BadRequestError(
         `Le nombre total de tickets désactivés (${newDisabled}) ne peut pas dépasser la quantité du lot (${batch.quantity})`
+      );
+    }
+
+    if (batch.ticketsSoldKnownCount + newDisabled > batch.quantity) {
+      throw new BadRequestError(
+        `Le nombre cumulé de tickets vendus (${batch.ticketsSoldKnownCount}) et désactivés/retournés (${newDisabled}) dépasse la quantité totale du lot (${batch.quantity})`
       );
     }
 

@@ -32,6 +32,7 @@ import {
 } from '../../domain/types';
 import { generateEntityId } from '../../domain/utils/id-generator';
 import { sanitizeForAudit } from '../../domain/utils/security.utils';
+import { ConflictError } from '../../errors/AppError';
 
 export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; updatedAt: Date }>
   implements IBaseRepository<T>
@@ -286,10 +287,24 @@ export class InMemoryAuditLogRepository implements IAuditLogRepository {
 export class InMemoryIdempotencyRepository implements IIdempotencyRepository {
   private keys = new Map<string, IdempotencyKeyEntity>();
 
-  async acquireKey(key: string, operationType: string, expiresInSeconds = 300): Promise<boolean> {
+  async acquireKey(
+    key: string,
+    operationType: string,
+    expiresInSeconds = 300,
+    requestHash?: string
+  ): Promise<boolean> {
     const now = new Date();
     const existing = this.keys.get(key);
     if (existing) {
+      if (
+        requestHash &&
+        existing.requestHash &&
+        existing.requestHash !== requestHash
+      ) {
+        throw new ConflictError(
+          `Conflit d'idempotence : la clé "${key}" a déjà été utilisée avec un contenu de requête différent`
+        );
+      }
       if (existing.expiresAt > now) {
         return false;
       }
@@ -300,6 +315,7 @@ export class InMemoryIdempotencyRepository implements IIdempotencyRepository {
       id: key,
       operationType: operationType as any,
       status: 'in_progress',
+      requestHash: requestHash || null,
       resourceId: null,
       responsePayload: null,
       expiresAt,
