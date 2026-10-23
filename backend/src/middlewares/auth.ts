@@ -1,11 +1,15 @@
 import { Request, Response, NextFunction } from 'express';
-import { requireAuth as clerkRequireAuth, getAuth } from '@clerk/express';
+import { clerkMiddleware, getAuth } from '@clerk/express';
 import { isClerkConfigured } from '../config/clerk';
-import { ServiceUnavailableError, UnauthorizedError } from '../errors/AppError';
+import { env } from '../config/env';
+import { ServiceUnavailableError, UnauthorizedError, ForbiddenError } from '../errors/AppError';
+
+export type UserRole = 'super_admin' | 'vendor' | 'client';
 
 export interface AuthenticatedUser {
   userId: string;
   sessionId: string;
+  role: UserRole;
   claims: Record<string, unknown>;
 }
 
@@ -21,7 +25,8 @@ declare global {
 
 /**
  * Middleware vérifiant l'authentification Clerk sur les routes protégées.
- * Si Clerk n'est pas configuré, rejette explicitement avec une erreur 503 sans simuler l'accès.
+ * - Si Clerk n'est pas configuré : renvoie 503 Service Unavailable (aucun faux succès).
+ * - Si le jeton est absent ou invalide : renvoie 401 Unauthorized.
  */
 export const requireAuth = () => {
   return (req: Request, res: Response, next: NextFunction): void => {
@@ -34,26 +39,37 @@ export const requireAuth = () => {
       );
     }
 
-    // 2. Utiliser la vérification officielle du SDK @clerk/express
-    const middleware = clerkRequireAuth({
-      signInUrl: undefined,
+    // 2. Exécution du middleware officiel @clerk/express
+    const middleware = clerkMiddleware({
+      publishableKey: env.CLERK_PUBLISHABLE_KEY,
+      secretKey: env.CLERK_SECRET_KEY,
     });
 
     middleware(req, res, (err) => {
       if (err) {
-        return next(err);
+        return next(
+          new UnauthorizedError('Accès non autorisé : jeton Clerk invalide ou expiré', {
+            message: err instanceof Error ? err.message : String(err),
+          })
+        );
       }
 
       try {
         const auth = getAuth(req);
-        if (!auth.userId) {
-          return next(new UnauthorizedError('Accès non autorisé : jeton Clerk absent ou invalide'));
+        if (!auth || !auth.userId) {
+          return next(new UnauthorizedError('Accès non autorisé : jeton Clerk absent ou session invalide'));
         }
+
+        const claims = (auth.sessionClaims as Record<string, unknown>) || {};
+        const role = (claims.role as UserRole) ||
+          ((claims.metadata as Record<string, unknown>)?.role as UserRole) ||
+          'client';
 
         req.authenticatedUser = {
           userId: auth.userId,
           sessionId: auth.sessionId || '',
-          claims: (auth.sessionClaims as Record<string, unknown>) || {},
+          role,
+          claims,
         };
 
         next();
@@ -66,5 +82,28 @@ export const requireAuth = () => {
         );
       }
     });
+  };
+};
+
+/**
+ * Middleware de contrôle d'accès basé sur les rôles (RBAC).
+ * Vérifie que l'utilisateur dispose d'un des rôles autorisés.
+ * Rejette avec une erreur 403 Forbidden dans le cas contraire.
+ */
+export const requireRole = (allowedRoles: UserRole[]) => {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.authenticatedUser) {
+      return next(new UnauthorizedError('Authentification requise'));
+    }
+
+    if (!allowedRoles.includes(req.authenticatedUser.role)) {
+      return next(
+        new ForbiddenError(
+          `Accès interdit : rôle requis (${allowedRoles.join(', ')}), rôle actuel (${req.authenticatedUser.role})`
+        )
+      );
+    }
+
+    next();
   };
 };
