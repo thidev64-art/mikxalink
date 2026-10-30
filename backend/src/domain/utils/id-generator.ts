@@ -1,8 +1,10 @@
 import crypto from 'crypto';
 
 // Caractères lisibles évitant les confusions visuelles (0/O, 1/I/l)
-const UNAMBIGUOUS_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-const NUMERIC_CHARS = '0123456789';
+export const UNAMBIGUOUS_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+// Chiffres excluant 0 et 1 (conforme à randN de Mikhmon pour éviter toute confusion sur ticket thermique)
+export const UNAMBIGUOUS_NUMERIC_CHARS = '23456789';
+export const NUMERIC_CHARS = '0123456789';
 
 export const generateEntityId = (prefix: string): string => {
   const uuid = crypto.randomUUID().replace(/-/g, '').substring(0, 16);
@@ -31,24 +33,30 @@ export const generateCommissionReference = (sequenceNumber: number, year = new D
 
 /**
  * Génère un identifiant Hotspot alphanumérique sécurisé et sans ambiguïté visuelle.
+ * Supporte une longueur personnalisée et un préfixe optionnel.
  */
-export const generateTicketCode = (length = 8): string => {
-  const bytes = crypto.randomBytes(length);
+export const generateTicketCode = (length = 8, prefix = ''): string => {
+  const effectiveLength = Math.max(3, length);
+  const bytes = crypto.randomBytes(effectiveLength);
   let result = '';
-  for (let i = 0; i < length; i++) {
+  for (let i = 0; i < effectiveLength; i++) {
     result += UNAMBIGUOUS_CHARS[bytes[i] % UNAMBIGUOUS_CHARS.length];
   }
-  return result;
+  return prefix ? `${prefix}${result}` : result;
 };
 
 /**
- * Génère un mot de passe ou code PIN numérique (ex: 6 chiffres).
+ * Génère un mot de passe ou code PIN numérique (ex: 4 ou 6 chiffres).
+ * Par défaut, utilise l'alphabet UNAMBIGUOUS_NUMERIC_CHARS ('23456789') inspiré de Mikhmon,
+ * excluant 0 et 1 pour une lisibilité optimale sur imprimante thermique.
  */
-export const generateTicketPassword = (length = 6): string => {
-  const bytes = crypto.randomBytes(length);
+export const generateTicketPassword = (length = 6, unambiguous = true): string => {
+  const effectiveLength = Math.max(3, length);
+  const chars = unambiguous ? UNAMBIGUOUS_NUMERIC_CHARS : NUMERIC_CHARS;
+  const bytes = crypto.randomBytes(effectiveLength);
   let result = '';
-  for (let i = 0; i < length; i++) {
-    result += NUMERIC_CHARS[bytes[i] % NUMERIC_CHARS.length];
+  for (let i = 0; i < effectiveLength; i++) {
+    result += chars[bytes[i] % chars.length];
   }
   return result;
 };

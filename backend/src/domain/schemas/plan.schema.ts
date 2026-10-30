@@ -2,6 +2,16 @@ import { z } from 'zod';
 
 export const planRateLimitRegex = /^\d+[kKmMgG]\/\d+[kKmMgG]$/;
 
+export const planExpirationModeEnum = z.enum([
+  'remove',
+  'notice',
+  'remove_and_record',
+  'notice_and_record',
+  'none',
+], {
+  errorMap: () => ({ message: 'Mode d\'expiration invalide' }),
+});
+
 export const basePlanSchema = z.object({
   name: z.string().min(2, 'Le nom du forfait doit comporter au moins 2 caractères').max(100),
   description: z.string().max(500).nullable().optional(),
@@ -35,6 +45,20 @@ export const basePlanSchema = z.object({
     .string()
     .min(1, 'Le profil MikroTik associé est obligatoire')
     .max(64),
+  dataLimitBytes: z
+    .number({ invalid_type_error: 'La limite de données doit être un nombre' })
+    .int('La limite de données doit être un entier')
+    .positive('La limite de données doit être strictement positive')
+    .nullable()
+    .optional()
+    .default(null),
+  expirationMode: planExpirationModeEnum.default('remove'),
+  lockToMacOnFirstLogin: z.boolean().default(true),
+  sharedUsers: z
+    .number({ invalid_type_error: 'Le nombre d\'utilisateurs partagés doit être un nombre' })
+    .int('Le nombre d\'utilisateurs partagés doit être un entier')
+    .positive('Le nombre d\'utilisateurs partagés doit être au moins 1')
+    .default(1),
   availableOnline: z.boolean().default(true),
   availablePhysical: z.boolean().default(true),
   status: z.enum(['active', 'inactive', 'archived']).default('active'),

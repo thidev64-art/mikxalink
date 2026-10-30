@@ -27,6 +27,8 @@ export const commissionRuleSchema = z.object({
   description: z.string().min(1).max(255),
 });
 
+import { planExpirationModeEnum } from './plan.schema';
+
 export const planSnapshotSchema = z.object({
   planId: z.string().min(1),
   planName: z.string().min(1),
@@ -36,11 +38,17 @@ export const planSnapshotSchema = z.object({
   calendarExpiryAfterFirstLoginMinutes: z.number().int().positive().nullable().optional(),
   rateLimit: z.string().min(1),
   mikrotikProfile: z.string().min(1),
+  dataLimitBytes: z.number().int().positive().nullable().optional(),
+  expirationMode: planExpirationModeEnum.optional().default('remove'),
+  lockToMacOnFirstLogin: z.boolean().optional().default(true),
+  sharedUsers: z.number().int().positive().optional().default(1),
 });
 
 export const createTicketBatchSchema = z.object({
   planId: z.string().min(1, 'L\'identifiant du forfait est obligatoire'),
-  pointOfSaleId: z.string().min(1, 'Le rattachement à un point de vente est obligatoire'),
+  pointOfSaleId: z
+    .string({ required_error: 'Le rattachement à un point de vente est obligatoire' })
+    .min(1, 'Le rattachement à un point de vente est obligatoire'),
   quantity: z
     .number({ invalid_type_error: 'La quantité doit être un nombre' })
     .int('La quantité doit être un nombre entier')
@@ -48,6 +56,21 @@ export const createTicketBatchSchema = z.object({
     .max(1000, 'Un lot ne peut pas dépasser 1000 tickets par génération'),
   commissionRule: commissionRuleSchema,
   assignedVendorId: z.string().nullable().optional(),
+  codeLength: z
+    .number()
+    .int('La longueur du code doit être un nombre entier')
+    .min(3, 'La longueur minimale du code est de 3 caractères')
+    .max(16, 'La longueur maximale du code est de 16 caractères')
+    .optional()
+    .default(6),
+  ticketPrefix: z
+    .string()
+    .max(10, 'Le préfixe ne peut excéder 10 caractères')
+    .regex(/^[a-zA-Z0-9_-]*$/, 'Le préfixe ne doit contenir que des caractères alphanumériques')
+    .nullable()
+    .optional()
+    .default(null),
+  voucherMode: z.enum(['vc', 'up']).optional().default('vc'),
 });
 
 export const assignBatchSchema = z.object({

@@ -155,12 +155,16 @@ export class InMemoryTicketRepository
     return item ? { ...item } : null;
   }
 
-  async findByBatchId(batchId: string): Promise<TicketEntity[]> {
-    return Array.from(this.items.values()).filter((t) => t.batchId === batchId);
+  async findByBatchId(batchId: string, limit = 1000): Promise<TicketEntity[]> {
+    return Array.from(this.items.values())
+      .filter((t) => t.batchId === batchId)
+      .slice(0, limit);
   }
 
-  async findByOriginPointOfSaleId(pointOfSaleId: string): Promise<TicketEntity[]> {
-    return Array.from(this.items.values()).filter((t) => t.originPointOfSaleId === pointOfSaleId);
+  async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000): Promise<TicketEntity[]> {
+    return Array.from(this.items.values())
+      .filter((t) => t.originPointOfSaleId === pointOfSaleId)
+      .slice(0, limit);
   }
 }
 

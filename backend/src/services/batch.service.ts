@@ -8,6 +8,7 @@ import {
   IAuditLogRepository,
   IUniqueLockRepository,
   ITransactionRunner,
+  ITicketRepository,
 } from '../repositories/interfaces/repository.interfaces';
 import {
   TicketBatchEntity,
@@ -48,6 +49,7 @@ import {
   generateBatchNumber,
   generateCommissionReference,
 } from '../domain/utils/id-generator';
+import { TicketService } from './ticket.service';
 
 export class BatchService {
   constructor(
@@ -59,7 +61,9 @@ export class BatchService {
     private commissionRepo: ICommissionRepository,
     private auditLogRepo: IAuditLogRepository,
     private uniqueLockRepo: IUniqueLockRepository,
-    private transactionRunner?: ITransactionRunner
+    private transactionRunner?: ITransactionRunner,
+    protected ticketRepo?: ITicketRepository,
+    private ticketService?: TicketService
   ) {}
 
   private async executeTx<T>(operation: (tx?: any) => Promise<T>): Promise<T> {
@@ -77,16 +81,17 @@ export class BatchService {
 
   /**
    * Création et préparation d'un lot de tickets.
-   * - Rattachement obligatoire à un point de vente valide et actif.
+   * - Rattachement à un point de vente optionnel lors de la préparation préalable du lot.
    * - Forfait actif et disponible en vente physique.
    * - Snapshot immuable du forfait et de la règle de commission.
+   * - Mémorisation des options de génération (longueur, préfixe, mode vc/up).
    * - Calcul et séparation des montants nominaux, dus et commissions.
    */
   async createBatch(input: CreateTicketBatchInput, context: ExecutionContext): Promise<TicketBatchEntity> {
     this.requireSuperAdmin(context);
     const validated = createTicketBatchSchema.parse(input);
 
-    // 1. Vérifier le point de vente
+    // 1. Vérifier le point de vente (obligatoire pour tout lot physique - Mission 04.3C-2)
     const pos = await this.posRepo.findById(validated.pointOfSaleId);
     if (!pos) {
       throw new NotFoundError(`Point de vente introuvable avec l'identifiant ${validated.pointOfSaleId}`);
@@ -123,6 +128,10 @@ export class BatchService {
       calendarExpiryAfterFirstLoginMinutes: plan.calendarExpiryAfterFirstLoginMinutes,
       rateLimit: plan.rateLimit,
       mikrotikProfile: plan.mikrotikProfile,
+      dataLimitBytes: plan.dataLimitBytes ?? null,
+      expirationMode: plan.expirationMode ?? 'remove',
+      lockToMacOnFirstLogin: plan.lockToMacOnFirstLogin ?? true,
+      sharedUsers: plan.sharedUsers ?? 1,
     };
 
     // 4. Génération de référence et réservation de verrou d'unicité avec boucle de réessai
@@ -149,6 +158,11 @@ export class BatchService {
       planSnapshot,
       pointOfSaleId: pos.id,
       quantity: validated.quantity,
+      batchGenerationOptions: {
+        codeLength: validated.codeLength,
+        ticketPrefix: validated.ticketPrefix ? validated.ticketPrefix.trim().toUpperCase() : null,
+        voucherMode: validated.voucherMode,
+      },
       totalNominalValueXOF: financials.totalNominalValueXOF,
       commissionRuleSnapshot: {
         ...validated.commissionRule,
@@ -159,7 +173,7 @@ export class BatchService {
       commissionEarnedXOF: financials.expectedCommissionAmountXOF,
       commissionPaidXOF: 0,
       discrepancyAmountXOF: 0,
-      ticketsGeneratedCount: 0, // Les tickets seront générés lors de la mission MikroTik
+      ticketsGeneratedCount: 0,
       ticketsSoldKnownCount: 0,
       ticketsActiveCount: 0,
       ticketsExhaustedCount: 0,
@@ -202,6 +216,7 @@ export class BatchService {
 
   /**
    * Prépare et marque le lot comme 'generated' (prêt pour attribution physique).
+   * Si TicketService est injecté et que les tickets n'ont pas encore été créés, déclenche leur génération.
    */
   async markBatchAsGenerated(
     batchId: string,
@@ -218,6 +233,12 @@ export class BatchService {
       actorRole: context.actorRole,
       actorUserId: context.actorId,
     });
+
+    if (this.ticketService && batch.ticketsGeneratedCount === 0) {
+      await this.ticketService.generateTicketsForBatch(batch.id, context);
+      const refreshed = await this.batchRepo.findById(batch.id);
+      return refreshed || batch;
+    }
 
     const updated = await this.batchRepo.update(batch.id, {
       status: 'generated',
@@ -278,6 +299,12 @@ export class BatchService {
           actorUserId: context.actorId,
         });
 
+        if (validated.pointOfSaleId !== batch.pointOfSaleId) {
+          throw new BadRequestError(
+            `Le point de vente spécifié (${validated.pointOfSaleId}) ne correspond pas au point de vente d'origine du lot (${batch.pointOfSaleId})`
+          );
+        }
+
         const pos = await this.posRepo.findById(validated.pointOfSaleId, tx);
         if (!pos || pos.status !== 'active') {
           throw new BadRequestError('Le point de vente spécifié pour l\'attribution est introuvable ou inactif');
@@ -299,7 +326,7 @@ export class BatchService {
         const now = new Date();
         const assignmentId = generateEntityId('ASN');
 
-        // 3. Écritures atomiques (Writes after reads)
+        // 3. Écritures atomiques (Writes after reads - exactement 3 opérations légères)
         const assignment = await this.assignmentRepo.create(
           {
             batchId: batch.id,
@@ -319,7 +346,6 @@ export class BatchService {
           batch.id,
           {
             status: 'assigned',
-            pointOfSaleId: pos.id,
             assignedVendorId: vendor.id,
             assignedAt: now,
           },
@@ -363,6 +389,12 @@ export class BatchService {
       actorUserId: context.actorId,
     });
 
+    if (validated.pointOfSaleId !== batch.pointOfSaleId) {
+      throw new BadRequestError(
+        `Le point de vente spécifié (${validated.pointOfSaleId}) ne correspond pas au point de vente d'origine du lot (${batch.pointOfSaleId})`
+      );
+    }
+
     const pos = await this.posRepo.findById(validated.pointOfSaleId);
     if (!pos || pos.status !== 'active') {
       throw new BadRequestError('Le point de vente spécifié pour l\'attribution est introuvable ou inactif');
@@ -402,7 +434,6 @@ export class BatchService {
     try {
       updatedBatch = await this.batchRepo.update(batch.id, {
         status: 'assigned',
-        pointOfSaleId: pos.id,
         assignedVendorId: vendor.id,
         assignedAt: now,
       });
@@ -798,7 +829,7 @@ export class BatchService {
         {
           commissionReference: commissionRef,
           vendorId: batch.assignedVendorId || '',
-          pointOfSaleId: batch.pointOfSaleId,
+          pointOfSaleId: batch.pointOfSaleId || '',
           batchId: batch.id,
           nominalBatchValueXOF: batch.totalNominalValueXOF,
           amountXOF: batch.commissionEarnedXOF,
@@ -894,7 +925,10 @@ export class BatchService {
           );
         }
 
-        // 3. Verrou d'unicité global durable sur la référence de paiement de versement
+        // 3. Lectures préalables (Reads before writes) : lecture du lot associé avant toute écriture/verrou
+        const batch = await this.batchRepo.findById(commission.batchId, tx);
+
+        // Verrou d'unicité global durable sur la référence de paiement de versement
         const lockAcquired = await this.uniqueLockRepo.acquireLock(
           'payout_payment_id',
           validated.payoutPaymentId,
@@ -906,9 +940,6 @@ export class BatchService {
             `La référence de paiement de versement "${validated.payoutPaymentId}" est déjà utilisée pour un autre versement`
           );
         }
-
-        // Lecture préalable du lot associé
-        const batch = await this.batchRepo.findById(commission.batchId, tx);
 
         const validation = validateCommissionPayout(commission, validated.amountXOF);
         const now = new Date();

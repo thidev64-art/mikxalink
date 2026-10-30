@@ -16,11 +16,11 @@ export class FirestoreTicketRepository
     return tickets.length > 0 ? tickets[0] : null;
   }
 
-  async findByBatchId(batchId: string): Promise<TicketEntity[]> {
-    return this.findWhere('batchId', '==', batchId);
+  async findByBatchId(batchId: string, limit = 1000): Promise<TicketEntity[]> {
+    return this.findWhere('batchId', '==', batchId, limit);
   }
 
-  async findByOriginPointOfSaleId(pointOfSaleId: string): Promise<TicketEntity[]> {
-    return this.findWhere('originPointOfSaleId', '==', pointOfSaleId);
+  async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000): Promise<TicketEntity[]> {
+    return this.findWhere('originPointOfSaleId', '==', pointOfSaleId, limit);
   }
 }

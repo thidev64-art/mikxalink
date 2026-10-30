@@ -20,6 +20,15 @@ export type CommissionRuleType = 'fixed_per_batch' | 'percentage' | 'fixed_per_t
 
 export type CommissionTriggerEvent = 'on_settlement' | 'per_ticket_consumed' | 'hybrid';
 
+export type PlanExpirationMode =
+  | 'remove'
+  | 'notice'
+  | 'remove_and_record'
+  | 'notice_and_record'
+  | 'none';
+
+export type VoucherMode = 'vc' | 'up';
+
 export interface PlanSnapshot {
   planId: string;
   planName: string;
@@ -29,6 +38,10 @@ export interface PlanSnapshot {
   calendarExpiryAfterFirstLoginMinutes?: number | null;
   rateLimit: string;
   mikrotikProfile: string;
+  dataLimitBytes?: number | null;
+  expirationMode?: PlanExpirationMode;
+  lockToMacOnFirstLogin?: boolean;
+  sharedUsers?: number;
 }
 
 export interface CommissionRuleSnapshot {

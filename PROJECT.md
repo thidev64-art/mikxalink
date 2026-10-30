@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 1.0 — Fondations du projet  
-**Statut :** En préparation du développement  
+**Version :** 2.2 — Fondations consolidées (Post-Mission 04.3C-2)  
+**Statut :** Socle métier, intégrité des données et conformité Firestore validés  
 **Document de référence principal pour Antigravity**
 
 ---
@@ -157,7 +157,7 @@ Le système doit distinguer, au minimum, les tickets disponibles, attribués, ut
 
 Chaque ticket doit conserver les informations nécessaires pour connaître son forfait, son lot, son point de vente d'origine et son système Hotspot d'authentification.
 
-Un lot est destiné à un point de vente sélectionné lors de sa création ou de son attribution.
+Tout lot physique doit obligatoirement être créé pour un point de vente valide et actif (Mission 04.3C-2). Aucun lot physique ne peut être créé sans point de vente. Chaque ticket physique hérite de manière strictement immuable du point de vente d'origine (`originPointOfSaleId`) dès sa génération. Une réaffectation ultérieure du lot ne modifie jamais le point de vente d'origine des tickets.
 
 Le nom du point de vente peut figurer sur les tickets imprimés.
 
@@ -215,6 +215,25 @@ Le vendeur paie le lot avant de recevoir les tickets. Il n'existe pas de crédit
 Le prix payé pour le lot est une recette commerciale du propriétaire. Les sommes encaissées ensuite par le vendeur auprès des clients ne constituent pas une seconde recette du propriétaire pour ce même lot.
 
 La plateforme doit éviter toute double comptabilisation entre achat du lot, revente, utilisation et commissions.
+
+### 6.1 Contrat d'Automatisation de la Vente Physique (Première Connexion Hotspot)
+
+Dans le modèle TikWiFi, la vendeuse n'a pas à déclarer manuellement chaque ticket vendu en caisse. La plateforme utilise l'événement de première connexion réseau pour matérialiser la vente commerciale :
+
+1. **Déclencheur automatique :** La première connexion Hotspot réussie d'un ticket physique (`firstLoginAt !== null` observé par le système Hotspot / webhook / polling) déclenche l'enregistrement serveur idempotent de sa vente.
+2. **Idempotence absolue :** Une seule première connexion déclenche exactement une seule vente (`SaleEntity` avec `saleType: 'vendor_batch_cash'`, `pointOfSaleId: ticket.originPointOfSaleId`, `batchId: ticket.batchId`, `ticketId: ticket.id`). Les connexions et reconnexions subséquentes ne créent aucune nouvelle vente.
+3. **Séparation stricte des événements métier :**
+   - **Connexion réseau :** Événement technique MikroTik (`firstLoginAt`, `lastSeenAt`, `macAddress`, consommation d'uptime).
+   - **Vente comptable :** Enregistrement de la vente au prix nominal du forfait associé.
+   - **Encaissement financier :** Remise physique des fonds par la vendeuse au Super Admin (`recordBatchCollection`).
+   - **Commission :** Exigible et liquidée lors de la réconciliation et clôture du lot (`reconcileAndCloseBatch`).
+4. **Immutabilité de la provenance :** La vente est toujours imputée au point de vente d'origine du ticket (`originPointOfSaleId`), même si la connexion est observée sur un routeur tiers partageant le même système d'authentification.
+
+### 6.2 Contrat de la Vente Directe en Ligne (Mode A)
+
+- **Flux autonome et étanche :** Les tickets achetés en ligne sont générés avec `originType: 'online_direct'`, `batchId: null` et `originPointOfSaleId: null`. Ils n'appartiennent à aucun lot physique et ne consomment pas le stock des points de vente.
+- **Rémunération :** Les ventes en ligne ne génèrent aucune commission vendeur automatique. Les fonds sont directement perçus par le Super Admin via la passerelle de paiement.
+- **Confirmation serveur obligatoire :** Aucun code ticket n'est délivré au client avant confirmation serveur et vérification cryptographique de la transaction (`PaymentEntity.status === 'succeeded'`).
 
 ## 7. Commissions et comptabilité
 
@@ -413,6 +432,98 @@ La plateforme doit conserver une trace de la demande, du routeur cible, du résu
 La création de tickets à distance est une exigence centrale de la V1, et non une amélioration facultative à reporter à une version ultérieure.
 
 Le projet ne peut pas être considéré comme ayant résolu le problème principal tant que cette opération n'a pas été testée avec un vrai MikroTik distant.
+
+
+## 17. Stack technique officielle
+
+### 17.1 Technologies retenues
+
+- **Langage :** TypeScript.
+- **Runtime backend :** Node.js.
+- **Framework backend :** Express.
+- **Style d'API :** API REST versionnée.
+- **Base de données :** Firebase Firestore.
+- **Authentification :** Clerk, pour le frontend et le backend.
+- **Connectivité distante :** WireGuard VPN pour sécuriser l'accès réseau aux MikroTik.
+- **Frontend prévu ultérieurement :** React avec TypeScript.
+- **Tests backend :** framework de test compatible avec TypeScript, à sélectionner lors de l'initialisation.
+
+### 17.2 Architecture générale
+
+Le backend est la priorité actuelle du développement.
+
+Il sera responsable de l'authentification des requêtes, des autorisations, des règles métier, de l'accès à Firestore, de la gestion des paiements et des communications sécurisées avec les équipements réseau.
+
+Les interfaces clientes ne doivent jamais accéder directement aux interfaces d'administration des routeurs ni exécuter des opérations financières privilégiées.
+
+L'accès à Firestore doit passer par une couche de services et de dépôts adaptée, afin de séparer les règles métier du stockage.
+
+### 17.3 Exigences de sécurité
+
+- Vérifier les jetons Clerk côté serveur.
+- Vérifier les rôles et les autorisations pour chaque opération protégée.
+- Utiliser Firebase Admin SDK côté backend pour les accès privilégiés à Firestore.
+- Conserver les secrets dans des variables d'environnement ou dans un gestionnaire de secrets adapté.
+- Ne jamais versionner les clés privées, les fichiers de comptes de service ou les secrets.
+- Valider les entrées et les données reçues par l'API.
+- Centraliser la gestion des erreurs et les journaux utiles à l'exploitation.
+- Protéger les routes contre les accès non autorisés et les abus.
+- Ne jamais exposer publiquement les services d'administration MikroTik.
+
+### 17.4 Principes d'implémentation
+
+- Utiliser TypeScript avec une configuration stricte.
+- Séparer routes, contrôleurs, services métier, accès aux données et intégrations externes.
+- Versionner les routes API, par exemple sous `/api/v1`.
+- Documenter les endpoints au fur et à mesure de leur création.
+- Prévoir des tests automatisés pour les règles métier et les opérations critiques.
+- Ne pas utiliser de base de données fictive ni de repli silencieux en mémoire.
+- Ne pas intégrer WireGuard en supposant que le tunnel est déjà opérationnel : sa configuration réelle sera vérifiée lors de la mission réseau.
+- Ne pas commencer le frontend avant validation des fondations du backend.
+
+### 17.5 Règle de validation
+
+Toute nouvelle dépendance, décision d'architecture ou modification de la stack doit être justifiée et documentée.
+
+La première mission consiste uniquement à initialiser et vérifier les fondations du backend. Elle ne doit pas implémenter toutes les fonctionnalités métier.
+
+Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérification adaptée.
+
+## 18. État d'avancement des tests et validation
+
+Suite à la **MISSION 04.3C-2** (Consolidation du socle d'intégrité des tickets et des lots) :
+
+- **Couverture de tests :** 16 fichiers de tests, **152 tests unitaires et d'intégration réussis** (0 échec).
+- **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur.
+- **Build :** `npm run build` (`rimraf dist && tsc`) opérationnel et validé.
+- **Intégrité Firestore :**
+  - Respect strict de la règle "reads before writes" dans toutes les transactions (`assignBatch`, `recordBatchCollection`, `reconcileAndCloseBatch`, `payoutCommission`, `returnUnsoldTickets`).
+  - `assignBatch` réduit à 3 écritures atomiques (assignment create, batch update, audit create), sans aucune itération ni mise à jour des tickets.
+  - Pagination de `findByBatchId` supportant jusqu'à 1 000 tickets par lot.
+  - Unicité durable et persistante : aucun ticket persisté ne perd son verrou d'unicité en cas d'erreur ultérieure.
+  - Découpage par blocs (chunks de 50 tickets) avec mémorisation d'avancement et reprise idempotente vérifiant l'état physique réel en base.
+- **Firestore distant (`tikwifi-8c838`) :** Vérification non-destructive effectuée en lecture seule (`listCollections()`). Aucune écriture ni donnée métier injectée dans la base de staging/production.
+
+---
+
+## 19. Prochaine mission autorisée
+
+> [!IMPORTANT]
+> **Prochaine et unique mission autorisée :**  
+> **MISSION 04.4 — Exposition progressive des services via des routes API sécurisées (Phase 4)**
+
+### Cadre strict de la prochaine mission :
+- **Nature :** Implémentation des contrôleurs et routeurs Express pour exposer les services existants (`PlanService`, `PointOfSaleService`, `BatchService`, `TicketService`, `VendorService`, `WifiZoneService`).
+- **Périmètre :**
+  - Validation Zod sur les requêtes entrantes (`req.body`, `req.params`, `req.query`).
+  - Contrôle d'accès et de rôles via les middlewares `requireAuth` et `requireRole`.
+  - Tests d'intégration d'API avec Supertest.
+- **Interdictions formelles :**
+  - Ne pas désactiver le fail-safe Clerk en l'absence de configuration (statut 503 obligatoire si non configuré).
+  - Ne pas connecter de routeur physique MikroTik ni de passerelle de paiement réelle.
+  - Ne pas effectuer d'écriture sur Firestore distant.
+
+---
 
 ## Règle finale
 

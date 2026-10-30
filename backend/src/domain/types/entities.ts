@@ -6,6 +6,8 @@ import {
   TimeAccountingMode,
   TicketOriginType,
   UserRole,
+  PlanExpirationMode,
+  VoucherMode,
 } from './common';
 
 // -------------------------------------------------------------
@@ -92,6 +94,10 @@ export interface PlanEntity extends BaseDomainEntity {
   calendarExpiryAfterFirstLoginMinutes: number | null; // Limite calendaire max optionnelle pour accumulated_uptime
   rateLimit: string; // Format MikroTik: "rx/tx" (ex: "2M/1M")
   mikrotikProfile: string; // Nom du profil Hotspot RouterOS
+  dataLimitBytes: number | null; // Quota total de données optionnel en octets
+  expirationMode: PlanExpirationMode; // Mode d'expiration compatible MikroTik / RouterOS
+  lockToMacOnFirstLogin: boolean; // Verrouillage à la première adresse MAC observée
+  sharedUsers: number; // Nombre de connexions simultanées autorisées (défaut: 1 pour vouchers)
   availableOnline: boolean; // Vente directe en ligne (Mode A)
   availablePhysical: boolean; // Vente par lot physique (Mode B)
   status: PlanStatus;
@@ -108,6 +114,12 @@ export type TicketBatchStatus =
   | 'closed'
   | 'settled'
   | 'cancelled';
+
+export interface BatchGenerationOptions {
+  codeLength: number; // Longueur du code (3 à 16, défaut: 6)
+  ticketPrefix: string | null; // Préfixe optionnel (ex: "TIK-")
+  voucherMode: VoucherMode; // 'vc' (Username = Password) ou 'up' (Username + Password)
+}
 
 export interface BatchCollectionRecord {
   collectionId: string;
@@ -132,8 +144,11 @@ export interface TicketBatchEntity extends BaseDomainEntity {
   batchNumber: string; // Ex: LOT-2026-0001
   planId: string;
   planSnapshot: PlanSnapshot; // Fige les caractéristiques du forfait à la génération
-  pointOfSaleId: string; // Rattachement OBLIGATOIRE à un point de vente
+  pointOfSaleId: string; // Point de vente d'origine obligatoire dès la création du lot (Mission 04.3C-2)
   quantity: number; // Nombre de tickets (ex: 100)
+
+  // Options de génération mémorisées avec le lot
+  batchGenerationOptions?: BatchGenerationOptions;
 
   // Comptabilité financière séparée (Règle non-négociable Mission 03 & 03.1)
   totalNominalValueXOF: number; // Valeur nominale totale (ex: 10 000 FCFA)
