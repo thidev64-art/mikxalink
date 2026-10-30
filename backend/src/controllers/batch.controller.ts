@@ -178,4 +178,108 @@ export class BatchController {
       next(error);
     }
   };
+
+  recordBatchCollection = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const batch = await this.batchService.recordBatchCollection(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: batch,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  returnUnsoldTickets = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const batch = await this.batchService.returnUnsoldTickets(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: batch,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  declareDiscrepancy = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const batch = await this.batchService.declareDiscrepancy(id, req.body, context);
+      const declaration = batch.discrepancyDeclarations?.[batch.discrepancyDeclarations.length - 1];
+      res.status(201).json({
+        success: true,
+        data: {
+          declaration,
+          batch,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  resolveDiscrepancy = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const batchId = req.params.id as string;
+      const declarationId = req.params.discrepancyId as string;
+      const input = {
+        declarationId,
+        decision: req.body.decision,
+        notes: req.body.notes || req.body.reviewNotes,
+      };
+      const batch = await this.batchService.resolveDiscrepancy(batchId, input, context);
+      const declaration = batch.discrepancyDeclarations?.find((d) => d.declarationId === declarationId);
+      res.status(200).json({
+        success: true,
+        data: {
+          declaration,
+          batch,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  reconcileAndCloseBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const batchId = req.params.id as string;
+      const input = {
+        batchId,
+        approvedDiscrepancyAmountXOF: req.body.approvedDiscrepancyAmountXOF ?? 0,
+        discrepancyReason: req.body.discrepancyReason,
+        notes: req.body.notes,
+      };
+      const result = await this.batchService.reconcileAndCloseBatch(batchId, input, context);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  recordBatchRefund = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const batchId = req.params.id as string;
+      const batch = await this.batchService.recordBatchRefund(batchId, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: batch,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

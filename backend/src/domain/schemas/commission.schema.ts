@@ -44,6 +44,15 @@ export const payoutCommissionSchema = z.object({
   notes: z.string().max(500).nullable().optional(),
 });
 
+export const payoutCommissionBodySchema = z.object({
+  amountXOF: z
+    .number({ invalid_type_error: 'Le montant du versement doit être un nombre' })
+    .int('Le montant du versement doit être un entier')
+    .positive('Le montant du versement doit être strictement positif'),
+  payoutPaymentId: z.string().trim().min(1, 'La référence de paiement du versement est obligatoire').max(100),
+  notes: z.string().max(500).nullable().optional(),
+});
+
 export const validateClosureSchema = z.object({
   batchId: z.string().min(1),
   approvedDiscrepancyAmountXOF: z.number().int().nonnegative().default(0),
@@ -53,4 +62,5 @@ export const validateClosureSchema = z.object({
 
 export type CreateCommissionRecordInput = z.infer<typeof createCommissionRecordSchema>;
 export type PayoutCommissionInput = z.infer<typeof payoutCommissionSchema>;
+export type PayoutCommissionBodyInput = z.infer<typeof payoutCommissionBodySchema>;
 export type ValidateClosureInput = z.infer<typeof validateClosureSchema>;

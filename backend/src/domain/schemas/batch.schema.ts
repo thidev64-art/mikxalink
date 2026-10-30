@@ -81,19 +81,31 @@ export const assignBatchSchema = z.object({
 
 export const recordBatchCollectionSchema = z.object({
   collectedAmountXOF: z
-    .number()
+    .number({ invalid_type_error: 'Le montant encaissé doit être un nombre' })
     .int('Le montant encaissé doit être un entier')
     .positive('Le montant encaissé doit être strictement positif'),
-  paymentReference: z.string().min(1, 'La référence de paiement est obligatoire'),
+  paymentReference: z.string().trim().min(1, 'La référence de paiement est obligatoire').max(100),
+  paymentMethod: z.string().trim().max(50).optional(),
   notes: z.string().max(500).nullable().optional(),
 });
 
 export const closeBatchSchema = z.object({
   batchId: z.string().min(1, 'L\'identifiant du lot est obligatoire'),
   approvedDiscrepancyAmountXOF: z
-    .number()
+    .number({ invalid_type_error: 'Le montant d\'écart doit être un nombre' })
     .int('Le montant d\'écart doit être un entier')
     .nonnegative('Le montant d\'écart ne peut pas être négatif')
+    .default(0),
+  discrepancyReason: z.string().max(500).nullable().optional(),
+  notes: z.string().max(500).nullable().optional(),
+});
+
+export const reconcileBatchBodySchema = z.object({
+  approvedDiscrepancyAmountXOF: z
+    .number({ invalid_type_error: 'Le montant d\'écart doit être un nombre' })
+    .int('Le montant d\'écart doit être un entier')
+    .nonnegative('Le montant d\'écart ne peut pas être négatif')
+    .optional()
     .default(0),
   discrepancyReason: z.string().max(500).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
@@ -114,6 +126,8 @@ export const declareDiscrepancySchema = z.object({
     .int('Le montant de l\'écart doit être un entier')
     .positive('Le montant de l\'écart doit être strictement positif'),
   reason: z.string().trim().min(1, 'Le motif de l\'écart est obligatoire').max(500),
+  justification: z.string().trim().max(500).optional(),
+  notes: z.string().trim().max(500).optional(),
 });
 
 export const resolveDiscrepancySchema = z.object({
@@ -122,6 +136,19 @@ export const resolveDiscrepancySchema = z.object({
     errorMap: () => ({ message: 'La décision doit être "approved" ou "rejected"' }),
   }),
   notes: z.string().max(500).nullable().optional(),
+});
+
+export const resolveDiscrepancyBodySchema = z.object({
+  decision: z.enum(['approved', 'rejected'], {
+    errorMap: () => ({ message: 'La décision doit être "approved" ou "rejected"' }),
+  }),
+  notes: z.string().max(500).nullable().optional(),
+  reviewNotes: z.string().max(500).nullable().optional(),
+});
+
+export const batchDiscrepancyParamsSchema = z.object({
+  id: z.string().min(1, 'L\'identifiant du lot est obligatoire'),
+  discrepancyId: z.string().min(1, 'L\'identifiant de la déclaration d\'écart est obligatoire'),
 });
 
 export const recordBatchRefundSchema = z.object({
@@ -174,9 +201,12 @@ export type CreateTicketBatchInput = z.infer<typeof createTicketBatchSchema>;
 export type AssignBatchInput = z.infer<typeof assignBatchSchema>;
 export type RecordBatchCollectionInput = z.infer<typeof recordBatchCollectionSchema>;
 export type CloseBatchInput = z.infer<typeof closeBatchSchema>;
+export type ReconcileBatchBodyInput = z.infer<typeof reconcileBatchBodySchema>;
 export type RecordCommissionPayoutInput = z.infer<typeof recordCommissionPayoutSchema>;
 export type DeclareDiscrepancyInput = z.infer<typeof declareDiscrepancySchema>;
 export type ResolveDiscrepancyInput = z.infer<typeof resolveDiscrepancySchema>;
+export type ResolveDiscrepancyBodyInput = z.infer<typeof resolveDiscrepancyBodySchema>;
+export type BatchDiscrepancyParamsInput = z.infer<typeof batchDiscrepancyParamsSchema>;
 export type RecordBatchRefundInput = z.infer<typeof recordBatchRefundSchema>;
 export type ReturnUnsoldTicketsInput = z.infer<typeof returnUnsoldTicketsSchema>;
 

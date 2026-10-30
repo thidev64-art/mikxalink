@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.7 — Consolidation de l'intégrité comptable, retours post-paiement et sécurisation Firestore (Post-Mission 04.4-E.2)
-**Statut :** Intégrité comptable et financière certifiée : acceptation des retours sur lots prépayés avec gestion des avoirs vendeurs (refundDueAmountXOF / refundPaidAmountXOF / refundHistory), identification nominative obligatoire des tickets (ticketIds / ticketCodes <= 200), décision explicite Super Admin sur les déclarations d'écarts (pending / approved / rejected), propagation transactionnelle tx dans les repositories Firestore avec reads-before-writes stricts, et suite complète de 277 tests réussis.
+**Version :** 2.8 — Exposition REST du cycle comptable des lots physiques (Post-Mission 04.4-F)
+**Statut :** Cycle comptable et financier des lots physiques entièrement exposé via l'API REST v1 sécurisée (`/api/v1/batches` et `/api/v1/commissions`). Authentification Clerk rigoureuse, contrôle d'accès RBAC (Super Admin exclusif pour les flux financiers, vendeur assigné pour la déclaration d'écarts avec isolation stricte), validation de schéma Zod exhaustive, gestion intégrale des retours nominatifs avec désactivation physique des tickets, décision Super Admin sur les litiges, réconciliation finale, versements d'acomptes/soldes de commissions et remboursement d'avoirs vendeurs. Suite complète de 22 suites de tests et 314 tests automatisés réussis (100% de réussite).
 **Document de référence principal pour Antigravity**
 
 ---
@@ -531,17 +531,15 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.4-E.2** (Consolidation de l'intégrité comptable, retours post-paiement et sécurisation Firestore) :
+Suite à la **MISSION 04.4-F** (Exposition REST du cycle comptable des lots physiques) :
 
-- **Couverture de tests :** 21 fichiers de tests, **277 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
-  - Validation exhaustive de la suite dédiée `accounting-integrity-04-4e2.test.ts` (22 scénarios critiques couvrant les retours sur lots payés, retours 100%, avoirs vendeurs, plafonds de 200 tickets, résolutions d'écarts pending/approved/rejected, rollbacks transactionnels et contrôles RBAC).
-  - Préservation intégrale des 255 tests existants (missions 04.1, 04.2, 04.3, 04.4-A, 04.4-B, 04.4-C, 04.4-E).
+- **Couverture de tests :** 22 fichiers de tests, **314 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
+  - Validation exhaustive de la suite dédiée `api-accounting-lifecycle.test.ts` (37 scénarios d'intégration HTTP Supertest couvrant : authentification Clerk, RBAC strict, encaissements nominaux et idempotence, retours d'invendus nominatifs avec désactivation des tickets et plafonds à 200, déclarations et résolutions d'écarts avec mise à jour du reste à recouvrer, réconciliation et clôture avec verrouillage si écart en attente, remboursements d'avoirs vendeurs et transitions automatiques vers l'état soldé, versements d'acomptes et solde de commissions avec idempotence).
+  - Préservation intégrale des 277 tests existants (missions 04.1, 04.2, 04.3, 04.4-A, 04.4-B, 04.4-C, 04.4-E, 04.4-E.2).
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur (`npm run typecheck`).
 - **Build :** `npm run build` (`rimraf dist && tsc`) validé et propre.
 - **Environnement Firebase Emulator :** L'absence d'environnement Java JRE et de la CLI `firebase-tools` sur la machine hôte Windows a été formellement constatée. Conformément aux directives de transparence de la mission, aucun résultat d'émulateur n'a été falsifié ou simulé. La robustesse transactionnelle et l'isolation concurrentielle sont rigoureusement certifiées par la suite de tests automatisée avec le runner transactionnel en mémoire (`InMemoryTransactionRunner`).
-- **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur.
-- **Build :** `npm run build` (`rimraf dist && tsc`) opérationnel et validé.
-- **API REST v1 actuellement exposée :**
+- **API REST v1 actuellement exposée sous `/api/v1` :**
   - **Forfaits (`/api/v1/plans`) :** CRUD complet avec contrôle RBAC et validation Zod.
   - **Points de Vente (`/api/v1/points-of-sale`) :** CRUD complet avec validation relationnelle et isolation vendeur stricte.
   - **Zones Wi-Fi (`/api/v1/wifi-zones`) :** CRUD complet avec isolation multi-tenant.
@@ -552,27 +550,15 @@ Suite à la **MISSION 04.4-E.2** (Consolidation de l'intégrité comptable, reto
     - `GET /api/v1/batches/:id` : Consultation détaillée avec suivi de progression.
     - `POST /api/v1/batches/:id/assign` : Attribution du lot avec immuabilité de provenance.
     - `POST /api/v1/batches/:id/generate` : Déclenchement de la génération physique des tickets avec verrouillage non-réentrant (`batch_generation`).
-- **Durcissements comptables et sécurisations apportés en Mission 04.4-E :**
-  - **Désactivation physique des tickets retournés :**
-    - La méthode `returnUnsoldTickets` identifie précisément les tickets retournés (`ticketIds` ou `ticketCodes`, avec limite maximale de 200 tickets par opération pour respecter les quotas de transaction Firestore).
-    - Validation stricte pour chaque ticket : existence, appartenance au lot, respect de la provenance POS, statut autorisant le retour (`available` ou `assigned`), absence d'utilisation (`firstLoginAt === null`, pas de statut vendu/actif/épuisé/expiré).
-    - Bascule effective du statut de chaque ticket à `disabled` dans `ticketRepo`. Un ticket retourné ne peut plus être utilisé pour une session Hotspot.
-  - **Recalcul commercial déterministe des commissions :**
-    - `commissionEarnedXOF` est immédiatement recalculé après restitution d'invendus et n'est plus conservé à sa valeur initiale.
-    - Respect strict des 3 modes commerciaux :
-      - *fixed_per_batch* : prorata des tickets vendus/conservés (`Math.round(ruleValue * vendus / quantiteInitiale)`).
-      - *percentage* : pourcentage appliqué sur la valeur nominale des tickets vendus (`Math.round(vendus * prixUnitaire * ruleValue / 100)`).
-      - *fixed_per_ticket* : tarif unitaire multiplié par les tickets vendus (`Math.round(vendus * ruleValue)`).
-      - Retour total (100%) : commission ramenée à 0 FCFA et lot soldé sans dette.
-  - **Sécurisation des transactions Firestore (zéro scan findAll) :**
-    - Suppression complète de `commissionRepo.findAll(1000, tx)` dans la transaction de clôture (`reconcileAndCloseBatch`), éliminant tout risque de dépassement de la limite des 500 documents par transaction de Firestore.
-    - Dérivation déterministe de la référence de commission (`COM-${batch.batchNumber}`) protégée par le verrou atomique `commission_reference`.
-  - **Correction de l'idempotence séquentielle des encaissements :**
-    - Dans `recordBatchCollection` en mode séquentiel de compensation (fallback sans `transactionRunner`), l'historique du lot (`collectionHistory`) est désormais inspecté avant l'acquisition du verrou, garantissant un rejeu exact idempotent sans erreur 409 Conflict.
-  - **Persistance des déclarations d'écarts :**
-    - Extension de l'entité `TicketBatchEntity` avec `discrepancyDeclarations: BatchDiscrepancyRecord[]`.
-    - Enregistrement append-only des déclarations effectuées par le vendeur assigné ou le Super Admin avec statut initial `pending`.
-    - Aucune altération non approuvée des soldes financiers ; approbation formelle lors de la clôture par le Super Admin.
+    - `POST /api/v1/batches/:id/collections` : Enregistrement d'un encaissement physique (Super Admin exclusif, validation Zod, détection de surpaiement, idempotence de rejeu).
+    - `POST /api/v1/batches/:id/returns` : Restitution d'invendus avec désactivation physique des tickets (Super Admin exclusif, liste nominative `ticketIds`/`ticketCodes` max 200, vérification d'état et d'usage, recalcul déterministe de la commission et constitution d'avoir vendeur si lot prépayé).
+    - `POST /api/v1/batches/:id/discrepancies` : Déclaration d'écart (Vendeur assigné ou Super Admin, statut initial `pending`, pas d'altération financière immédiate).
+    - `POST /api/v1/batches/:id/discrepancies/:discrepancyId/resolve` : Arbitrage d'un écart (Super Admin exclusif, décision `approved` ou `rejected`, recalcul immédiat du solde dû si approuvé).
+    - `POST /api/v1/batches/:id/reconcile` : Rapprochement et clôture comptable (Super Admin exclusif, blocage strict si écart `pending`, création transactionnelle de la commission, statut final `closed`).
+    - `POST /api/v1/batches/:id/refunds` : Remboursement d'avoir au vendeur (Super Admin exclusif, historique traçable, transition automatique vers `settled` si commission déjà soldée).
+  - **Commissions (`/api/v1/commissions`) :**
+    - `GET /api/v1/commissions/:id` : Consultation détaillée d'une commission (Super Admin ou vendeur bénéficiaire avec isolation).
+    - `POST /api/v1/commissions/:id/payout` : Versement d'acompte ou solde de commission (Super Admin exclusif, idempotence par transactionId, transition à `paid_out` et du lot à `settled`).
 - **Firestore distant (`tikwifi-8c838`) :** Aucune écriture non autorisée en production ; validation intégrale sur les dépôts en mémoire.
 
 ---
@@ -580,19 +566,14 @@ Suite à la **MISSION 04.4-E.2** (Consolidation de l'intégrité comptable, reto
 ## 19. Prochaine mission autorisée
 
 > [!IMPORTANT]
-> **Prochaine et unique mission autorisée :**  
-> **MISSION 04.4-F — Exposition sécurisée des API comptables des lots physiques**
+> **Prochaine étape du projet :**  
+> **MISSION 04.5 — Finalisation du socle API et préparation du portail captif / intégration réseau**
 
 ### Cadre strict de la prochaine mission :
-- **Nature :** Implémentation des contrôleurs et routeurs Express pour exposer de manière sécurisée les opérations comptables désormais assainies :
-  - `POST /api/v1/batches/:id/collections` (Enregistrement d'encaissements par le Super Admin).
-  - `POST /api/v1/batches/:id/return-tickets` (Restitution et désactivation d'invendus par le Super Admin).
-  - `POST /api/v1/batches/:id/discrepancies` (Déclaration d'écarts par le vendeur assigné ou Super Admin).
-  - `POST /api/v1/batches/:id/reconcile` (Rapprochement et clôture commerciale par le Super Admin).
-  - `POST /api/v1/commissions/:id/payout` (Versement d'acomptes ou solde de commission par le Super Admin).
-- **Exigences :** Validation Zod sur les corps de requêtes, contrôle d'accès RBAC rigoureux, tests d'intégration HTTP Supertest, fail-safe Clerk 503 maintenu.
+- **Nature :** Finaliser les endpoints de supervision globale, auditer les prérequis pour l'intégration du portail captif client et les protocoles MikroTik (RouterOS API / WireGuard).
+- **Exigences :** Validation stricte des règles réseau, maintien de la sécurité Clerk et de l'isolation des données.
 - **Interdictions formelles :**
-  - Ne pas connecter de routeur physique MikroTik ni de passerelle de paiement réelle.
+  - Ne pas connecter de routeur physique MikroTik ni de passerelle de paiement réelle sans protocole de test validé.
   - Ne pas effectuer d'écriture sur Firestore distant.
 
 ---

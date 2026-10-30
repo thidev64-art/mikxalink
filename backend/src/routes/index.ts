@@ -5,6 +5,7 @@ import { pointOfSaleRoutes } from './point-of-sale.routes';
 import { batchRoutes } from './batch.routes';
 import { wifiZoneRoutes } from './wifi-zone.routes';
 import { vendorRoutes } from './vendor.routes';
+import { commissionRoutes } from './commission.routes';
 
 const apiRouter = Router();
 
@@ -25,5 +26,8 @@ apiRouter.use('/wifi-zones', wifiZoneRoutes);
 
 // Vendeurs /api/v1/vendors
 apiRouter.use('/vendors', vendorRoutes);
+
+// Commissions /api/v1/commissions
+apiRouter.use('/commissions', commissionRoutes);
 
 export const v1Router = apiRouter;
