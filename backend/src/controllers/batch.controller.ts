@@ -1,0 +1,148 @@
+import { Request, Response, NextFunction } from 'express';
+import { BatchService } from '../services/batch.service';
+import { IPointOfSaleRepository, IVendorRepository } from '../repositories/interfaces/repository.interfaces';
+import { getExecutionContext } from './context.helper';
+import { ForbiddenError } from '../errors/AppError';
+import { TicketBatchEntity } from '../domain/types';
+
+export class BatchController {
+  constructor(
+    private batchService: BatchService,
+    private posRepo: IPointOfSaleRepository,
+    private vendorRepo: IVendorRepository
+  ) {}
+
+  createBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const batch = await this.batchService.createBatch(req.body, context);
+      res.status(201).json({
+        success: true,
+        data: batch,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  listBatches = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+
+      if (context.actorRole === 'super_admin') {
+        let batches: TicketBatchEntity[];
+        if (req.query.pointOfSaleId) {
+          batches = await this.batchService.listBatchesByPointOfSale(
+            String(req.query.pointOfSaleId),
+            context
+          );
+        } else if (req.query.vendorId) {
+          batches = await this.batchService.listBatchesForVendor(
+            String(req.query.vendorId),
+            context
+          );
+        } else {
+          batches = await this.batchService.listAllBatches(context);
+        }
+
+        res.status(200).json({
+          success: true,
+          data: batches,
+        });
+        return;
+      }
+
+      if (context.actorRole === 'vendor') {
+        const vendor = await this.vendorRepo.findByUserId(context.actorId);
+        if (!vendor) {
+          res.status(200).json({
+            success: true,
+            data: [],
+          });
+          return;
+        }
+
+        // Vérification stricte anti-fuite : le vendeur ne peut pas spécifier l'identifiant d'un autre vendeur
+        if (req.query.vendorId && String(req.query.vendorId) !== vendor.id) {
+          throw new ForbiddenError('Un vendeur ne peut pas consulter les lots d\'un autre vendeur');
+        }
+
+        // Vérification stricte si filtrage par point de vente
+        if (req.query.pointOfSaleId) {
+          const requestedPosId = String(req.query.pointOfSaleId);
+          const pos = await this.posRepo.findById(requestedPosId);
+          const isPosOwned = pos
+            ? pos.assignedVendorId === vendor.id || vendor.pointOfSaleIds?.includes(pos.id)
+            : false;
+
+          if (!isPosOwned) {
+            throw new ForbiddenError('Accès non autorisé aux lots de ce point de vente');
+          }
+
+          const batches = await this.batchService.listBatchesByPointOfSale(requestedPosId, context);
+          res.status(200).json({
+            success: true,
+            data: batches,
+          });
+          return;
+        }
+
+        // Sans filtre : renvoyer tous les lots liés au vendeur et à ses points de vente
+        const vendorBatches = await this.batchService.listBatchesForVendor(vendor.id, context);
+        const vendorPosList = await this.posRepo.findByVendorId(vendor.id);
+        const posBatchesPromises = vendorPosList.map((p) =>
+          this.batchService.listBatchesByPointOfSale(p.id, context)
+        );
+        const posBatchesArrays = await Promise.all(posBatchesPromises);
+
+        const batchMap = new Map<string, TicketBatchEntity>();
+        for (const b of vendorBatches) {
+          batchMap.set(b.id, b);
+        }
+        for (const arr of posBatchesArrays) {
+          for (const b of arr) {
+            batchMap.set(b.id, b);
+          }
+        }
+
+        res.status(200).json({
+          success: true,
+          data: Array.from(batchMap.values()),
+        });
+        return;
+      }
+
+      throw new ForbiddenError('Accès interdit : rôle non autorisé pour consulter les lots');
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getBatchById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const batch = await this.batchService.getBatchById(id, context);
+      res.status(200).json({
+        success: true,
+        data: batch,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  assignBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const result = await this.batchService.assignBatch(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+}

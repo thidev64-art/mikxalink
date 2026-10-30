@@ -1325,7 +1325,17 @@ export class BatchService {
 
     if (context.actorRole === 'vendor') {
       const vendor = await this.vendorRepo.findByUserId(context.actorId);
-      if (!vendor || batch.assignedVendorId !== vendor.id) {
+      if (!vendor) {
+        throw new ForbiddenError('Accès non autorisé aux données de ce lot');
+      }
+
+      const isDirectlyAssigned = batch.assignedVendorId === vendor.id;
+      const pos = await this.posRepo.findById(batch.pointOfSaleId);
+      const isPosAssigned = pos
+        ? pos.assignedVendorId === vendor.id || vendor.pointOfSaleIds?.includes(pos.id)
+        : false;
+
+      if (!isDirectlyAssigned && !isPosAssigned) {
         throw new ForbiddenError('Accès non autorisé aux données de ce lot');
       }
     }

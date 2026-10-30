@@ -2,6 +2,9 @@ import { Router } from 'express';
 import { healthRoutes } from './health.routes';
 import { planRoutes } from './plan.routes';
 import { pointOfSaleRoutes } from './point-of-sale.routes';
+import { batchRoutes } from './batch.routes';
+import { wifiZoneRoutes } from './wifi-zone.routes';
+import { vendorRoutes } from './vendor.routes';
 
 const apiRouter = Router();
 
@@ -13,5 +16,14 @@ apiRouter.use('/plans', planRoutes);
 
 // Points de vente /api/v1/points-of-sale
 apiRouter.use('/points-of-sale', pointOfSaleRoutes);
+
+// Lots physiques /api/v1/batches
+apiRouter.use('/batches', batchRoutes);
+
+// Zones Wi-Fi /api/v1/wifi-zones
+apiRouter.use('/wifi-zones', wifiZoneRoutes);
+
+// Vendeurs /api/v1/vendors
+apiRouter.use('/vendors', vendorRoutes);
 
 export const v1Router = apiRouter;

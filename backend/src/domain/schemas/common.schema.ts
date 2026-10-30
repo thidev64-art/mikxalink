@@ -8,3 +8,4 @@ export const idParamSchema = z.object({
 });
 
 export type IdParamInput = z.infer<typeof idParamSchema>;
+

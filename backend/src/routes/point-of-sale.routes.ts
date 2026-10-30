@@ -73,3 +73,4 @@ export const createPointOfSaleRouter = (
 };
 
 export const pointOfSaleRoutes = createPointOfSaleRouter();
+

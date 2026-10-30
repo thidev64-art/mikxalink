@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.3 — Première tranche d'API REST sécurisée (Post-Mission 04.4-A)  
-**Statut :** Routes Forfaits et Points de Vente exposées avec authentification Clerk, RBAC strict et validation Zod
+**Version :** 2.4 — Deuxième tranche d'API REST sécurisée (Post-Mission 04.4-B)  
+**Statut :** Routes Lots physiques, Zones Wi-Fi et Vendeurs exposées avec authentification Clerk, RBAC strict et validation Zod
 **Document de référence principal pour Antigravity**
 
 ---
@@ -491,9 +491,9 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.4-A** (Exposition sécurisée des premières API TikWiFi) :
+Suite à la **MISSION 04.4-B** (Exposition sécurisée des API des lots physiques, zones Wi-Fi et vendeurs) :
 
-- **Couverture de tests :** 17 fichiers de tests, **182 tests unitaires et d'intégration réussis** (0 échec).
+- **Couverture de tests :** 18 fichiers de tests, **218 tests unitaires et d'intégration réussis** (0 échec).
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur.
 - **Build :** `npm run build` (`rimraf dist && tsc`) opérationnel et validé.
 - **API REST v1 exposée :**
@@ -507,12 +507,28 @@ Suite à la **MISSION 04.4-A** (Exposition sécurisée des premières API TikWiF
     - `GET /api/v1/points-of-sale/:id` : Consultation détaillée avec isolation multi-tenant stricte (un vendeur tentant d'accéder à un autre POS reçoit HTTP 403 Forbidden).
     - `POST /api/v1/points-of-sale` : Création de point de vente avec validation relationnelle de zone Wi-Fi et vendeur (restreint au rôle `super_admin`).
     - `PATCH /api/v1/points-of-sale/:id` : Mise à jour de point de vente (restreint au rôle `super_admin`).
-- **Sécurité & Authentification :**
+  - **Lots physiques (`/api/v1/batches`) :**
+    - `POST /api/v1/batches` : Création d'un lot physique avec rattachement obligatoire à un point de vente actif. Le lot est initialisé en statut `draft` avec `ticketsGeneratedCount: 0`. Restreint au rôle `super_admin` (HTTP 201).
+    - `GET /api/v1/batches` : Consultation et filtrage des lots. `super_admin` consulte l'ensemble du stock avec filtres optionnels par POS ou vendeur ; `vendor` consulte STRICTEMENT les lots de ses points de vente assignés (toute tentative d'utilisation d'un filtre pour un POS ou vendeur tiers est rejetée par HTTP 403 Forbidden).
+    - `GET /api/v1/batches/:id` : Consultation détaillée d'un lot avec cloisonnement strict (accès refusé avec HTTP 403 Forbidden si le lot appartient à un point de vente tiers).
+    - `POST /api/v1/batches/:id/assign` : Attribution d'un lot généré à son point de vente et à un vendeur valide. Vérifie que le point de vente correspond au point de vente d'origine (la provenance reste strictement immuable). Restreint au rôle `super_admin` (HTTP 200).
+  - **Zones Wi-Fi (`/api/v1/wifi-zones`) :**
+    - `GET /api/v1/wifi-zones` : Consultation des zones (`super_admin` consulte toutes les zones ; `vendor` consulte uniquement les zones associées à ses points de vente).
+    - `GET /api/v1/wifi-zones/:id` : Consultation détaillée d'une zone (accès refusé avec HTTP 403 Forbidden si la zone n'est pas liée au POS du vendeur).
+    - `POST /api/v1/wifi-zones` : Création de zone (restreint au rôle `super_admin`, HTTP 201).
+    - `PATCH /api/v1/wifi-zones/:id` : Mise à jour de zone (restreint au rôle `super_admin`, HTTP 200).
+  - **Vendeurs (`/api/v1/vendors`) :**
+    - `GET /api/v1/vendors` : Liste des comptes vendeurs (`super_admin` consulte tous les vendeurs ; `vendor` consulte uniquement son propre compte).
+    - `GET /api/v1/vendors/:id` et `GET /api/v1/vendors/me` : Consultation détaillée du profil vendeur (accès strictement interdit aux données d'un autre vendeur, HTTP 403 Forbidden).
+    - `POST /api/v1/vendors` : Création d'un compte vendeur avec réservation de verrou d'unicité (téléphone, Clerk userId) et rattachement aux POS (restreint au rôle `super_admin`, HTTP 201).
+    - `PATCH /api/v1/vendors/:id` : Mise à jour d'un compte vendeur (restreint au rôle `super_admin`, HTTP 200). Aucun vendeur ne peut modifier son rôle, ses permissions ou son identité.
+- **Sécurité, Authentification & Intégrité :**
   - Authentification Clerk vérifiée côté serveur via `requireAuth()`.
   - Fail-safe strict : réponse HTTP 503 Service Unavailable explicite si Clerk n'est pas configuré, sans fuite de secrets.
   - Absence de jeton ou session invalide : réponse HTTP 401 Unauthorized.
-  - Rôle injecté exclusivement depuis la session serveur Clerk (`req.authenticatedUser`), aucun rôle accepté depuis le body ou la query.
+  - Rôle injecté exclusivement depuis la session serveur Clerk (`req.authenticatedUser`), aucun rôle accepté depuis le client.
   - Validation Zod systématique sur `req.body` et `req.params` via `validateRequest` avec détails d'erreur normalisés.
+  - Règles d'intégrité des lots : provenance immuable du lot (`pointOfSaleId`), machine à états respectée (`draft` -> `generated` -> `assigned`), interdiction de toute mutation de lot par un vendeur.
 - **Firestore distant (`tikwifi-8c838`) :** Aucune écriture non autorisée en staging/production ; validation par dépôts en mémoire et tests Supertest.
 
 ---
@@ -521,14 +537,13 @@ Suite à la **MISSION 04.4-A** (Exposition sécurisée des premières API TikWiF
 
 > [!IMPORTANT]
 > **Prochaine et unique mission autorisée :**  
-> **MISSION 04.4-B — Exposition sécurisée de la deuxième tranche d'API REST (Lots de tickets, Zones Wi-Fi, Vendeurs)**
+> **MISSION 04.4-C — Exposition sécurisée de la troisième tranche d'API REST (Opérations des tickets, Ventes en ligne, Encaissements et Rapprochement de lots)**
 
 ### Cadre strict de la prochaine mission :
-- **Nature :** Implémentation des contrôleurs et routeurs Express pour les lots physiques (`BatchService`), les tickets (`TicketService`), les zones Wi-Fi (`WifiZoneService`) et les vendeurs (`VendorService`).
+- **Nature :** Implémentation des contrôleurs et routeurs Express pour les opérations avancées des tickets (`TicketService`), les ventes directes en ligne (`SaleService`, `PaymentService`) et la comptabilité des lots (`BatchService` : `recordBatchCollection`, `reconcileAndCloseBatch`, `returnUnsoldTickets`).
 - **Périmètre :**
-  - `POST /api/v1/batches` (création de lot avec POS obligatoire).
-  - `GET /api/v1/batches` (filtré par vendeur ou global pour super_admin).
-  - `POST /api/v1/batches/:id/assign` (attribution contrôlée).
+  - Routes d'encaissement et de clôture de lots avec audit.
+  - Routes de consultation de tickets et d'activation.
   - Validation Zod, contrôle RBAC et tests d'intégration Supertest.
 - **Interdictions formelles :**
   - Ne pas désactiver le fail-safe Clerk en l'absence de configuration (statut 503 obligatoire si non configuré).
