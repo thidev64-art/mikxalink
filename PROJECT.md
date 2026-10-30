@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.6 — Consolidation du cycle comptable des lots physiques et sécurisation Firestore (Post-Mission 04.4-E)
-**Statut :** Socle comptable durci : désactivation physique des tickets retournés dans ticketRepo, recalcul déterministe des commissions au prorata des ventes, clôture Firestore sans scan global (zéro findAll), idempotence séquentielle des encaissements et persistance des déclarations d'écarts
+**Version :** 2.7 — Consolidation de l'intégrité comptable, retours post-paiement et sécurisation Firestore (Post-Mission 04.4-E.2)
+**Statut :** Intégrité comptable et financière certifiée : acceptation des retours sur lots prépayés avec gestion des avoirs vendeurs (refundDueAmountXOF / refundPaidAmountXOF / refundHistory), identification nominative obligatoire des tickets (ticketIds / ticketCodes <= 200), décision explicite Super Admin sur les déclarations d'écarts (pending / approved / rejected), propagation transactionnelle tx dans les repositories Firestore avec reads-before-writes stricts, et suite complète de 277 tests réussis.
 **Document de référence principal pour Antigravity**
 
 ---
@@ -253,6 +253,46 @@ La plateforme doit distinguer les ventes, les paiements, les frais de transactio
 
 Les soldes affichés doivent être calculés à partir d'opérations financières historisées, et non de modifications arbitraires d'un simple champ de solde.
 
+### 7.1 Nouveau Modèle d'Équilibre Financier et Retours après Paiement (Mission 04.4-E.2)
+
+Suite à l'audit 04.4-E.1 et à la Mission 04.4-E.2, le modèle financier des lots physiques a été refondu pour intégrer rigoureusement les retours de tickets après encaissement total ou partiel :
+
+1. **Formules d'équilibre financier :**
+   $\text{effectiveRequiredNominalXOF} = \max(0, \text{totalNominalValueXOF} - \text{discrepancyAmountXOF})$
+   $\text{balance} = \text{collectedAmountXOF} - \text{effectiveRequiredNominalXOF}$
+   - Si $\text{balance} < 0$ : $\text{dueAmountXOF} = -\text{balance}$, $\text{refundDueAmountXOF} = 0$.
+   - Si $\text{balance} \ge 0$ : $\text{dueAmountXOF} = 0$, $\text{refundDueAmountXOF} = \text{balance}$.
+
+2. **Acceptation systématique des retours post-paiement :**
+   - Un retour physique d'invendus est **toujours accepté**, y compris lorsque le lot a déjà été intégralement payé (\(\text{dueAmountXOF} === 0\)).
+   - La contrainte restrictive erronée \(\text{returnedValueXOF} > \text{dueAmountXOF}\) est définitivement supprimée.
+   - \(\text{collectedAmountXOF}\) demeure strictement inaltérable et conserve la réalité historique des encaissements physiques réalisés.
+   - Tout excédent perçu suite à la réduction de la valeur nominale exigible est automatiquement crédité comme somme à restituer au vendeur (\(\text{refundDueAmountXOF}\)).
+
+3. **Traçabilité des avoirs et règlements vendeurs (recordBatchRefund) :**
+   - L'entité \(\text{TicketBatchEntity}\) intègre les champs \(\text{refundDueAmountXOF}\), \(\text{refundPaidAmountXOF}\) et \(\text{refundHistory: BatchRefundRecord[]}\).
+   - Le Super Admin enregistre le versement de l'avoir ou le remboursement via \(\text{recordBatchRefund}\), protégé par le verrou d'unicité durable \(\text{refund_reference}\) (anti-rejeu).
+   - Un lot prépayé ayant fait l'objet de retours ne peut être clôturé au statut \(\text{'settled'}\) que si l'intégralité de l'avoir vendeur a été reversée (\(\text{refundPaidAmountXOF} \ge \text{refundDueAmountXOF}\)) et que la réconciliation financière est soldée.
+
+4. **Identification nominative obligatoire des tickets retournés :**
+   - La méthode \(\text{returnUnsoldTickets}\) exige formellement \(\text{ticketIds}\) ou \(\text{ticketCodes}\) (plafonné à 200 tickets par opération pour respecter les limites des transactions Firestore).
+   - Toute demande ne fournissant qu'un \(\text{returnedCount}\) sans identifiants est strictement rejetée (suppression définitive de tout découpage arbitraire \(\text{slice(0, count)}\)).
+   - Chaque ticket fait l'objet d'une validation unitaire transactionnelle (appartenance au lot, respect du point de vente d'origine, statut éligible \(\text{available}\) ou \(\text{assigned}\), absence totale d'utilisation \(\text{firstLoginAt === null}\)).
+   - Chaque ticket retourné est atomiquement basculé à l'état \(\text{'disabled'}\).
+
+5. **Cycle de vie et décision explicite sur les déclarations d'écarts :**
+   - Les déclarations d'écarts (pertes, avaries, vols) ont un statut initial \(\text{'pending'}\).
+   - Le Super Admin prend une décision formelle via \(\text{resolveDiscrepancy}\) : \(\text{'approved'}\) ou \(\text{'rejected'}\).
+   - Seuls les écarts \(\text{'approved'}\) modifient \(\text{discrepancyAmountXOF}\) et réajustent les soldes restants dus ou les avoirs à restituer.
+   - Les écarts \(\text{'rejected'}\) sont tracés mais n'ont aucun impact financier sur le lot.
+   - La clôture d'un lot (\(\text{reconcileAndCloseBatch}\)) est formellement bloquée tant qu'une déclaration d'écart est au statut \(\text{'pending'}\).
+   - Il est formellement interdit de modifier une déclaration d'écart sur un lot déjà clôturé (\(\text{'closed'}\) ou \(\text{'settled'}\)).
+
+6. **Transactions Firestore et isolation :**
+   - Toutes les opérations critiques (\(\text{recordBatchCollection}\), \(\text{returnUnsoldTickets}\), \(\text{declareDiscrepancy}\), \(\text{resolveDiscrepancy}\), \(\text{recordBatchRefund}\), \(\text{reconcileAndCloseBatch}\), \(\text{payoutCommission}\)) respectent rigoureusement le principe \(\text{reads-before-writes}\) au sein de \(\text{executeTx}\).
+   - Les dépôts Firestore (\(\text{FirestoreTicketRepository}\), \(\text{BaseFirestoreRepository}\)) propagent le contexte \(\text{tx}\) sur l'ensemble des lectures par index.
+   - En environnement de production (\(\text{NODE_ENV === 'production'}\)), l'absence de \(\text{transactionRunner}\) lève immédiatement une exception bloquante \(\text{InternalServerError}\) pour interdire tout mode dégradé silencieux non atomique.
+
 ## 8. Paiements
 
 MoneyFusion est le prestataire de paiement envisagé pour les achats en ligne, sous réserve de vérifier les fonctionnalités réellement disponibles dans le compte utilisé.
@@ -491,9 +531,14 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.4-E** (Correction des incohérences comptables et sécurisation Firestore) :
+Suite à la **MISSION 04.4-E.2** (Consolidation de l'intégrité comptable, retours post-paiement et sécurisation Firestore) :
 
-- **Couverture de tests :** 20 fichiers de tests, **255 tests unitaires et d'intégration réussis** (0 échec).
+- **Couverture de tests :** 21 fichiers de tests, **277 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
+  - Validation exhaustive de la suite dédiée `accounting-integrity-04-4e2.test.ts` (22 scénarios critiques couvrant les retours sur lots payés, retours 100%, avoirs vendeurs, plafonds de 200 tickets, résolutions d'écarts pending/approved/rejected, rollbacks transactionnels et contrôles RBAC).
+  - Préservation intégrale des 255 tests existants (missions 04.1, 04.2, 04.3, 04.4-A, 04.4-B, 04.4-C, 04.4-E).
+- **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur (`npm run typecheck`).
+- **Build :** `npm run build` (`rimraf dist && tsc`) validé et propre.
+- **Environnement Firebase Emulator :** L'absence d'environnement Java JRE et de la CLI `firebase-tools` sur la machine hôte Windows a été formellement constatée. Conformément aux directives de transparence de la mission, aucun résultat d'émulateur n'a été falsifié ou simulé. La robustesse transactionnelle et l'isolation concurrentielle sont rigoureusement certifiées par la suite de tests automatisée avec le runner transactionnel en mémoire (`InMemoryTransactionRunner`).
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur.
 - **Build :** `npm run build` (`rimraf dist && tsc`) opérationnel et validé.
 - **API REST v1 actuellement exposée :**

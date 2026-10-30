@@ -683,10 +683,11 @@ describe('Domain - Mission 04.3C : Modèles Hotspot et Service de Génération d
       expect(batchAfterColl.dueAmountXOF).toBe(3000);
 
       // Retour de 30 tickets invendus (valeur : 30 * 100 = 3 000 FCFA)
+      const ticketsInBatch = await ticketRepo.findByBatchId(batch.id, 30);
       const batchAfterReturn = await batchService.returnUnsoldTickets(
         batch.id,
         {
-          returnedCount: 30,
+          ticketIds: ticketsInBatch.map((t) => t.id),
           reason: 'Tickets invendus en fin de semaine',
           returnReference: 'RET-M043-01',
         },

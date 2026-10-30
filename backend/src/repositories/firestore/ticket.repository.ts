@@ -11,16 +11,16 @@ export class FirestoreTicketRepository
     super('tickets', customDb);
   }
 
-  async findByCode(code: string): Promise<TicketEntity | null> {
-    const tickets = await this.findWhere('code', '==', code.trim().toUpperCase(), 1);
+  async findByCode(code: string, tx?: admin.firestore.Transaction): Promise<TicketEntity | null> {
+    const tickets = await this.findWhere('code', '==', code.trim().toUpperCase(), 1, tx);
     return tickets.length > 0 ? tickets[0] : null;
   }
 
-  async findByBatchId(batchId: string, limit = 1000): Promise<TicketEntity[]> {
-    return this.findWhere('batchId', '==', batchId, limit);
+  async findByBatchId(batchId: string, limit = 1000, tx?: admin.firestore.Transaction): Promise<TicketEntity[]> {
+    return this.findWhere('batchId', '==', batchId, limit, tx);
   }
 
-  async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000): Promise<TicketEntity[]> {
-    return this.findWhere('originPointOfSaleId', '==', pointOfSaleId, limit);
+  async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000, tx?: admin.firestore.Transaction): Promise<TicketEntity[]> {
+    return this.findWhere('originPointOfSaleId', '==', pointOfSaleId, limit, tx);
   }
 }

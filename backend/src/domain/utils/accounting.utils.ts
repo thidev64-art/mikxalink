@@ -124,28 +124,75 @@ export const recalculateCommissionAfterReturns = (
   }
 };
 
+export interface BatchBalancesInput {
+  totalNominalValueXOF: number;
+  collectedAmountXOF: number;
+  returnedValueXOF: number;
+  approvedDiscrepancyXOF: number;
+}
+
+export interface BatchBalancesResult {
+  effectiveRequiredNominalXOF: number;
+  dueAmountXOF: number;
+  refundDueAmountXOF: number;
+  isFullyBalanced: boolean;
+}
+
+/**
+ * Calcule l'équilibre financier complet d'un lot :
+ * - effectiveRequiredNominalXOF : valeur nominale des tickets conservés/vendus diminuée des écarts approuvés
+ * - balance = collectedAmountXOF - effectiveRequiredNominalXOF
+ * - dueAmountXOF : solde restant dû par le vendeur si balance < 0
+ * - refundDueAmountXOF : crédit ou somme à restituer au vendeur si balance > 0 (lot payé avant retour d'invendus)
+ */
+export const calculateBatchBalances = (input: BatchBalancesInput): BatchBalancesResult => {
+  const effectiveRequiredNominalXOF = Math.max(
+    0,
+    input.totalNominalValueXOF - (input.returnedValueXOF + input.approvedDiscrepancyXOF)
+  );
+
+  const balance = input.collectedAmountXOF - effectiveRequiredNominalXOF;
+
+  const dueAmountXOF = balance < 0 ? -balance : 0;
+  const refundDueAmountXOF = balance > 0 ? balance : 0;
+  const isFullyBalanced = dueAmountXOF === 0;
+
+  return {
+    effectiveRequiredNominalXOF,
+    dueAmountXOF,
+    refundDueAmountXOF,
+    isFullyBalanced,
+  };
+};
+
 export interface BatchReconciliationInput {
   totalNominalValueXOF: number;
   collectedAmountXOF: number;
   commissionEarnedXOF: number;
   commissionPaidXOF: number;
   discrepancyAmountXOF?: number;
+  returnedValueXOF?: number;
+  refundDueAmountXOF?: number;
+  refundPaidAmountXOF?: number;
   isClosedByAdmin?: boolean; // Décision Mission 03.1 : clôture validée par le Super Admin
 }
 
 export interface BatchReconciliationResult {
   dueAmountXOF: number;
+  refundDueAmountXOF: number;
   isBalanced: boolean;
   canBeClosed: boolean;
   isCommissionPayable: boolean;
   pendingCommissionPayoutXOF: number;
   isCommissionFullyPaid: boolean;
+  isRefundFullySettled: boolean;
   isSettled: boolean;
 }
 
 /**
  * Réconcilie la comptabilité d'un lot :
- * - Montant restant dû par la vendeuse
+ * - Montant restant dû par la vendeuse (dueAmountXOF)
+ * - Remboursement ou avoir éventuellement dû au vendeur (refundDueAmountXOF)
  * - État d'encaissement et équilibre comptable
  * - Règle stricte Mission 03.1 : la commission n'est exigible/payable qu'APRÈS validation de la clôture par le Super Admin
  * - Statut de clôture financière définitive (settled)
@@ -154,10 +201,19 @@ export const reconcileBatchAccounting = (
   input: BatchReconciliationInput
 ): BatchReconciliationResult => {
   const discrepancy = input.discrepancyAmountXOF || 0;
-  const effectiveReceived = input.collectedAmountXOF + discrepancy;
+  const returnedValue = input.returnedValueXOF || 0;
+  const totalOffset = returnedValue + discrepancy;
 
-  const dueAmountXOF = Math.max(0, input.totalNominalValueXOF - effectiveReceived);
-  const isBalanced = effectiveReceived >= input.totalNominalValueXOF;
+  const effectiveRequired = Math.max(0, input.totalNominalValueXOF - totalOffset);
+  const balance = input.collectedAmountXOF - effectiveRequired;
+
+  const dueAmountXOF = balance < 0 ? -balance : 0;
+  const computedRefundDue = balance > 0 ? balance : 0;
+  const refundDueAmountXOF =
+    input.refundDueAmountXOF !== undefined ? input.refundDueAmountXOF : computedRefundDue;
+  const refundPaidAmountXOF = input.refundPaidAmountXOF || 0;
+
+  const isBalanced = dueAmountXOF === 0;
   const canBeClosed = isBalanced;
 
   // La commission devient payable UNIQUEMENT après validation de la clôture par le Super Admin
@@ -171,15 +227,21 @@ export const reconcileBatchAccounting = (
   const isCommissionFullyPaid =
     input.commissionEarnedXOF === 0 || input.commissionPaidXOF >= input.commissionEarnedXOF;
 
-  const isSettled = isBalanced && isClosedByAdmin && isCommissionFullyPaid;
+  const isRefundFullySettled =
+    refundDueAmountXOF === 0 || refundPaidAmountXOF >= refundDueAmountXOF;
+
+  const isSettled =
+    isBalanced && isClosedByAdmin && isCommissionFullyPaid && isRefundFullySettled;
 
   return {
     dueAmountXOF,
+    refundDueAmountXOF,
     isBalanced,
     canBeClosed,
     isCommissionPayable,
     pendingCommissionPayoutXOF,
     isCommissionFullyPaid,
+    isRefundFullySettled,
     isSettled,
   };
 };

@@ -9,6 +9,7 @@ import {
   InMemoryCommissionRepository,
   InMemoryAuditLogRepository,
   InMemoryUniqueLockRepository,
+  InMemoryTicketRepository,
 } from './mocks/in-memory-repositories';
 import { PlanService } from '../services/plan.service';
 import { WifiZoneService } from '../services/wifi-zone.service';
@@ -28,6 +29,7 @@ describe('MISSION 04 — Services Métier & Persistance TikWiFi', () => {
   let commissionRepo: InMemoryCommissionRepository;
   let auditRepo: InMemoryAuditLogRepository;
   let lockRepo: InMemoryUniqueLockRepository;
+  let ticketRepo: InMemoryTicketRepository;
 
   let planService: PlanService;
   let zoneService: WifiZoneService;
@@ -59,6 +61,7 @@ describe('MISSION 04 — Services Métier & Persistance TikWiFi', () => {
     commissionRepo = new InMemoryCommissionRepository();
     auditRepo = new InMemoryAuditLogRepository();
     lockRepo = new InMemoryUniqueLockRepository();
+    ticketRepo = new InMemoryTicketRepository();
 
     planService = new PlanService(planRepo, auditRepo);
     zoneService = new WifiZoneService(zoneRepo, auditRepo);
@@ -72,7 +75,9 @@ describe('MISSION 04 — Services Métier & Persistance TikWiFi', () => {
       vendorRepo,
       commissionRepo,
       auditRepo,
-      lockRepo
+      lockRepo,
+      undefined,
+      ticketRepo
     );
   });
 
@@ -770,11 +775,33 @@ describe('MISSION 04 — Services Métier & Persistance TikWiFi', () => {
         adminCtx
       );
 
-      // Retour de 20 tickets invendus (valeur = 20 * 100 = 2 000 FCFA)
+      // Créer 20 tickets physiques identifiés dans ticketRepo
+      const returnedTicketIds: string[] = [];
+      for (let i = 0; i < 20; i++) {
+        const ticket = await ticketRepo.create({
+          code: `TCK-SERV-${i}`,
+          password: 'pwd',
+          planId: activePlanId,
+          planSnapshot: batch.planSnapshot,
+          originType: 'physical_batch',
+          batchId: batch.id,
+          originPointOfSaleId: activePosId,
+          status: 'available',
+          firstLoginAt: null,
+          firstLoginRouterId: null,
+          lastSeenAt: null,
+          expiresAt: null,
+          consumedUptimeSeconds: 0,
+          macAddress: null,
+        });
+        returnedTicketIds.push(ticket.id);
+      }
+
+      // Retour de 20 tickets invendus avec identification explicite (valeur = 20 * 100 = 2 000 FCFA)
       const updated = await batchService.returnUnsoldTickets(
         batch.id,
         {
-          returnedCount: 20,
+          ticketIds: returnedTicketIds,
           reason: 'Fin de marché, tickets physiques restants désactivés',
         },
         adminCtx

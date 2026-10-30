@@ -152,6 +152,19 @@ export interface BatchDiscrepancyRecord {
   declaredByRole: UserRole;
   declaredAt: Date;
   status: DiscrepancyDeclarationStatus;
+  reviewedByUserId?: string | null;
+  reviewedAt?: Date | null;
+  reviewNotes?: string | null;
+}
+
+export interface BatchRefundRecord {
+  refundId: string;
+  refundReference: string;
+  amountXOF: number;
+  reason: string;
+  refundedAt: Date;
+  refundedByUserId: string;
+  notes?: string | null;
 }
 
 export interface TicketBatchEntity extends BaseDomainEntity {
@@ -193,9 +206,12 @@ export interface TicketBatchEntity extends BaseDomainEntity {
   settledByUserId: string | null;
   settledAt: Date | null;
 
-  // Historique financier et traçabilité durable (Mission 04.2 & 04.4-E)
+  // Historique financier et traçabilité durable (Mission 04.2 & 04.4-E & 04.4-E.2)
+  refundDueAmountXOF: number; // Somme à restituer ou avoir dû au vendeur (suite aux retours après paiement)
+  refundPaidAmountXOF: number; // Somme effectivement restituée ou soldée au vendeur
   collectionHistory: BatchCollectionRecord[];
   returnHistory: BatchReturnRecord[];
+  refundHistory: BatchRefundRecord[];
   discrepancyDeclarations?: BatchDiscrepancyRecord[];
 }
 

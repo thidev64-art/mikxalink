@@ -116,22 +116,56 @@ export const declareDiscrepancySchema = z.object({
   reason: z.string().trim().min(1, 'Le motif de l\'écart est obligatoire').max(500),
 });
 
+export const resolveDiscrepancySchema = z.object({
+  declarationId: z.string().min(1, 'L\'identifiant de la déclaration est obligatoire'),
+  decision: z.enum(['approved', 'rejected'], {
+    errorMap: () => ({ message: 'La décision doit être "approved" ou "rejected"' }),
+  }),
+  notes: z.string().max(500).nullable().optional(),
+});
+
+export const recordBatchRefundSchema = z.object({
+  amountXOF: z
+    .number({ invalid_type_error: 'Le montant doit être un nombre' })
+    .int('Le montant du remboursement doit être un entier')
+    .positive('Le montant du remboursement doit être strictement positif'),
+  refundReference: z.string().trim().min(1, 'La référence du remboursement est obligatoire').max(100),
+  reason: z.string().trim().min(1, 'Le motif du remboursement est obligatoire').max(500),
+  notes: z.string().max(500).nullable().optional(),
+});
+
 export const returnUnsoldTicketsSchema = z
   .object({
+    ticketIds: z.array(z.string().min(1)).min(1).max(200).optional(),
+    ticketCodes: z.array(z.string().min(1)).min(1).max(200).optional(),
     returnedCount: z
       .number({ invalid_type_error: 'La quantité doit être un nombre' })
       .int('La quantité doit être un nombre entier')
       .positive('La quantité doit être strictement positive')
+      .max(200, 'Le nombre de tickets retournés ne peut pas dépasser 200 par opération')
       .optional(),
-    ticketIds: z.array(z.string().min(1)).min(1).max(200).optional(),
-    ticketCodes: z.array(z.string().min(1)).min(1).max(200).optional(),
     reason: z.string().trim().min(1, 'Le motif du retour est obligatoire').max(500),
     returnReference: z.string().trim().max(100).nullable().optional(),
   })
   .refine(
-    (data) => Boolean(data.ticketIds?.length || data.ticketCodes?.length || data.returnedCount),
+    (data) => Boolean((data.ticketIds && data.ticketIds.length > 0) || (data.ticketCodes && data.ticketCodes.length > 0)),
     {
-      message: 'Vous devez spécifier au moins une liste de ticketIds, de ticketCodes ou une quantité returnedCount',
+      message: 'Le retour physique exige l\'identification explicite des tickets concernés via "ticketIds" ou "ticketCodes". Le décompte seul (returnedCount) n\'est pas autorisé.',
+      path: ['ticketIds'],
+    }
+  )
+  .refine(
+    (data) => {
+      if (data.returnedCount === undefined) return true;
+      const uniqueCount = data.ticketIds?.length
+        ? new Set(data.ticketIds).size
+        : data.ticketCodes?.length
+        ? new Set(data.ticketCodes.map((c) => c.trim().toUpperCase())).size
+        : 0;
+      return data.returnedCount === uniqueCount;
+    },
+    {
+      message: 'Le paramètre returnedCount doit correspondre exactement au nombre de tickets uniques identifiés',
       path: ['returnedCount'],
     }
   );
@@ -142,6 +176,8 @@ export type RecordBatchCollectionInput = z.infer<typeof recordBatchCollectionSch
 export type CloseBatchInput = z.infer<typeof closeBatchSchema>;
 export type RecordCommissionPayoutInput = z.infer<typeof recordCommissionPayoutSchema>;
 export type DeclareDiscrepancyInput = z.infer<typeof declareDiscrepancySchema>;
+export type ResolveDiscrepancyInput = z.infer<typeof resolveDiscrepancySchema>;
+export type RecordBatchRefundInput = z.infer<typeof recordBatchRefundSchema>;
 export type ReturnUnsoldTicketsInput = z.infer<typeof returnUnsoldTicketsSchema>;
 
 export const generateTicketsSchema = z.object({

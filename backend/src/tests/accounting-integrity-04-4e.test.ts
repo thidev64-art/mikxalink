@@ -73,16 +73,7 @@ describe('MISSION 04.4-E — Intégrité Comptable, Retours, Commissions et Séc
     auditLogRepo = new InMemoryAuditLogRepository();
     uniqueLockRepo = new InMemoryUniqueLockRepository();
     ticketRepo = new InMemoryTicketRepository();
-    transactionRunner = new InMemoryTransactionRunner([
-      batchRepo,
-      ticketRepo,
-      assignmentRepo,
-      posRepo,
-      vendorRepo,
-      commissionRepo,
-      auditLogRepo,
-      uniqueLockRepo,
-    ]);
+    transactionRunner = new InMemoryTransactionRunner();
 
     ticketService = new TicketService(
       ticketRepo,
@@ -767,7 +758,15 @@ describe('MISSION 04.4-E — Intégrité Comptable, Retours, Commissions et Séc
         superAdminContext
       );
 
-      // Clôture par le Super Admin avec approbation des 100 FCFA d'écart
+      // Approbation explicite par le Super Admin avant clôture (Règle Mission 04.4-E.2)
+      const declarationId = (await batchRepo.findById(batch.id))!.discrepancyDeclarations![0].declarationId;
+      await batchService.resolveDiscrepancy(
+        batch.id,
+        { declarationId, decision: 'approved', notes: 'Approuvé suite à justificatif' },
+        superAdminContext
+      );
+
+      // Clôture par le Super Admin avec confirmation de l'écart approuvé
       const { batch: closedBatch } = await batchService.reconcileAndCloseBatch(
         batch.id,
         { batchId: batch.id, approvedDiscrepancyAmountXOF: 100 },
@@ -777,7 +776,7 @@ describe('MISSION 04.4-E — Intégrité Comptable, Retours, Commissions et Séc
       expect(closedBatch.status).toBe('closed');
       expect(closedBatch.discrepancyAmountXOF).toBe(100);
       expect(closedBatch.discrepancyDeclarations![0].status).toBe('approved');
+      expect(closedBatch.discrepancyDeclarations![0].reviewedByUserId).toBe(superAdminContext.actorId);
     });
   });
 });
-

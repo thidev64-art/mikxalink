@@ -11,6 +11,7 @@ import {
   InMemoryUniqueLockRepository,
   InMemoryIdempotencyRepository,
   InMemoryTransactionRunner,
+  InMemoryTicketRepository,
 } from './mocks/in-memory-repositories';
 import { ExecutionContext } from '../domain/types';
 import { ConflictError, BadRequestError } from '../errors/AppError';
@@ -25,6 +26,7 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
   let auditLogRepo: InMemoryAuditLogRepository;
   let uniqueLockRepo: InMemoryUniqueLockRepository;
   let idempotencyRepo: InMemoryIdempotencyRepository;
+  let ticketRepo: InMemoryTicketRepository;
   let txRunner: InMemoryTransactionRunner;
   let batchService: BatchService;
 
@@ -45,6 +47,7 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
     auditLogRepo = new InMemoryAuditLogRepository();
     uniqueLockRepo = new InMemoryUniqueLockRepository();
     idempotencyRepo = new InMemoryIdempotencyRepository();
+    ticketRepo = new InMemoryTicketRepository();
 
     // Configuration du runner transactionnel avec tous les repositories
     txRunner = new InMemoryTransactionRunner([
@@ -56,6 +59,7 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       commissionRepo,
       auditLogRepo,
       uniqueLockRepo,
+      ticketRepo,
     ]);
 
     batchService = new BatchService(
@@ -67,7 +71,8 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       commissionRepo,
       auditLogRepo,
       uniqueLockRepo,
-      txRunner
+      txRunner,
+      ticketRepo
     );
 
     // Initialisation du forfait standard
@@ -340,6 +345,27 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       await batchService.markBatchAsGenerated(batch.id, adminContext);
       await batchService.assignBatch(batch.id, { pointOfSaleId: 'pos_01', vendorId: 'vendor_01' }, adminContext);
 
+      const ticketIds: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const t = await ticketRepo.create({
+          code: `TCK-M042-CRASH-${i}`,
+          password: 'pwd',
+          planId: 'plan_1h',
+          planSnapshot: batch.planSnapshot,
+          originType: 'physical_batch',
+          batchId: batch.id,
+          originPointOfSaleId: 'pos_01',
+          status: 'available',
+          firstLoginAt: null,
+          firstLoginRouterId: null,
+          lastSeenAt: null,
+          expiresAt: null,
+          consumedUptimeSeconds: 0,
+          macAddress: null,
+        });
+        ticketIds.push(t.id);
+      }
+
       const origCreateLog = auditLogRepo.createLog.bind(auditLogRepo);
       auditLogRepo.createLog = async () => {
         throw new Error('Timeout Firestore pendant log');
@@ -348,7 +374,7 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       await expect(
         batchService.returnUnsoldTickets(
           batch.id,
-          { returnedCount: 5, reason: 'Tickets mouillés', returnReference: 'RET_CRASH_01' },
+          { ticketIds, returnedCount: 5, reason: 'Tickets mouillés', returnReference: 'RET_CRASH_01' },
           adminContext
         )
       ).rejects.toThrow('Timeout Firestore pendant log');
@@ -480,9 +506,33 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       await batchService.markBatchAsGenerated(batch.id, adminContext);
       await batchService.assignBatch(batch.id, { pointOfSaleId: 'pos_01', vendorId: 'vendor_01' }, adminContext);
 
+      const createdTickets: string[] = [];
+      for (let i = 0; i < 10; i++) {
+        const t = await ticketRepo.create({
+          code: `TCK-M042-IDEMP-${i}`,
+          password: 'pwd',
+          planId: 'plan_1h',
+          planSnapshot: batch.planSnapshot,
+          originType: 'physical_batch',
+          batchId: batch.id,
+          originPointOfSaleId: 'pos_01',
+          status: 'available',
+          firstLoginAt: null,
+          firstLoginRouterId: null,
+          lastSeenAt: null,
+          expiresAt: null,
+          consumedUptimeSeconds: 0,
+          macAddress: null,
+        });
+        createdTickets.push(t.id);
+      }
+
+      const ticketIds4 = createdTickets.slice(0, 4);
+      const ticketIds6 = createdTickets.slice(0, 6);
+
       const res1 = await batchService.returnUnsoldTickets(
         batch.id,
-        { returnedCount: 4, reason: 'Invendus test', returnReference: 'RET_IDEMP_01' },
+        { ticketIds: ticketIds4, returnedCount: 4, reason: 'Invendus test', returnReference: 'RET_IDEMP_01' },
         adminContext
       );
       expect(res1.ticketsDisabledCount).toBe(4);
@@ -492,7 +542,7 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       // Rejeu identique
       const res2 = await batchService.returnUnsoldTickets(
         batch.id,
-        { returnedCount: 4, reason: 'Invendus test', returnReference: 'RET_IDEMP_01' },
+        { ticketIds: ticketIds4, returnedCount: 4, reason: 'Invendus test', returnReference: 'RET_IDEMP_01' },
         adminContext
       );
       expect(res2.ticketsDisabledCount).toBe(4);
@@ -503,7 +553,7 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       await expect(
         batchService.returnUnsoldTickets(
           batch.id,
-          { returnedCount: 6, reason: 'Invendus test', returnReference: 'RET_IDEMP_01' },
+          { ticketIds: ticketIds6, returnedCount: 6, reason: 'Invendus test', returnReference: 'RET_IDEMP_01' },
           adminContext
         )
       ).rejects.toThrow(ConflictError);
@@ -740,6 +790,27 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
 
       // 2. Génération et Attribution
       await batchService.markBatchAsGenerated(batch.id, adminContext);
+      const cycleTicketIds: string[] = [];
+      for (let i = 0; i < 50; i++) {
+        const t = await ticketRepo.create({
+          code: `TCK-M042-CYCLE-${i}`,
+          password: 'pwd',
+          planId: 'plan_1h',
+          planSnapshot: batch.planSnapshot,
+          originType: 'physical_batch',
+          batchId: batch.id,
+          originPointOfSaleId: 'pos_01',
+          status: 'available',
+          firstLoginAt: null,
+          firstLoginRouterId: null,
+          lastSeenAt: null,
+          expiresAt: null,
+          consumedUptimeSeconds: 0,
+          macAddress: null,
+        });
+        cycleTicketIds.push(t.id);
+      }
+
       const { assignment } = await batchService.assignBatch(
         batch.id,
         { pointOfSaleId: 'pos_01', vendorId: 'vendor_01' },
@@ -776,7 +847,7 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       // 4. Retour de 10 tickets invendus (valeur 10 000 FCFA)
       const r1 = await batchService.returnUnsoldTickets(
         batch.id,
-        { returnedCount: 10, reason: 'Invendus cycle', returnReference: 'CYCLE_RET_01' },
+        { ticketIds: cycleTicketIds.slice(0, 10), returnedCount: 10, reason: 'Invendus cycle', returnReference: 'CYCLE_RET_01' },
         adminContext
       );
       expect(r1.ticketsDisabledCount).toBe(10);
@@ -786,7 +857,7 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       // Rejeu du retour
       const r1Retry = await batchService.returnUnsoldTickets(
         batch.id,
-        { returnedCount: 10, reason: 'Invendus cycle', returnReference: 'CYCLE_RET_01' },
+        { ticketIds: cycleTicketIds.slice(0, 10), returnedCount: 10, reason: 'Invendus cycle', returnReference: 'CYCLE_RET_01' },
         adminContext
       );
       expect(r1Retry.ticketsDisabledCount).toBe(10);

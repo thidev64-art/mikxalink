@@ -10,6 +10,8 @@ import {
   InMemoryUniqueLockRepository,
   InMemoryIdempotencyRepository,
   InMemoryWifiZoneRepository,
+  InMemoryTicketRepository,
+  InMemoryTransactionRunner,
 } from './mocks/in-memory-repositories';
 import { BatchService } from '../services/batch.service';
 import { PlanService } from '../services/plan.service';
@@ -29,6 +31,7 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
   let uniqueLockRepo: InMemoryUniqueLockRepository;
   let idempotencyRepo: InMemoryIdempotencyRepository;
   let wifiZoneRepo: InMemoryWifiZoneRepository;
+  let ticketRepo: InMemoryTicketRepository;
 
   let batchService: BatchService;
   let planService: PlanService;
@@ -60,6 +63,9 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
     uniqueLockRepo = new InMemoryUniqueLockRepository();
     idempotencyRepo = new InMemoryIdempotencyRepository();
     wifiZoneRepo = new InMemoryWifiZoneRepository();
+    ticketRepo = new InMemoryTicketRepository();
+
+    const txRunner = new InMemoryTransactionRunner();
 
     batchService = new BatchService(
       batchRepo,
@@ -69,7 +75,9 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
       vendorRepo,
       commissionRepo,
       auditLogRepo,
-      uniqueLockRepo
+      uniqueLockRepo,
+      txRunner,
+      ticketRepo
     );
 
     planService = new PlanService(planRepo, auditLogRepo, uniqueLockRepo);
@@ -244,16 +252,23 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
         vendorId: 'vendor_01',
       }, adminContext);
 
-      // Tentative de ré-attribution
+      // Rejeu idempotent d'attribution
+      const reAssign = await batchService.assignBatch(batch.id, {
+        pointOfSaleId: 'pos_01',
+        vendorId: 'vendor_01',
+      }, adminContext);
+      expect(reAssign.assignment.pointOfSaleId).toBe('pos_01');
+
+      // Tentative de ré-attribution à un autre vendeur/point de vente -> REJET ConflictError
       await expect(
         batchService.assignBatch(batch.id, {
-          pointOfSaleId: 'pos_01',
-          vendorId: 'vendor_01',
+          pointOfSaleId: 'pos_02',
+          vendorId: 'vendor_02',
         }, adminContext)
       ).rejects.toThrow(ConflictError); // Lot déjà attribué
     });
 
-    it('doit révoquer l\'attribution si la mise à jour du lot échoue lors de assignBatch', async () => {
+    it('doit annuler l\'attribution si la mise à jour du lot échoue lors de assignBatch (Rollback transactionnel)', async () => {
       const batch = await batchService.createBatch({
         planId: 'plan_1h',
         pointOfSaleId: 'pos_01',
@@ -282,7 +297,7 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
 
       batchRepo.update = originalUpdate;
       const assignments = await assignmentRepo.findByVendorId('vendor_01');
-      expect(assignments[0].status).toBe('revoked');
+      expect(assignments).toHaveLength(0);
     });
   });
 
@@ -391,11 +406,19 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
         payoutPaymentId: 'VIREMENT_MOMO_001',
       }, adminContext);
 
-      // Deuxième tentative avec le MÊME identifiant de versement -> REJET
+      // Rejeu exact idempotent : accepté sans double paiement
+      const replayed = await batchService.payoutCommission(commission.id, {
+        commissionId: commission.id,
+        amountXOF: 1000,
+        payoutPaymentId: 'VIREMENT_MOMO_001',
+      }, adminContext);
+      expect(replayed.commission.paidAmountXOF).toBe(1000);
+
+      // Deuxième tentative avec le MÊME identifiant de versement mais montant différent -> REJET ConflictError
       await expect(
         batchService.payoutCommission(commission.id, {
           commissionId: commission.id,
-          amountXOF: 1000,
+          amountXOF: 1500,
           payoutPaymentId: 'VIREMENT_MOMO_001',
         }, adminContext)
       ).rejects.toThrow(ConflictError);
@@ -459,13 +482,35 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
         vendorId: 'vendor_01',
       }, adminContext);
 
+      // Créer 50 tickets pour le lot
+      const tickets: string[] = [];
+      for (let i = 0; i < 50; i++) {
+        const t = await ticketRepo.create({
+          code: `TCK-M041-A-${i}`,
+          password: 'pwd',
+          planId: 'plan_1h',
+          planSnapshot: batch.planSnapshot,
+          originType: 'physical_batch',
+          batchId: batch.id,
+          originPointOfSaleId: 'pos_01',
+          status: 'available',
+          firstLoginAt: null,
+          firstLoginRouterId: null,
+          lastSeenAt: null,
+          expiresAt: null,
+          consumedUptimeSeconds: 0,
+          macAddress: null,
+        });
+        tickets.push(t.id);
+      }
+
       // Simuler 30 tickets déjà vendus connus
       await batchRepo.update(batch.id, { ticketsSoldKnownCount: 30 });
 
       // Tenter de retourner 25 tickets (30 vendus + 25 = 55 > 50)
       await expect(
         batchService.returnUnsoldTickets(batch.id, {
-          returnedCount: 25,
+          ticketIds: tickets.slice(0, 25),
           reason: 'Tickets défectueux',
         }, adminContext)
       ).rejects.toThrow(BadRequestError);
@@ -727,25 +772,47 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
         vendorId: 'vendor_01',
       }, adminContext);
 
+      // Créer 20 tickets
+      const tickets: string[] = [];
+      for (let i = 0; i < 20; i++) {
+        const t = await ticketRepo.create({
+          code: `TCK-M041-B-${i}`,
+          password: 'pwd',
+          planId: 'plan_1h',
+          planSnapshot: batch.planSnapshot,
+          originType: 'physical_batch',
+          batchId: batch.id,
+          originPointOfSaleId: 'pos_01',
+          status: 'available',
+          firstLoginAt: null,
+          firstLoginRouterId: null,
+          lastSeenAt: null,
+          expiresAt: null,
+          consumedUptimeSeconds: 0,
+          macAddress: null,
+        });
+        tickets.push(t.id);
+      }
+
       // Premier retour avec la référence RET_1001
       const updated = await batchService.returnUnsoldTickets(batch.id, {
-        returnedCount: 10,
+        ticketIds: tickets.slice(0, 10),
         reason: 'Invendus semaine 1',
         returnReference: 'RET_1001',
       }, adminContext);
       expect(updated.ticketsDisabledCount).toBe(10);
 
-      // Tentative de rejeu avec la MÊME référence de retour
+      // Tentative de rejeu avec la MÊME référence de retour et un motif différent
       await expect(
         batchService.returnUnsoldTickets(batch.id, {
-          returnedCount: 10,
+          ticketIds: tickets.slice(0, 10),
           reason: 'Invendus semaine 1 (rejeu)',
           returnReference: 'RET_1001',
         }, adminContext)
       ).rejects.toThrow(ConflictError);
     });
 
-    it('doit refuser un retour de tickets si la valeur des tickets dépasse le montant restant dû', async () => {
+    it('doit accepter un retour après paiement partiel et calculer un avoir/remboursement si la valeur dépasse le solde restant (Mission 04.4-E.2)', async () => {
       const batch = await batchService.createBatch({
         planId: 'plan_1h',
         pointOfSaleId: 'pos_01',
@@ -765,6 +832,28 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
         vendorId: 'vendor_01',
       }, adminContext);
 
+      // Créer 10 tickets
+      const tickets: string[] = [];
+      for (let i = 0; i < 10; i++) {
+        const t = await ticketRepo.create({
+          code: `TCK-M041-C-${i}`,
+          password: 'pwd',
+          planId: 'plan_1h',
+          planSnapshot: batch.planSnapshot,
+          originType: 'physical_batch',
+          batchId: batch.id,
+          originPointOfSaleId: 'pos_01',
+          status: 'available',
+          firstLoginAt: null,
+          firstLoginRouterId: null,
+          lastSeenAt: null,
+          expiresAt: null,
+          consumedUptimeSeconds: 0,
+          macAddress: null,
+        });
+        tickets.push(t.id);
+      }
+
       // La vendeuse a déjà collecté 4 500 FCFA (il reste 500 FCFA dû, soit 5 tickets)
       await batchService.recordBatchCollection(batch.id, {
         collectedAmountXOF: 4500,
@@ -772,13 +861,16 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
         paymentMethod: 'cash',
       }, adminContext);
 
-      // Tenter de retourner 10 tickets (valeur 1 000 FCFA > 500 FCFA dû)
-      await expect(
-        batchService.returnUnsoldTickets(batch.id, {
-          returnedCount: 10,
-          reason: 'Tickets en trop',
-        }, adminContext)
-      ).rejects.toThrow(BadRequestError);
+      // Retourner 10 tickets (valeur 1 000 FCFA > 500 FCFA dû)
+      // Règle Mission 04.4-E.2 : accepté, dueAmountXOF ramené à 0 et refundDueAmountXOF = 500 FCFA
+      const res = await batchService.returnUnsoldTickets(batch.id, {
+        ticketIds: tickets,
+        reason: 'Tickets en trop',
+      }, adminContext);
+
+      expect(res.ticketsDisabledCount).toBe(10);
+      expect(res.dueAmountXOF).toBe(0);
+      expect(res.refundDueAmountXOF).toBe(500);
     });
   });
 

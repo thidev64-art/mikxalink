@@ -150,18 +150,18 @@ export class InMemoryTicketRepository
   extends InMemoryBaseRepository<TicketEntity>
   implements ITicketRepository
 {
-  async findByCode(code: string): Promise<TicketEntity | null> {
+  async findByCode(code: string, _tx?: any): Promise<TicketEntity | null> {
     const item = Array.from(this.items.values()).find((t) => t.code === code);
     return item ? { ...item } : null;
   }
 
-  async findByBatchId(batchId: string, limit = 1000): Promise<TicketEntity[]> {
+  async findByBatchId(batchId: string, limit = 1000, _tx?: any): Promise<TicketEntity[]> {
     return Array.from(this.items.values())
       .filter((t) => t.batchId === batchId)
       .slice(0, limit);
   }
 
-  async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000): Promise<TicketEntity[]> {
+  async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000, _tx?: any): Promise<TicketEntity[]> {
     return Array.from(this.items.values())
       .filter((t) => t.originPointOfSaleId === pointOfSaleId)
       .slice(0, limit);

@@ -80,9 +80,11 @@ export abstract class BaseFirestoreRepository<T extends BaseEntity> {
     field: string,
     op: admin.firestore.WhereFilterOp,
     value: unknown,
-    limit = 100
+    limit = 100,
+    tx?: admin.firestore.Transaction
   ): Promise<T[]> {
-    const snapshot = await this.collection.where(field, op, value).limit(limit).get();
+    const query = this.collection.where(field, op, value).limit(limit);
+    const snapshot = tx ? await tx.get(query) : await query.get();
     return snapshot.docs.map((doc) => this.mapDoc(doc));
   }
 

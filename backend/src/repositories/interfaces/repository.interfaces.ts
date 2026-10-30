@@ -45,9 +45,9 @@ export interface IBatchAssignmentRepository extends IBaseRepository<BatchAssignm
 }
 
 export interface ITicketRepository extends IBaseRepository<TicketEntity> {
-  findByCode(code: string): Promise<TicketEntity | null>;
-  findByBatchId(batchId: string, limit?: number): Promise<TicketEntity[]>;
-  findByOriginPointOfSaleId(pointOfSaleId: string, limit?: number): Promise<TicketEntity[]>;
+  findByCode(code: string, tx?: TransactionContext): Promise<TicketEntity | null>;
+  findByBatchId(batchId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
+  findByOriginPointOfSaleId(pointOfSaleId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
 }
 
 export interface ISaleRepository extends IBaseRepository<SaleEntity> {
