@@ -1,8 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import express, { Request, Response } from 'express';
 import request from 'supertest';
 import { requireAuth, requireRole, AuthenticatedUser } from '../middlewares/auth';
 import { errorHandler } from '../middlewares/errorHandler';
+import * as clerkConfig from '../config/clerk';
 
 describe('Authentication & Authorization Middlewares (Clerk & RBAC)', () => {
   describe('Clerk non configuré (comportement strict)', () => {
@@ -16,20 +17,37 @@ describe('Authentication & Authorization Middlewares (Clerk & RBAC)', () => {
     appWithoutClerk.use(errorHandler);
 
     it('doit refuser l\'accès avec un statut 503 explicite lorsque Clerk n\'est pas configuré', async () => {
-      const response = await request(appWithoutClerk).get('/api/v1/protected');
+      const isClerkSpy = vi.spyOn(clerkConfig, 'isClerkConfigured').mockReturnValue(false);
+      try {
+        const response = await request(appWithoutClerk).get('/api/v1/protected');
 
-      expect(response.status).toBe(503);
-      expect(response.body).toEqual({
-        success: false,
-        error: expect.objectContaining({
-          code: 'SERVICE_UNAVAILABLE',
-          message: expect.stringContaining('Service d\'authentification non configuré'),
-        }),
-      });
-      // Vérifier l'absence de fuite d'informations sensibles
-      expect(JSON.stringify(response.body)).not.toContain('sk_');
-      expect(JSON.stringify(response.body)).not.toContain('pk_');
-      expect(JSON.stringify(response.body)).not.toContain('private_key');
+        expect(response.status).toBe(503);
+        expect(response.body).toEqual({
+          success: false,
+          error: expect.objectContaining({
+            code: 'SERVICE_UNAVAILABLE',
+            message: expect.stringContaining('Service d\'authentification non configuré'),
+          }),
+        });
+        // Vérifier l'absence de fuite d'informations sensibles
+        expect(JSON.stringify(response.body)).not.toContain('sk_');
+        expect(JSON.stringify(response.body)).not.toContain('pk_');
+        expect(JSON.stringify(response.body)).not.toContain('private_key');
+      } finally {
+        isClerkSpy.mockRestore();
+      }
+    });
+
+    it('doit refuser l\'accès avec un statut 401 Unauthorized sans jeton lorsque Clerk est configuré', async () => {
+      const isClerkSpy = vi.spyOn(clerkConfig, 'isClerkConfigured').mockReturnValue(true);
+      try {
+        const response = await request(appWithoutClerk).get('/api/v1/protected');
+        expect(response.status).toBe(401);
+        expect(response.body.success).toBe(false);
+        expect(response.body.error.code).toBe('UNAUTHORIZED');
+      } finally {
+        isClerkSpy.mockRestore();
+      }
     });
   });
 

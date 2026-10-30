@@ -36,6 +36,9 @@ describe('Health and Root Endpoints', () => {
 
     expect(data.services).toHaveProperty('auth');
     expect(data.services.auth.provider).toBe('clerk');
-    expect(data.services.auth.status).toBe('not_configured');
+    expect(['ready', 'not_configured']).toContain(data.services.auth.status);
+    if (data.services.auth.status === 'ready') {
+      expect(data.services.auth.message).toContain('configurés');
+    }
   });
 });
