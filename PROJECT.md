@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.8 — Exposition REST du cycle comptable des lots physiques (Post-Mission 04.4-F)
-**Statut :** Cycle comptable et financier des lots physiques entièrement exposé via l'API REST v1 sécurisée (`/api/v1/batches` et `/api/v1/commissions`). Authentification Clerk rigoureuse, contrôle d'accès RBAC (Super Admin exclusif pour les flux financiers, vendeur assigné pour la déclaration d'écarts avec isolation stricte), validation de schéma Zod exhaustive, gestion intégrale des retours nominatifs avec désactivation physique des tickets, décision Super Admin sur les litiges, réconciliation finale, versements d'acomptes/soldes de commissions et remboursement d'avoirs vendeurs. Suite complète de 22 suites de tests et 314 tests automatisés réussis (100% de réussite).
+**Version :** 2.9 — Audit et exposition des routes de supervision administrative (Post-Mission 04.5)
+**Statut :** Tableau de bord de supervision administrative opérationnel et exposé via `/api/v1/admin/dashboard` (`/overview`, `/financials`, `/batches`, `/discrepancies`). Agrégation déterministe des métriques financières et de stock, détection automatique des anomalies comptables (sur-encaissements, soldes négatifs, litiges pendants, stocks incohérents), ventilation des créances par vendeur, suivi inaltérable des avoirs, commissions et litiges. Sécurité RBAC stricte (Super Admin exclusif), fail-safe Clerk 503, validation Zod des requêtes. Suite complète de 23 fichiers de tests et 330 tests réussis (100% de succès).
 **Document de référence principal pour Antigravity**
 
 ---
@@ -531,15 +531,20 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.4-F** (Exposition REST du cycle comptable des lots physiques) :
+Suite à la **MISSION 04.5** (Audit et exposition des routes de supervision administrative) :
 
-- **Couverture de tests :** 22 fichiers de tests, **314 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
-  - Validation exhaustive de la suite dédiée `api-accounting-lifecycle.test.ts` (37 scénarios d'intégration HTTP Supertest couvrant : authentification Clerk, RBAC strict, encaissements nominaux et idempotence, retours d'invendus nominatifs avec désactivation des tickets et plafonds à 200, déclarations et résolutions d'écarts avec mise à jour du reste à recouvrer, réconciliation et clôture avec verrouillage si écart en attente, remboursements d'avoirs vendeurs et transitions automatiques vers l'état soldé, versements d'acomptes et solde de commissions avec idempotence).
-  - Préservation intégrale des 277 tests existants (missions 04.1, 04.2, 04.3, 04.4-A, 04.4-B, 04.4-C, 04.4-E, 04.4-E.2).
+- **Couverture de tests :** 23 fichiers de tests, **330 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
+  - Validation exhaustive de la suite dédiée `api-admin-dashboard.test.ts` (16 scénarios d'intégration HTTP Supertest couvrant : authentification Clerk, RBAC strict Super Admin, rejet 401/403/503, exactitude des agrégations statistiques, traitement des lots sans historique, ventilation des encaissements, calcul des créances par vendeur, suivi des avoirs et commissions partielles, détection d'anomalies d'intégrité, et filtres Zod).
+  - Préservation intégrale des 314 tests existants (missions 04.1, 04.2, 04.3, 04.4-A, 04.4-B, 04.4-C, 04.4-E, 04.4-E.2, 04.4-F).
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur (`npm run typecheck`).
 - **Build :** `npm run build` (`rimraf dist && tsc`) validé et propre.
 - **Environnement Firebase Emulator :** L'absence d'environnement Java JRE et de la CLI `firebase-tools` sur la machine hôte Windows a été formellement constatée. Conformément aux directives de transparence de la mission, aucun résultat d'émulateur n'a été falsifié ou simulé. La robustesse transactionnelle et l'isolation concurrentielle sont rigoureusement certifiées par la suite de tests automatisée avec le runner transactionnel en mémoire (`InMemoryTransactionRunner`).
 - **API REST v1 actuellement exposée sous `/api/v1` :**
+  - **Supervision Administrative (`/api/v1/admin/dashboard`) :**
+    - `GET /api/v1/admin/dashboard/overview` : Vue synthétique globale (lots par statut, tickets générés/disponibles/utilisés/désactivés/retournés, indicateurs financiers consolidés, alertes de litiges et anomalies).
+    - `GET /api/v1/admin/dashboard/financials` : Tableau de bord financier approfondi (encaissements, créances exigibles ventilées par vendeur et triées par montant décroissant, avoirs et remboursements, commissions débloquées/payées/dues).
+    - `GET /api/v1/admin/dashboard/batches` : Supervision du parc de lots et audit d'intégrité (détection déterministe d'anomalies : solde négatif, sur-encaissement, litige pendant sur lot fermé, solde restant dû sur lot fermé, avoir impayé sur lot soldé, incohérence de stock).
+    - `GET /api/v1/admin/dashboard/discrepancies` : Supervision centralisée des déclarations d'écarts et litiges (filtrage par statut `pending`/`approved`/`rejected`, par vendeur, par lot, montants associés).
   - **Forfaits (`/api/v1/plans`) :** CRUD complet avec contrôle RBAC et validation Zod.
   - **Points de Vente (`/api/v1/points-of-sale`) :** CRUD complet avec validation relationnelle et isolation vendeur stricte.
   - **Zones Wi-Fi (`/api/v1/wifi-zones`) :** CRUD complet avec isolation multi-tenant.
@@ -567,10 +572,10 @@ Suite à la **MISSION 04.4-F** (Exposition REST du cycle comptable des lots phys
 
 > [!IMPORTANT]
 > **Prochaine étape du projet :**  
-> **MISSION 04.5 — Finalisation du socle API et préparation du portail captif / intégration réseau**
+> **MISSION 04.6 — Spécification et préparation du portail captif / intégration réseau MikroTik**
 
 ### Cadre strict de la prochaine mission :
-- **Nature :** Finaliser les endpoints de supervision globale, auditer les prérequis pour l'intégration du portail captif client et les protocoles MikroTik (RouterOS API / WireGuard).
+- **Nature :** Auditer les prérequis pour l'authentification et la gestion de session sur le portail captif client (Hotspot), concevoir l'architecture d'interaction avec RouterOS (API MikroTik / RADIUS / WireGuard) sans perturber le socle comptable et administratif.
 - **Exigences :** Validation stricte des règles réseau, maintien de la sécurité Clerk et de l'isolation des données.
 - **Interdictions formelles :**
   - Ne pas connecter de routeur physique MikroTik ni de passerelle de paiement réelle sans protocole de test validé.

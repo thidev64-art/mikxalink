@@ -6,6 +6,7 @@ import { batchRoutes } from './batch.routes';
 import { wifiZoneRoutes } from './wifi-zone.routes';
 import { vendorRoutes } from './vendor.routes';
 import { commissionRoutes } from './commission.routes';
+import { dashboardRoutes } from './dashboard.routes';
 
 const apiRouter = Router();
 
@@ -29,5 +30,8 @@ apiRouter.use('/vendors', vendorRoutes);
 
 // Commissions /api/v1/commissions
 apiRouter.use('/commissions', commissionRoutes);
+
+// Supervision administrative /api/v1/admin/dashboard
+apiRouter.use('/admin/dashboard', dashboardRoutes);
 
 export const v1Router = apiRouter;
