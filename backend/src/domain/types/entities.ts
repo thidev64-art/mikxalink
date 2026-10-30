@@ -135,9 +135,23 @@ export interface BatchReturnRecord {
   returnReference?: string | null;
   returnedCount: number;
   returnedValueXOF: number;
+  returnedTicketIds?: string[];
+  returnedTicketCodes?: string[];
   reason: string;
   returnedAt: Date;
   returnedByUserId: string;
+}
+
+export type DiscrepancyDeclarationStatus = 'pending' | 'approved' | 'rejected';
+
+export interface BatchDiscrepancyRecord {
+  declarationId: string;
+  amountXOF: number;
+  reason: string;
+  declaredByUserId: string;
+  declaredByRole: UserRole;
+  declaredAt: Date;
+  status: DiscrepancyDeclarationStatus;
 }
 
 export interface TicketBatchEntity extends BaseDomainEntity {
@@ -179,9 +193,10 @@ export interface TicketBatchEntity extends BaseDomainEntity {
   settledByUserId: string | null;
   settledAt: Date | null;
 
-  // Historique financier et traçabilité durable (Mission 04.2)
+  // Historique financier et traçabilité durable (Mission 04.2 & 04.4-E)
   collectionHistory: BatchCollectionRecord[];
   returnHistory: BatchReturnRecord[];
+  discrepancyDeclarations?: BatchDiscrepancyRecord[];
 }
 
 // -------------------------------------------------------------

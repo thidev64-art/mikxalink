@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.5 — Troisième tranche d'API REST sécurisée : Génération des tickets physiques (Post-Mission 04.4-C)
-**Statut :** Route de génération des tickets physiques (POST /api/v1/batches/:id/generate) exposée avec authentification Clerk, RBAC strict (Super Admin), verrou distribué non-réentrant (batch_generation), persistance par chunks et reprise sans doublon
+**Version :** 2.6 — Consolidation du cycle comptable des lots physiques et sécurisation Firestore (Post-Mission 04.4-E)
+**Statut :** Socle comptable durci : désactivation physique des tickets retournés dans ticketRepo, recalcul déterministe des commissions au prorata des ventes, clôture Firestore sans scan global (zéro findAll), idempotence séquentielle des encaissements et persistance des déclarations d'écarts
 **Document de référence principal pour Antigravity**
 
 ---
@@ -491,45 +491,44 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.4-C** (Exposition sécurisée de la génération des tickets physiques) :
+Suite à la **MISSION 04.4-E** (Correction des incohérences comptables et sécurisation Firestore) :
 
-- **Couverture de tests :** 19 fichiers de tests, **232 tests unitaires et d'intégration réussis** (0 échec).
+- **Couverture de tests :** 20 fichiers de tests, **255 tests unitaires et d'intégration réussis** (0 échec).
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur.
 - **Build :** `npm run build` (`rimraf dist && tsc`) opérationnel et validé.
-- **API REST v1 exposée :**
-  - **Forfaits (`/api/v1/plans`) :**
-    - `GET /api/v1/plans` : Consultation des forfaits (`super_admin` voit tous les forfaits; `vendor` voit uniquement les forfaits actifs).
-    - `GET /api/v1/plans/:id` : Consultation détaillée d'un forfait par son identifiant.
-    - `POST /api/v1/plans` : Création de forfait (restreint au rôle `super_admin`).
-    - `PATCH /api/v1/plans/:id` : Mise à jour partielle d'un forfait (restreint au rôle `super_admin`).
-  - **Points de Vente (`/api/v1/points-of-sale`) :**
-    - `GET /api/v1/points-of-sale` : Liste des points de vente (`super_admin` voit tous les points de vente; `vendor` voit STRICTEMENT ses propres points de vente assignés).
-    - `GET /api/v1/points-of-sale/:id` : Consultation détaillée avec isolation multi-tenant stricte (un vendeur tentant d'accéder à un autre POS reçoit HTTP 403 Forbidden).
-    - `POST /api/v1/points-of-sale` : Création de point de vente avec validation relationnelle de zone Wi-Fi et vendeur (restreint au rôle `super_admin`).
-    - `PATCH /api/v1/points-of-sale/:id` : Mise à jour de point de vente (restreint au rôle `super_admin`).
+- **API REST v1 actuellement exposée :**
+  - **Forfaits (`/api/v1/plans`) :** CRUD complet avec contrôle RBAC et validation Zod.
+  - **Points de Vente (`/api/v1/points-of-sale`) :** CRUD complet avec validation relationnelle et isolation vendeur stricte.
+  - **Zones Wi-Fi (`/api/v1/wifi-zones`) :** CRUD complet avec isolation multi-tenant.
+  - **Vendeurs (`/api/v1/vendors`) :** Gestion des comptes avec verrous d'unicité et cloisonnement strict.
   - **Lots physiques (`/api/v1/batches`) :**
-    - `POST /api/v1/batches` : Création d'un lot physique avec rattachement obligatoire à un point de vente actif. Le lot est initialisé en statut `draft` avec `ticketsGeneratedCount: 0`. Restreint au rôle `super_admin` (HTTP 201).
-    - `GET /api/v1/batches` : Consultation et filtrage des lots. `super_admin` consulte l'ensemble du stock avec filtres optionnels par POS ou vendeur ; `vendor` consulte STRICTEMENT les lots de ses points de vente assignés (toute tentative d'utilisation d'un filtre pour un POS ou vendeur tiers est rejetée par HTTP 403 Forbidden).
-    - `GET /api/v1/batches/:id` : Consultation détaillée d'un lot avec cloisonnement strict (accès refusé avec HTTP 403 Forbidden si le lot appartient à un point de vente tiers). Permet le suivi en temps réel de `ticketsGeneratedCount`, `quantity` et `status`.
-    - `POST /api/v1/batches/:id/generate` : Déclenchement de la génération physique des tickets du lot. Restreint au rôle `super_admin` (HTTP 200). Paramètres optionnels validés par Zod : `codeLength` (min: 4, max: 12), `ticketPrefix` (max: 6), `voucherMode` (`vc` ou `up`).
-    - `POST /api/v1/batches/:id/assign` : Attribution d'un lot généré à son point de vente et à un vendeur valide. Vérifie que le point de vente correspond au point de vente d'origine (la provenance reste strictement immuable). Restreint au rôle `super_admin` (HTTP 200).
-  - **Zones Wi-Fi (`/api/v1/wifi-zones`) :**
-    - `GET /api/v1/wifi-zones` : Consultation des zones (`super_admin` consulte toutes les zones ; `vendor` consulte uniquement les zones associées à ses points de vente).
-    - `GET /api/v1/wifi-zones/:id` : Consultation détaillée d'une zone (accès refusé avec HTTP 403 Forbidden si la zone n'est pas liée au POS du vendeur).
-    - `POST /api/v1/wifi-zones` : Création de zone (restreint au rôle `super_admin`, HTTP 201).
-    - `PATCH /api/v1/wifi-zones/:id` : Mise à jour de zone (restreint au rôle `super_admin`, HTTP 200).
-  - **Vendeurs (`/api/v1/vendors`) :**
-    - `GET /api/v1/vendors` : Liste des comptes vendeurs (`super_admin` consulte tous les vendeurs ; `vendor` consulte uniquement son propre compte).
-    - `GET /api/v1/vendors/:id` et `GET /api/v1/vendors/me` : Consultation détaillée du profil vendeur (accès strictement interdit aux données d'un autre vendeur, HTTP 403 Forbidden).
-    - `POST /api/v1/vendors` : Création d'un compte vendeur avec réservation de verrou d'unicité (téléphone, Clerk userId) et rattachement aux POS (restreint au rôle `super_admin`, HTTP 201).
-    - `PATCH /api/v1/vendors/:id` : Mise à jour d'un compte vendeur (restreint au rôle `super_admin`, HTTP 200). Aucun vendeur ne peut modifier son rôle, ses permissions ou son identité.
-- **Sécurité, Verrouillage & Intégrité de la Génération :**
-  - **Authentification & RBAC :** Seul le `super_admin` peut déclencher la génération. Les vendeurs et clients reçoivent HTTP 403 Forbidden. Requêtes sans jeton : 401 Unauthorized. Clerk non configuré : fail-safe HTTP 503 Service Unavailable explicite.
-  - **Verrouillage distribué non-réentrant (`batch_generation`) :** Une exécution concurrente ou un double-clic sur le même lot est immédiatement intercepté et renvoie HTTP 409 Conflict. Le verrou est libéré systématiquement dans un bloc `try / finally`.
-  - **Persistance par chunks & Idempotence :** Génération incrémentale par blocs de 50 tickets avec mise à jour intermédiaire du lot. Un appel successif sur un lot déjà généré (`generated`) est strictement idempotent et renvoie les données sans dupliquer de tickets.
-  - **Reprise après échec & Intégrité des verrous :** Si une génération est interrompue en cours de route, le service inspecte `findByBatchId` et reprend exactement au compteur existant sans écraser ni recréer les tickets déjà persistés. En cas d'erreur inattendue (ex: panne Firestore), seuls les verrous des tickets non persistés sont relâchés ; les tickets déjà persistés conservent leurs verrous `ticket_code` intacts.
-  - **Immuabilité de provenance :** Tout ticket généré hérite de `originPointOfSaleId = batch.pointOfSaleId` et `originType = 'physical_batch'`, garantissant la traçabilité comptable inviolable.
-- **Firestore distant (`tikwifi-8c838`) :** Aucune écriture non autorisée en staging/production ; validation exhaustive sur mocks en mémoire et tests Supertest.
+    - `POST /api/v1/batches` : Création avec rattachement obligatoire à un point de vente.
+    - `GET /api/v1/batches` : Liste et filtrage cloisonné Super Admin / Vendeurs.
+    - `GET /api/v1/batches/:id` : Consultation détaillée avec suivi de progression.
+    - `POST /api/v1/batches/:id/assign` : Attribution du lot avec immuabilité de provenance.
+    - `POST /api/v1/batches/:id/generate` : Déclenchement de la génération physique des tickets avec verrouillage non-réentrant (`batch_generation`).
+- **Durcissements comptables et sécurisations apportés en Mission 04.4-E :**
+  - **Désactivation physique des tickets retournés :**
+    - La méthode `returnUnsoldTickets` identifie précisément les tickets retournés (`ticketIds` ou `ticketCodes`, avec limite maximale de 200 tickets par opération pour respecter les quotas de transaction Firestore).
+    - Validation stricte pour chaque ticket : existence, appartenance au lot, respect de la provenance POS, statut autorisant le retour (`available` ou `assigned`), absence d'utilisation (`firstLoginAt === null`, pas de statut vendu/actif/épuisé/expiré).
+    - Bascule effective du statut de chaque ticket à `disabled` dans `ticketRepo`. Un ticket retourné ne peut plus être utilisé pour une session Hotspot.
+  - **Recalcul commercial déterministe des commissions :**
+    - `commissionEarnedXOF` est immédiatement recalculé après restitution d'invendus et n'est plus conservé à sa valeur initiale.
+    - Respect strict des 3 modes commerciaux :
+      - *fixed_per_batch* : prorata des tickets vendus/conservés (`Math.round(ruleValue * vendus / quantiteInitiale)`).
+      - *percentage* : pourcentage appliqué sur la valeur nominale des tickets vendus (`Math.round(vendus * prixUnitaire * ruleValue / 100)`).
+      - *fixed_per_ticket* : tarif unitaire multiplié par les tickets vendus (`Math.round(vendus * ruleValue)`).
+      - Retour total (100%) : commission ramenée à 0 FCFA et lot soldé sans dette.
+  - **Sécurisation des transactions Firestore (zéro scan findAll) :**
+    - Suppression complète de `commissionRepo.findAll(1000, tx)` dans la transaction de clôture (`reconcileAndCloseBatch`), éliminant tout risque de dépassement de la limite des 500 documents par transaction de Firestore.
+    - Dérivation déterministe de la référence de commission (`COM-${batch.batchNumber}`) protégée par le verrou atomique `commission_reference`.
+  - **Correction de l'idempotence séquentielle des encaissements :**
+    - Dans `recordBatchCollection` en mode séquentiel de compensation (fallback sans `transactionRunner`), l'historique du lot (`collectionHistory`) est désormais inspecté avant l'acquisition du verrou, garantissant un rejeu exact idempotent sans erreur 409 Conflict.
+  - **Persistance des déclarations d'écarts :**
+    - Extension de l'entité `TicketBatchEntity` avec `discrepancyDeclarations: BatchDiscrepancyRecord[]`.
+    - Enregistrement append-only des déclarations effectuées par le vendeur assigné ou le Super Admin avec statut initial `pending`.
+    - Aucune altération non approuvée des soldes financiers ; approbation formelle lors de la clôture par le Super Admin.
+- **Firestore distant (`tikwifi-8c838`) :** Aucune écriture non autorisée en production ; validation intégrale sur les dépôts en mémoire.
 
 ---
 
@@ -537,16 +536,17 @@ Suite à la **MISSION 04.4-C** (Exposition sécurisée de la génération des ti
 
 > [!IMPORTANT]
 > **Prochaine et unique mission autorisée :**  
-> **MISSION 04.4-D — Exposition sécurisée des opérations d'encaissement, rapprochement et restitution de lots physiques**
+> **MISSION 04.4-F — Exposition sécurisée des API comptables des lots physiques**
 
 ### Cadre strict de la prochaine mission :
-- **Nature :** Implémentation des contrôleurs et routeurs Express pour les opérations de cycle comptable des lots physiques (`BatchService` : `recordBatchCollection`, `reconcileAndCloseBatch`, `returnUnsoldTickets`).
-- **Périmètre :**
-  - Routes d'encaissement (`POST /api/v1/batches/:id/collections`), de restitution de tickets invendus (`POST /api/v1/batches/:id/return-tickets`) et de clôture avec rapprochement financier (`POST /api/v1/batches/:id/reconcile`).
-  - Validation Zod des flux financiers, audit logs systématiques et contrôle RBAC strict (Super Admin et Vendeur selon les règles de permission).
-  - Tests d'intégration Supertest d'intégrité comptable.
+- **Nature :** Implémentation des contrôleurs et routeurs Express pour exposer de manière sécurisée les opérations comptables désormais assainies :
+  - `POST /api/v1/batches/:id/collections` (Enregistrement d'encaissements par le Super Admin).
+  - `POST /api/v1/batches/:id/return-tickets` (Restitution et désactivation d'invendus par le Super Admin).
+  - `POST /api/v1/batches/:id/discrepancies` (Déclaration d'écarts par le vendeur assigné ou Super Admin).
+  - `POST /api/v1/batches/:id/reconcile` (Rapprochement et clôture commerciale par le Super Admin).
+  - `POST /api/v1/commissions/:id/payout` (Versement d'acomptes ou solde de commission par le Super Admin).
+- **Exigences :** Validation Zod sur les corps de requêtes, contrôle d'accès RBAC rigoureux, tests d'intégration HTTP Supertest, fail-safe Clerk 503 maintenu.
 - **Interdictions formelles :**
-  - Ne pas désactiver le fail-safe Clerk en l'absence de configuration (statut 503 obligatoire si non configuré).
   - Ne pas connecter de routeur physique MikroTik ni de passerelle de paiement réelle.
   - Ne pas effectuer d'écriture sur Firestore distant.
 

@@ -108,11 +108,41 @@ export const recordCommissionPayoutSchema = z.object({
   notes: z.string().max(500).nullable().optional(),
 });
 
+export const declareDiscrepancySchema = z.object({
+  amountXOF: z
+    .number({ invalid_type_error: 'Le montant doit être un nombre' })
+    .int('Le montant de l\'écart doit être un entier')
+    .positive('Le montant de l\'écart doit être strictement positif'),
+  reason: z.string().trim().min(1, 'Le motif de l\'écart est obligatoire').max(500),
+});
+
+export const returnUnsoldTicketsSchema = z
+  .object({
+    returnedCount: z
+      .number({ invalid_type_error: 'La quantité doit être un nombre' })
+      .int('La quantité doit être un nombre entier')
+      .positive('La quantité doit être strictement positive')
+      .optional(),
+    ticketIds: z.array(z.string().min(1)).min(1).max(200).optional(),
+    ticketCodes: z.array(z.string().min(1)).min(1).max(200).optional(),
+    reason: z.string().trim().min(1, 'Le motif du retour est obligatoire').max(500),
+    returnReference: z.string().trim().max(100).nullable().optional(),
+  })
+  .refine(
+    (data) => Boolean(data.ticketIds?.length || data.ticketCodes?.length || data.returnedCount),
+    {
+      message: 'Vous devez spécifier au moins une liste de ticketIds, de ticketCodes ou une quantité returnedCount',
+      path: ['returnedCount'],
+    }
+  );
+
 export type CreateTicketBatchInput = z.infer<typeof createTicketBatchSchema>;
 export type AssignBatchInput = z.infer<typeof assignBatchSchema>;
 export type RecordBatchCollectionInput = z.infer<typeof recordBatchCollectionSchema>;
 export type CloseBatchInput = z.infer<typeof closeBatchSchema>;
 export type RecordCommissionPayoutInput = z.infer<typeof recordCommissionPayoutSchema>;
+export type DeclareDiscrepancyInput = z.infer<typeof declareDiscrepancySchema>;
+export type ReturnUnsoldTicketsInput = z.infer<typeof returnUnsoldTicketsSchema>;
 
 export const generateTicketsSchema = z.object({
   codeLength: z.number().int('La longueur du code doit être un nombre entier').min(3, 'La longueur minimale du code est de 3 caractères').max(16, 'La longueur maximale du code est de 16 caractères').optional(),

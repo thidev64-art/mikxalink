@@ -168,12 +168,18 @@ describe('MISSION 04.1 — Audit approfondi de la persistance, atomicité, concu
       }, adminContext);
       expect(updated.collectedAmountXOF).toBe(5000);
 
-      // Seconde tentative de collecte avec la même référence de paiement -> REJET
+      // Rejeu exact idempotent : accepté sans double comptabilisation (Mission 04.4-E)
+      const replayed = await batchService.recordBatchCollection(batch.id, {
+        collectedAmountXOF: 5000,
+        paymentReference: 'PAY_REF_101',
+      }, adminContext);
+      expect(replayed.collectedAmountXOF).toBe(5000);
+
+      // Rejeu avec un montant différent : rejet strict avec ConflictError
       await expect(
         batchService.recordBatchCollection(batch.id, {
-          collectedAmountXOF: 5000,
+          collectedAmountXOF: 6000,
           paymentReference: 'PAY_REF_101',
-          paymentMethod: 'cash',
         }, adminContext)
       ).rejects.toThrow(ConflictError);
     });

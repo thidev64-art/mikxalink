@@ -69,6 +69,61 @@ export const calculateBatchFinancials = (
   };
 };
 
+/**
+ * Recalcule la commission exigible après la restitution de tickets invendus.
+ * Règle métier : la commission n'est due que sur les tickets réellement vendus ou conservés,
+ * et jamais sur les tickets invendus restitués à la plateforme.
+ *
+ * Formules pour chaque mode commercial :
+ * 1. 'fixed_per_ticket' :
+ *    Montant fixe par ticket vendu/conservé :
+ *    Math.round(effectiveSoldOrRetained * rule.ruleValue)
+ *    (Si 100% restitué -> 0 FCFA)
+ * 2. 'percentage' :
+ *    Pourcentage appliqué sur la valeur nominale des tickets vendus/conservés :
+ *    Math.round((effectiveSoldOrRetained * unitNominalPriceXOF * rule.ruleValue) / 100)
+ *    (Si 100% restitué -> 0 FCFA)
+ * 3. 'fixed_per_batch' :
+ *    Commission forfaitaire au prorata des tickets vendus/conservés :
+ *    Math.round((rule.ruleValue * effectiveSoldOrRetained) / initialQuantity)
+ *    (Si 100% restitué -> 0 FCFA)
+ */
+export const recalculateCommissionAfterReturns = (
+  initialQuantity: number,
+  unitNominalPriceXOF: number,
+  totalDisabledCount: number,
+  rule: {
+    ruleType: CommissionRuleType;
+    ruleValue: number;
+    expectedCommissionAmountXOF?: number;
+  }
+): number => {
+  if (totalDisabledCount <= 0) {
+    return (
+      rule.expectedCommissionAmountXOF ??
+      calculateBatchFinancials(initialQuantity, unitNominalPriceXOF, rule).expectedCommissionAmountXOF
+    );
+  }
+
+  const effectiveSoldOrRetained = Math.max(0, initialQuantity - totalDisabledCount);
+  if (effectiveSoldOrRetained === 0) {
+    return 0;
+  }
+
+  switch (rule.ruleType) {
+    case 'fixed_per_ticket':
+      return Math.round(effectiveSoldOrRetained * rule.ruleValue);
+    case 'percentage': {
+      const retainedNominalXOF = effectiveSoldOrRetained * unitNominalPriceXOF;
+      return Math.round((retainedNominalXOF * rule.ruleValue) / 100);
+    }
+    case 'fixed_per_batch':
+      return Math.round((rule.ruleValue * effectiveSoldOrRetained) / initialQuantity);
+    default:
+      return 0;
+  }
+};
+
 export interface BatchReconciliationInput {
   totalNominalValueXOF: number;
   collectedAmountXOF: number;

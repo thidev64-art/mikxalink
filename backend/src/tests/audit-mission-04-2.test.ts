@@ -810,9 +810,10 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       );
       expect(closedBatch.status).toBe('closed');
       expect(closedBatch.dueAmountXOF).toBe(0);
-      expect(commission.amountXOF).toBe(5000);
+      // Recalcul de commission sur 40 tickets conservés/vendus (sur 50 initiaux) : 5 000 * 40 / 50 = 4 000 FCFA (Mission 04.4-E)
+      expect(commission.amountXOF).toBe(4000);
       expect(commission.paidAmountXOF).toBe(0);
-      expect(commission.remainingAmountXOF).toBe(5000);
+      expect(commission.remainingAmountXOF).toBe(4000);
 
       // Rejeu idempotent de clôture
       const closeRetry = await batchService.reconcileAndCloseBatch(
@@ -823,38 +824,38 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       expect(closeRetry.batch.status).toBe('closed');
       expect(closeRetry.commission.id).toBe(commission.id);
 
-      // 7. Versement partiel de commission : 2 500 FCFA
+      // 7. Versement partiel de commission : 2 000 FCFA
       const p1 = await batchService.payoutCommission(
         commission.id,
-        { commissionId: commission.id, amountXOF: 2500, payoutPaymentId: 'CYCLE_PAYOUT_01', notes: 'Premier acompte' },
+        { commissionId: commission.id, amountXOF: 2000, payoutPaymentId: 'CYCLE_PAYOUT_01', notes: 'Premier acompte' },
         adminContext
       );
-      expect(p1.commission.paidAmountXOF).toBe(2500);
-      expect(p1.commission.remainingAmountXOF).toBe(2500);
+      expect(p1.commission.paidAmountXOF).toBe(2000);
+      expect(p1.commission.remainingAmountXOF).toBe(2000);
       expect(p1.commission.status).toBe('partially_paid');
 
       // Rejeu versement 1
       const p1Retry = await batchService.payoutCommission(
         commission.id,
-        { commissionId: commission.id, amountXOF: 2500, payoutPaymentId: 'CYCLE_PAYOUT_01', notes: 'Premier acompte' },
+        { commissionId: commission.id, amountXOF: 2000, payoutPaymentId: 'CYCLE_PAYOUT_01', notes: 'Premier acompte' },
         adminContext
       );
-      expect(p1Retry.commission.paidAmountXOF).toBe(2500);
+      expect(p1Retry.commission.paidAmountXOF).toBe(2000);
 
-      // 8. Versement solde de commission : 2 500 FCFA -> Règlement complet (settled)
+      // 8. Versement solde de commission : 2 000 FCFA -> Règlement complet (settled)
       const p2 = await batchService.payoutCommission(
         commission.id,
-        { commissionId: commission.id, amountXOF: 2500, payoutPaymentId: 'CYCLE_PAYOUT_02', notes: 'Solde final' },
+        { commissionId: commission.id, amountXOF: 2000, payoutPaymentId: 'CYCLE_PAYOUT_02', notes: 'Solde final' },
         adminContext
       );
-      expect(p2.commission.paidAmountXOF).toBe(5000);
+      expect(p2.commission.paidAmountXOF).toBe(4000);
       expect(p2.commission.remainingAmountXOF).toBe(0);
       expect(p2.commission.status).toBe('paid_out');
 
       // Le lot associé doit être automatiquement 'settled'
       const finalBatch = await batchRepo.findById(batch.id);
       expect(finalBatch?.status).toBe('settled');
-      expect(finalBatch?.commissionPaidXOF).toBe(5000);
+      expect(finalBatch?.commissionPaidXOF).toBe(4000);
 
       // VALIDATION DES INVARIANTS COMPTABLES DU MODÈLE B :
       // 1. Valeur Nominale Totale = Sommes Collectées + Écarts Approuvés (Invendus) + Reste Dû
@@ -869,8 +870,8 @@ describe('MISSION 04.2 — Durcissement de l\'atomicité Firestore et de l\'idem
       // 2. Commission Totale = Commission Payée + Commission Restante
       const finalComm = await commissionRepo.findById(commission.id);
       expect(finalComm!.amountXOF).toBe(finalComm!.paidAmountXOF + finalComm!.remainingAmountXOF);
-      expect(finalComm!.amountXOF).toBe(5000);
-      expect(finalComm!.paidAmountXOF).toBe(5000);
+      expect(finalComm!.amountXOF).toBe(4000);
+      expect(finalComm!.paidAmountXOF).toBe(4000);
       expect(finalComm!.remainingAmountXOF).toBe(0);
 
       // 3. Réconciliation de la volumétrie : Tickets vendus (financièrement) + Tickets retournés/désactivés = Quantité totale

@@ -713,7 +713,8 @@ describe('Domain - Mission 04.3C : Modèles Hotspot et Service de Génération d
 
       expect(closedBatch.status).toBe('closed');
       expect(commission.status).toBe('payable');
-      expect(commission.amountXOF).toBe(2000);
+      // 30 tickets retournés sur 100 : commission recalculée sur 70 tickets vendus = 1 400 FCFA (Mission 04.4-E)
+      expect(commission.amountXOF).toBe(1400);
     });
 
     it('12. Compatibilité avec les appels existants omettant les nouveaux champs optionnels', () => {

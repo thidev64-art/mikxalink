@@ -17,7 +17,9 @@ import {
   CommissionPayoutRecord,
   BatchCollectionRecord,
   BatchReturnRecord,
+  BatchDiscrepancyRecord,
   PlanSnapshot,
+  TicketEntity,
 } from '../domain/types';
 import {
   createTicketBatchSchema,
@@ -25,11 +27,15 @@ import {
   recordBatchCollectionSchema,
   closeBatchSchema,
   payoutCommissionSchema,
+  declareDiscrepancySchema,
+  returnUnsoldTicketsSchema,
   CreateTicketBatchInput,
   AssignBatchInput,
   RecordBatchCollectionInput,
   CloseBatchInput,
   PayoutCommissionInput,
+  DeclareDiscrepancyInput,
+  ReturnUnsoldTicketsInput,
 } from '../domain/schemas';
 import { ExecutionContext } from './interfaces/context.interface';
 import {
@@ -42,12 +48,12 @@ import {
   calculateBatchFinancials,
   reconcileBatchAccounting,
   validateCommissionPayout,
+  recalculateCommissionAfterReturns,
 } from '../domain/utils/accounting.utils';
 import { validateBatchStatusTransition } from '../domain/utils/batch-state-machine';
 import {
   generateEntityId,
   generateBatchNumber,
-  generateCommissionReference,
 } from '../domain/utils/id-generator';
 import { TicketService } from './ticket.service';
 
@@ -76,6 +82,39 @@ export class BatchService {
   private requireSuperAdmin(context: ExecutionContext): void {
     if (context.actorRole !== 'super_admin') {
       throw new ForbiddenError('Seul le Super Admin est autorisé à effectuer cette opération sur les lots');
+    }
+  }
+
+  /**
+   * Vérifie formellement la conformité d'un ticket individuel pour un retour d'invendu.
+   */
+  private validateTicketForReturn(ticket: TicketEntity, batch: TicketBatchEntity): void {
+    if (ticket.batchId !== batch.id) {
+      throw new BadRequestError(`Le ticket "${ticket.code}" n'appartient pas au lot "${batch.batchNumber}"`);
+    }
+    if (ticket.originPointOfSaleId !== batch.pointOfSaleId) {
+      throw new BadRequestError(
+        `Le ticket "${ticket.code}" ne correspond pas au point de vente d'origine du lot`
+      );
+    }
+    if (ticket.status === 'disabled') {
+      throw new BadRequestError(`Le ticket "${ticket.code}" a déjà été retourné ou désactivé`);
+    }
+    if (
+      ticket.status === 'sold' ||
+      ticket.status === 'active' ||
+      ticket.status === 'exhausted' ||
+      ticket.status === 'expired' ||
+      ticket.firstLoginAt !== null
+    ) {
+      throw new BadRequestError(
+        `Le ticket "${ticket.code}" est déjà utilisé ou vendu et ne peut pas être retourné`
+      );
+    }
+    if (ticket.status !== 'available' && ticket.status !== 'assigned') {
+      throw new BadRequestError(
+        `Le ticket "${ticket.code}" est au statut "${ticket.status}" et ne peut pas être retourné`
+      );
     }
   }
 
@@ -190,6 +229,7 @@ export class BatchService {
       settledAt: null,
       collectionHistory: [],
       returnHistory: [],
+      discrepancyDeclarations: [],
     };
 
     let newBatch: TicketBatchEntity;
@@ -592,6 +632,21 @@ export class BatchService {
       );
     }
 
+    // Vérification d'idempotence durable sur l'historique du lot AVANT acquisition de verrou
+    const normPaymentRef = validated.paymentReference.trim().toUpperCase();
+    const existingRecord = (batch.collectionHistory || []).find(
+      (c) => c.paymentReference.trim().toUpperCase() === normPaymentRef
+    );
+
+    if (existingRecord) {
+      if (existingRecord.amountXOF === validated.collectedAmountXOF) {
+        return batch;
+      }
+      throw new ConflictError(
+        `Conflit d'idempotence : la référence de paiement "${validated.paymentReference}" a déjà été enregistrée pour ce lot avec un montant différent (${existingRecord.amountXOF} FCFA vs ${validated.collectedAmountXOF} FCFA)`
+      );
+    }
+
     if (validated.collectedAmountXOF > batch.dueAmountXOF) {
       throw new BadRequestError(
         `Le montant collecté (${validated.collectedAmountXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
@@ -655,12 +710,15 @@ export class BatchService {
 
   /**
    * Déclaration d'un écart (par un vendeur ou Super Admin).
+   * Enregistre la déclaration dans le document du lot (discrepancyDeclarations)
+   * avec statut 'pending' et conserve la traçabilité complète dans audit_logs.
    */
   async declareDiscrepancy(
     batchId: string,
-    input: { amountXOF: number; reason: string },
+    input: DeclareDiscrepancyInput,
     context: ExecutionContext
   ): Promise<TicketBatchEntity> {
+    const validated = declareDiscrepancySchema.parse(input);
     const batch = await this.batchRepo.findById(batchId);
     if (!batch) {
       throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
@@ -679,15 +737,44 @@ export class BatchService {
       }
     }
 
-    if (input.amountXOF <= 0 || !Number.isInteger(input.amountXOF)) {
-      throw new BadRequestError('Le montant de l\'écart doit être un entier positif');
-    }
-
-    if (input.amountXOF > batch.dueAmountXOF) {
+    if (validated.amountXOF > batch.dueAmountXOF) {
       throw new BadRequestError(
-        `Le montant de l'écart déclaré (${input.amountXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
+        `Le montant de l'écart déclaré (${validated.amountXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
       );
     }
+
+    // Détection d'un rejeu idempotent : même montant, même motif et même déclarant
+    const normReason = validated.reason.trim().toLowerCase();
+    const existing = (batch.discrepancyDeclarations || []).find(
+      (d) =>
+        d.amountXOF === validated.amountXOF &&
+        d.reason.trim().toLowerCase() === normReason &&
+        d.declaredByUserId === context.actorId
+    );
+
+    if (existing) {
+      return batch;
+    }
+
+    const now = new Date();
+    const declarationRecord: BatchDiscrepancyRecord = {
+      declarationId: generateEntityId('DISC'),
+      amountXOF: validated.amountXOF,
+      reason: validated.reason.trim(),
+      declaredByUserId: context.actorId,
+      declaredByRole: context.actorRole,
+      declaredAt: now,
+      status: 'pending',
+    };
+
+    const updated = await this.batchRepo.update(
+      batch.id,
+      {
+        discrepancyDeclarations: [...(batch.discrepancyDeclarations || []), declarationRecord],
+      },
+      undefined,
+      batch
+    );
 
     await this.auditLogRepo.createLog({
       action: 'batch.discrepancy_declared',
@@ -697,8 +784,9 @@ export class BatchService {
       targetId: batch.id,
       changes: {
         after: {
-          declaredAmountXOF: input.amountXOF,
-          reason: input.reason,
+          declarationId: declarationRecord.declarationId,
+          declaredAmountXOF: validated.amountXOF,
+          reason: validated.reason,
           declaredByRole: context.actorRole,
         },
       },
@@ -706,7 +794,7 @@ export class BatchService {
       userAgent: context.userAgent ?? null,
     });
 
-    return batch;
+    return updated;
   }
 
   /**
@@ -805,21 +893,23 @@ export class BatchService {
       }
 
       const now = new Date();
-      const existingCommissions = await this.commissionRepo.findAll(1000, tx);
-      const baseSeq = existingCommissions.length + 1;
+      // Dérivation déterministe de la référence de commission à partir du lot (Règle Mission 04.4-E)
+      // Suppression de findAll(1000, tx) pour éviter le dépassement de limite et les contentions Firestore
+      const commissionRef = batch.batchNumber.startsWith('LOT-')
+        ? batch.batchNumber.replace('LOT-', 'COM-')
+        : `COM-${batch.batchNumber}`;
       const commissionId = generateEntityId('COM');
-      let commissionRef = '';
-      let lockAcquired = false;
 
-      for (let attempt = 0; attempt < 5; attempt++) {
-        commissionRef = generateCommissionReference(baseSeq + attempt, now.getFullYear());
-        lockAcquired = await this.uniqueLockRepo.acquireLock('commission_reference', commissionRef, commissionId, tx);
-        if (lockAcquired) break;
-      }
+      const lockAcquired = await this.uniqueLockRepo.acquireLock(
+        'commission_reference',
+        commissionRef,
+        commissionId,
+        tx
+      );
 
       if (!lockAcquired) {
         throw new ConflictError(
-          `Impossible d'obtenir une référence de commission unique pour le lot "${batch.id}"`
+          `La référence de commission "${commissionRef}" pour le lot "${batch.batchNumber}" est déjà réservée`
         );
       }
 
@@ -859,6 +949,9 @@ export class BatchService {
           closedAt: now,
           settledByUserId: isSettled ? context.actorId : null,
           settledAt: isSettled ? now : null,
+          discrepancyDeclarations: (batch.discrepancyDeclarations || []).map((d) =>
+            d.status === 'pending' ? { ...d, status: 'approved' as const } : d
+          ),
         },
         tx,
         batch
@@ -1086,18 +1179,18 @@ export class BatchService {
 
   /**
    * Gestion du retour et de la désactivation contrôlée de tickets physiques invendus.
-   * Transaction Firestore atomique, traçabilité durable dans returnHistory et protection anti-rejeu.
+   * - Vérification d'intégrité de chaque ticket (existence, lot, POS, non-utilisé, non-vendu, statut available/assigned).
+   * - Désactivation formelle dans ticketRepo (status: 'disabled').
+   * - Recalcul exact de la commission exigible (commissionEarnedXOF) selon la règle commerciale.
+   * - Transaction Firestore atomique, traçabilité durable dans returnHistory et protection anti-rejeu.
    */
   async returnUnsoldTickets(
     batchId: string,
-    input: { returnedCount: number; reason: string; returnReference?: string },
+    input: ReturnUnsoldTicketsInput,
     context: ExecutionContext
   ): Promise<TicketBatchEntity> {
     this.requireSuperAdmin(context);
-
-    if (!Number.isInteger(input.returnedCount) || input.returnedCount <= 0) {
-      throw new BadRequestError('Le nombre de tickets retournés doit être un entier positif');
-    }
+    const validated = returnUnsoldTicketsSchema.parse(input);
 
     if (this.transactionRunner) {
       return this.transactionRunner.runTransaction(async (tx) => {
@@ -1113,38 +1206,77 @@ export class BatchService {
           );
         }
 
-        // 2. Détection d'un rejeu idempotent sur l'historique durable
-        if (input.returnReference) {
-          const normRef = input.returnReference.trim().toUpperCase();
+        // 2. Détection d'un rejeu idempotent sur l'historique durable AVANT toute tentative de verrou
+        if (validated.returnReference) {
+          const normRef = validated.returnReference.trim().toUpperCase();
           const existingReturn = (batch.returnHistory || []).find(
             (r) => r.returnReference && r.returnReference.trim().toUpperCase() === normRef
           );
 
           if (existingReturn) {
-            if (existingReturn.returnedCount === input.returnedCount) {
-              // Rejeu idempotent exact : renvoyer le lot sans modification
+            const requestedCount =
+              validated.ticketIds?.length ||
+              validated.ticketCodes?.length ||
+              validated.returnedCount ||
+              0;
+            const sameReason = !validated.reason || existingReturn.reason === validated.reason.trim();
+            if (existingReturn.returnedCount === requestedCount && sameReason) {
               return batch;
             }
             throw new ConflictError(
-              `Conflit d'idempotence : la référence de retour "${input.returnReference}" a déjà été traitée avec un nombre de tickets différent (${existingReturn.returnedCount} vs ${input.returnedCount})`
-            );
-          }
-
-          // Verrouillage durable d'unicité
-          const lockAcquired = await this.uniqueLockRepo.acquireLock(
-            'returned_tickets_ref',
-            input.returnReference,
-            batch.id,
-            tx
-          );
-          if (!lockAcquired) {
-            throw new ConflictError(
-              `La référence de retour "${input.returnReference}" a déjà été traitée pour un retour de tickets`
+              `Conflit d'idempotence : la référence de retour "${validated.returnReference}" a déjà été traitée avec des paramètres différents`
             );
           }
         }
 
-        const newDisabled = batch.ticketsDisabledCount + input.returnedCount;
+        // 3. Résolution et validation rigoureuse des tickets ciblés
+        let ticketsToDisable: TicketEntity[] = [];
+
+        if (validated.ticketIds && validated.ticketIds.length > 0) {
+          const uniqueIds = Array.from(new Set(validated.ticketIds));
+          for (const ticketId of uniqueIds) {
+            const ticket = this.ticketRepo ? await this.ticketRepo.findById(ticketId, tx) : null;
+            if (!ticket) {
+              throw new NotFoundError(`Ticket introuvable avec l'identifiant ${ticketId}`);
+            }
+            this.validateTicketForReturn(ticket, batch);
+            ticketsToDisable.push(ticket);
+          }
+        } else if (validated.ticketCodes && validated.ticketCodes.length > 0) {
+          const uniqueCodes = Array.from(new Set(validated.ticketCodes.map((c) => c.trim().toUpperCase())));
+          for (const code of uniqueCodes) {
+            const ticket = this.ticketRepo ? await this.ticketRepo.findByCode(code) : null;
+            if (!ticket) {
+              throw new NotFoundError(`Ticket introuvable avec le code "${code}"`);
+            }
+            this.validateTicketForReturn(ticket, batch);
+            ticketsToDisable.push(ticket);
+          }
+        } else if (validated.returnedCount) {
+          if (this.ticketRepo) {
+            const batchTickets = await this.ticketRepo.findByBatchId(batch.id, batch.quantity);
+            if (batchTickets.length > 0) {
+              const eligible = batchTickets.filter(
+                (t) => (t.status === 'available' || t.status === 'assigned') && !t.firstLoginAt
+              );
+              if (eligible.length < validated.returnedCount) {
+                throw new BadRequestError(
+                  `Nombre insuffisant de tickets disponibles pour le retour (${eligible.length} disponibles, ${validated.returnedCount} demandés)`
+                );
+              }
+              ticketsToDisable = eligible.slice(0, validated.returnedCount);
+            }
+          }
+        }
+
+        const effectiveReturnedCount =
+          ticketsToDisable.length > 0 ? ticketsToDisable.length : (validated.returnedCount || 0);
+
+        if (effectiveReturnedCount <= 0) {
+          throw new BadRequestError('Le nombre de tickets à retourner doit être strictement supérieur à 0');
+        }
+
+        const newDisabled = batch.ticketsDisabledCount + effectiveReturnedCount;
         if (newDisabled > batch.quantity) {
           throw new BadRequestError(
             `Le nombre total de tickets désactivés (${newDisabled}) ne peut pas dépasser la quantité du lot (${batch.quantity})`
@@ -1157,12 +1289,35 @@ export class BatchService {
           );
         }
 
-        // Régularisation financière : la valeur des tickets retournés réduit le montant nominal exigible
-        const returnedValueXOF = input.returnedCount * batch.planSnapshot.priceAmountXOF;
+        // Régularisation financière : la valeur des tickets retournés réduit le montant restant dû
+        const returnedValueXOF = effectiveReturnedCount * batch.planSnapshot.priceAmountXOF;
         if (returnedValueXOF > batch.dueAmountXOF) {
           throw new BadRequestError(
             `La valeur des tickets retournés (${returnedValueXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
           );
+        }
+
+        // Recalcul de la commission exigible après restitution d'invendus (Mission 04.4-E)
+        const newCommissionEarnedXOF = recalculateCommissionAfterReturns(
+          batch.quantity,
+          batch.planSnapshot.priceAmountXOF,
+          newDisabled,
+          batch.commissionRuleSnapshot
+        );
+
+        // Verrouillage d'unicité sur la référence de retour après validation
+        if (validated.returnReference) {
+          const lockAcquired = await this.uniqueLockRepo.acquireLock(
+            'returned_tickets_ref',
+            validated.returnReference,
+            batch.id,
+            tx
+          );
+          if (!lockAcquired) {
+            throw new ConflictError(
+              `La référence de retour "${validated.returnReference}" a déjà été traitée pour un retour de tickets`
+            );
+          }
         }
 
         const newDiscrepancy = batch.discrepancyAmountXOF + returnedValueXOF;
@@ -1171,21 +1326,31 @@ export class BatchService {
 
         const newReturnRecord: BatchReturnRecord = {
           returnId: generateEntityId('RET'),
-          returnReference: input.returnReference ? input.returnReference.trim().toUpperCase() : null,
-          returnedCount: input.returnedCount,
+          returnReference: validated.returnReference ? validated.returnReference.trim().toUpperCase() : null,
+          returnedCount: effectiveReturnedCount,
           returnedValueXOF,
-          reason: input.reason,
+          returnedTicketIds: ticketsToDisable.length > 0 ? ticketsToDisable.map((t) => t.id) : undefined,
+          returnedTicketCodes: ticketsToDisable.length > 0 ? ticketsToDisable.map((t) => t.code) : undefined,
+          reason: validated.reason,
           returnedAt: now,
           returnedByUserId: context.actorId,
         };
 
-        // 3. Écritures atomiques
+        // 4. Écritures atomiques : désactivation physique des tickets dans ticketRepo
+        if (this.ticketRepo && ticketsToDisable.length > 0) {
+          for (const ticket of ticketsToDisable) {
+            await this.ticketRepo.update(ticket.id, { status: 'disabled' }, tx, ticket);
+          }
+        }
+
+        // Mise à jour atomique du lot
         const updated = await this.batchRepo.update(
           batch.id,
           {
             ticketsDisabledCount: newDisabled,
             discrepancyAmountXOF: newDiscrepancy,
             dueAmountXOF: newDue,
+            commissionEarnedXOF: newCommissionEarnedXOF,
             status: 'in_reconciliation',
             returnHistory: [...(batch.returnHistory || []), newReturnRecord],
           },
@@ -1202,10 +1367,12 @@ export class BatchService {
             targetId: batch.id,
             changes: {
               after: {
-                returnedCount: input.returnedCount,
+                returnedCount: effectiveReturnedCount,
                 returnedValueXOF,
-                reason: input.reason,
-                returnReference: input.returnReference || null,
+                reason: validated.reason,
+                returnReference: validated.returnReference || null,
+                returnedTicketCodes: newReturnRecord.returnedTicketCodes,
+                newCommissionEarnedXOF,
               },
             },
             ipAddress: context.ipAddress ?? null,
@@ -1230,7 +1397,76 @@ export class BatchService {
       );
     }
 
-    const newDisabled = batch.ticketsDisabledCount + input.returnedCount;
+    // Détection d'un rejeu idempotent AVANT toute tentative de verrou
+    if (validated.returnReference) {
+      const normRef = validated.returnReference.trim().toUpperCase();
+      const existingReturn = (batch.returnHistory || []).find(
+        (r) => r.returnReference && r.returnReference.trim().toUpperCase() === normRef
+      );
+
+      if (existingReturn) {
+        const requestedCount =
+          validated.ticketIds?.length ||
+          validated.ticketCodes?.length ||
+          validated.returnedCount ||
+          0;
+        const sameReason = !validated.reason || existingReturn.reason === validated.reason.trim();
+        if (existingReturn.returnedCount === requestedCount && sameReason) {
+          return batch;
+        }
+        throw new ConflictError(
+          `Conflit d'idempotence : la référence de retour "${validated.returnReference}" a déjà été traitée avec des paramètres différents`
+        );
+      }
+    }
+
+    let ticketsToDisable: TicketEntity[] = [];
+
+    if (validated.ticketIds && validated.ticketIds.length > 0) {
+      const uniqueIds = Array.from(new Set(validated.ticketIds));
+      for (const ticketId of uniqueIds) {
+        const ticket = this.ticketRepo ? await this.ticketRepo.findById(ticketId) : null;
+        if (!ticket) {
+          throw new NotFoundError(`Ticket introuvable avec l'identifiant ${ticketId}`);
+        }
+        this.validateTicketForReturn(ticket, batch);
+        ticketsToDisable.push(ticket);
+      }
+    } else if (validated.ticketCodes && validated.ticketCodes.length > 0) {
+      const uniqueCodes = Array.from(new Set(validated.ticketCodes.map((c) => c.trim().toUpperCase())));
+      for (const code of uniqueCodes) {
+        const ticket = this.ticketRepo ? await this.ticketRepo.findByCode(code) : null;
+        if (!ticket) {
+          throw new NotFoundError(`Ticket introuvable avec le code "${code}"`);
+        }
+        this.validateTicketForReturn(ticket, batch);
+        ticketsToDisable.push(ticket);
+      }
+    } else if (validated.returnedCount) {
+      if (this.ticketRepo) {
+        const batchTickets = await this.ticketRepo.findByBatchId(batch.id, batch.quantity);
+        if (batchTickets.length > 0) {
+          const eligible = batchTickets.filter(
+            (t) => (t.status === 'available' || t.status === 'assigned') && !t.firstLoginAt
+          );
+          if (eligible.length < validated.returnedCount) {
+            throw new BadRequestError(
+              `Nombre insuffisant de tickets disponibles pour le retour (${eligible.length} disponibles, ${validated.returnedCount} demandés)`
+            );
+          }
+          ticketsToDisable = eligible.slice(0, validated.returnedCount);
+        }
+      }
+    }
+
+    const effectiveReturnedCount =
+      ticketsToDisable.length > 0 ? ticketsToDisable.length : (validated.returnedCount || 0);
+
+    if (effectiveReturnedCount <= 0) {
+      throw new BadRequestError('Le nombre de tickets à retourner doit être strictement supérieur à 0');
+    }
+
+    const newDisabled = batch.ticketsDisabledCount + effectiveReturnedCount;
     if (newDisabled > batch.quantity) {
       throw new BadRequestError(
         `Le nombre total de tickets désactivés (${newDisabled}) ne peut pas dépasser la quantité du lot (${batch.quantity})`
@@ -1243,22 +1479,29 @@ export class BatchService {
       );
     }
 
-    const returnedValueXOF = input.returnedCount * batch.planSnapshot.priceAmountXOF;
+    const returnedValueXOF = effectiveReturnedCount * batch.planSnapshot.priceAmountXOF;
     if (returnedValueXOF > batch.dueAmountXOF) {
       throw new BadRequestError(
         `La valeur des tickets retournés (${returnedValueXOF} FCFA) dépasse le montant restant dû (${batch.dueAmountXOF} FCFA) sur ce lot`
       );
     }
 
-    if (input.returnReference) {
+    const newCommissionEarnedXOF = recalculateCommissionAfterReturns(
+      batch.quantity,
+      batch.planSnapshot.priceAmountXOF,
+      newDisabled,
+      batch.commissionRuleSnapshot
+    );
+
+    if (validated.returnReference) {
       const lockAcquired = await this.uniqueLockRepo.acquireLock(
         'returned_tickets_ref',
-        input.returnReference,
+        validated.returnReference,
         batch.id
       );
       if (!lockAcquired) {
         throw new ConflictError(
-          `La référence de retour "${input.returnReference}" a déjà été traitée pour un retour de tickets`
+          `La référence de retour "${validated.returnReference}" a déjà été traitée pour un retour de tickets`
         );
       }
     }
@@ -1266,29 +1509,47 @@ export class BatchService {
     const newDiscrepancy = batch.discrepancyAmountXOF + returnedValueXOF;
     const newDue = Math.max(0, batch.totalNominalValueXOF - (batch.collectedAmountXOF + newDiscrepancy));
 
+    const deactivatedTickets: TicketEntity[] = [];
     let updated: TicketBatchEntity;
     try {
+      if (this.ticketRepo && ticketsToDisable.length > 0) {
+        for (const ticket of ticketsToDisable) {
+          await this.ticketRepo.update(ticket.id, { status: 'disabled' }, undefined, ticket);
+          deactivatedTickets.push(ticket);
+        }
+      }
+
       updated = await this.batchRepo.update(batch.id, {
         ticketsDisabledCount: newDisabled,
         discrepancyAmountXOF: newDiscrepancy,
         dueAmountXOF: newDue,
+        commissionEarnedXOF: newCommissionEarnedXOF,
         status: 'in_reconciliation',
         returnHistory: [
           ...(batch.returnHistory || []),
           {
             returnId: generateEntityId('RET'),
-            returnReference: input.returnReference || null,
-            returnedCount: input.returnedCount,
+            returnReference: validated.returnReference || null,
+            returnedCount: effectiveReturnedCount,
             returnedValueXOF,
-            reason: input.reason,
+            returnedTicketIds: ticketsToDisable.length > 0 ? ticketsToDisable.map((t) => t.id) : undefined,
+            returnedTicketCodes: ticketsToDisable.length > 0 ? ticketsToDisable.map((t) => t.code) : undefined,
+            reason: validated.reason,
             returnedAt: new Date(),
             returnedByUserId: context.actorId,
           },
         ],
       });
     } catch (error) {
-      if (input.returnReference) {
-        await this.uniqueLockRepo.releaseLock('returned_tickets_ref', input.returnReference, batch.id);
+      if (this.ticketRepo && deactivatedTickets.length > 0) {
+        for (const ticket of deactivatedTickets) {
+          try {
+            await this.ticketRepo.update(ticket.id, { status: ticket.status }, undefined, ticket);
+          } catch (_) {}
+        }
+      }
+      if (validated.returnReference) {
+        await this.uniqueLockRepo.releaseLock('returned_tickets_ref', validated.returnReference, batch.id);
       }
       throw error;
     }
@@ -1301,10 +1562,11 @@ export class BatchService {
       targetId: batch.id,
       changes: {
         after: {
-          returnedCount: input.returnedCount,
+          returnedCount: effectiveReturnedCount,
           returnedValueXOF,
-          reason: input.reason,
-          returnReference: input.returnReference || null,
+          reason: validated.reason,
+          returnReference: validated.returnReference || null,
+          newCommissionEarnedXOF,
         },
       },
       ipAddress: context.ipAddress ?? null,
