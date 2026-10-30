@@ -6,3 +6,4 @@ export * from './sale.schema';
 export * from './payment.schema';
 export * from './commission.schema';
 export * from './audit-log.schema';
+export * from './common.schema';

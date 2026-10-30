@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.2 — Fondations consolidées (Post-Mission 04.3C-2)  
-**Statut :** Socle métier, intégrité des données et conformité Firestore validés  
+**Version :** 2.3 — Première tranche d'API REST sécurisée (Post-Mission 04.4-A)  
+**Statut :** Routes Forfaits et Points de Vente exposées avec authentification Clerk, RBAC strict et validation Zod
 **Document de référence principal pour Antigravity**
 
 ---
@@ -491,18 +491,29 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.3C-2** (Consolidation du socle d'intégrité des tickets et des lots) :
+Suite à la **MISSION 04.4-A** (Exposition sécurisée des premières API TikWiFi) :
 
-- **Couverture de tests :** 16 fichiers de tests, **152 tests unitaires et d'intégration réussis** (0 échec).
+- **Couverture de tests :** 17 fichiers de tests, **182 tests unitaires et d'intégration réussis** (0 échec).
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur.
 - **Build :** `npm run build` (`rimraf dist && tsc`) opérationnel et validé.
-- **Intégrité Firestore :**
-  - Respect strict de la règle "reads before writes" dans toutes les transactions (`assignBatch`, `recordBatchCollection`, `reconcileAndCloseBatch`, `payoutCommission`, `returnUnsoldTickets`).
-  - `assignBatch` réduit à 3 écritures atomiques (assignment create, batch update, audit create), sans aucune itération ni mise à jour des tickets.
-  - Pagination de `findByBatchId` supportant jusqu'à 1 000 tickets par lot.
-  - Unicité durable et persistante : aucun ticket persisté ne perd son verrou d'unicité en cas d'erreur ultérieure.
-  - Découpage par blocs (chunks de 50 tickets) avec mémorisation d'avancement et reprise idempotente vérifiant l'état physique réel en base.
-- **Firestore distant (`tikwifi-8c838`) :** Vérification non-destructive effectuée en lecture seule (`listCollections()`). Aucune écriture ni donnée métier injectée dans la base de staging/production.
+- **API REST v1 exposée :**
+  - **Forfaits (`/api/v1/plans`) :**
+    - `GET /api/v1/plans` : Consultation des forfaits (`super_admin` voit tous les forfaits; `vendor` voit uniquement les forfaits actifs).
+    - `GET /api/v1/plans/:id` : Consultation détaillée d'un forfait par son identifiant.
+    - `POST /api/v1/plans` : Création de forfait (restreint au rôle `super_admin`).
+    - `PATCH /api/v1/plans/:id` : Mise à jour partielle d'un forfait (restreint au rôle `super_admin`).
+  - **Points de Vente (`/api/v1/points-of-sale`) :**
+    - `GET /api/v1/points-of-sale` : Liste des points de vente (`super_admin` voit tous les points de vente; `vendor` voit STRICTEMENT ses propres points de vente assignés).
+    - `GET /api/v1/points-of-sale/:id` : Consultation détaillée avec isolation multi-tenant stricte (un vendeur tentant d'accéder à un autre POS reçoit HTTP 403 Forbidden).
+    - `POST /api/v1/points-of-sale` : Création de point de vente avec validation relationnelle de zone Wi-Fi et vendeur (restreint au rôle `super_admin`).
+    - `PATCH /api/v1/points-of-sale/:id` : Mise à jour de point de vente (restreint au rôle `super_admin`).
+- **Sécurité & Authentification :**
+  - Authentification Clerk vérifiée côté serveur via `requireAuth()`.
+  - Fail-safe strict : réponse HTTP 503 Service Unavailable explicite si Clerk n'est pas configuré, sans fuite de secrets.
+  - Absence de jeton ou session invalide : réponse HTTP 401 Unauthorized.
+  - Rôle injecté exclusivement depuis la session serveur Clerk (`req.authenticatedUser`), aucun rôle accepté depuis le body ou la query.
+  - Validation Zod systématique sur `req.body` et `req.params` via `validateRequest` avec détails d'erreur normalisés.
+- **Firestore distant (`tikwifi-8c838`) :** Aucune écriture non autorisée en staging/production ; validation par dépôts en mémoire et tests Supertest.
 
 ---
 
@@ -510,14 +521,15 @@ Suite à la **MISSION 04.3C-2** (Consolidation du socle d'intégrité des ticket
 
 > [!IMPORTANT]
 > **Prochaine et unique mission autorisée :**  
-> **MISSION 04.4 — Exposition progressive des services via des routes API sécurisées (Phase 4)**
+> **MISSION 04.4-B — Exposition sécurisée de la deuxième tranche d'API REST (Lots de tickets, Zones Wi-Fi, Vendeurs)**
 
 ### Cadre strict de la prochaine mission :
-- **Nature :** Implémentation des contrôleurs et routeurs Express pour exposer les services existants (`PlanService`, `PointOfSaleService`, `BatchService`, `TicketService`, `VendorService`, `WifiZoneService`).
+- **Nature :** Implémentation des contrôleurs et routeurs Express pour les lots physiques (`BatchService`), les tickets (`TicketService`), les zones Wi-Fi (`WifiZoneService`) et les vendeurs (`VendorService`).
 - **Périmètre :**
-  - Validation Zod sur les requêtes entrantes (`req.body`, `req.params`, `req.query`).
-  - Contrôle d'accès et de rôles via les middlewares `requireAuth` et `requireRole`.
-  - Tests d'intégration d'API avec Supertest.
+  - `POST /api/v1/batches` (création de lot avec POS obligatoire).
+  - `GET /api/v1/batches` (filtré par vendeur ou global pour super_admin).
+  - `POST /api/v1/batches/:id/assign` (attribution contrôlée).
+  - Validation Zod, contrôle RBAC et tests d'intégration Supertest.
 - **Interdictions formelles :**
   - Ne pas désactiver le fail-safe Clerk en l'absence de configuration (statut 503 obligatoire si non configuré).
   - Ne pas connecter de routeur physique MikroTik ni de passerelle de paiement réelle.
