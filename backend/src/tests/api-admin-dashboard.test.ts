@@ -629,6 +629,13 @@ describe('MISSION 04.5 — Tests API de Supervision Administrative (Super Admin 
         ticketsDisabledCount: 5, // 8 + 5 = 13 > 10 !
       });
 
+      // Anomalie 7 : Remboursement payé excédant l'avoir total dû
+      await createBatch('ANOM-7', {
+        batchNumber: 'LOT-ANOM-7',
+        refundDueAmountXOF: 2000,
+        refundPaidAmountXOF: 3500, // Excède l'avoir dû de 1500 FCFA !
+      });
+
       // Lot sain
       await createBatch('SAIN-1', {
         batchNumber: 'LOT-SAIN-1',
@@ -644,9 +651,9 @@ describe('MISSION 04.5 — Tests API de Supervision Administrative (Super Admin 
         .set('Authorization', superAdminAuth);
 
       expect(res.status).toBe(200);
-      expect(res.body.data.summary.totalBatches).toBe(7);
-      expect(res.body.data.summary.anomaliesCount).toBe(6);
-      expect(res.body.data.anomalies.length).toBe(6);
+      expect(res.body.data.summary.totalBatches).toBe(8);
+      expect(res.body.data.summary.anomaliesCount).toBe(7);
+      expect(res.body.data.anomalies.length).toBe(7);
 
       const anomalyTypes = res.body.data.anomalies.map((a: any) => a.anomalyType);
       expect(anomalyTypes).toContain('negative_due_amount');
@@ -655,6 +662,7 @@ describe('MISSION 04.5 — Tests API de Supervision Administrative (Super Admin 
       expect(anomalyTypes).toContain('unsettled_debt_on_closed');
       expect(anomalyTypes).toContain('pending_refund_on_settled');
       expect(anomalyTypes).toContain('stock_overflow');
+      expect(anomalyTypes).toContain('refund_paid_exceeds_due');
     });
 
     it('Filtre les anomalies par statut de lot', async () => {
@@ -668,6 +676,38 @@ describe('MISSION 04.5 — Tests API de Supervision Administrative (Super Admin 
       expect(res.status).toBe(200);
       expect(res.body.data.anomalies.length).toBe(1);
       expect(res.body.data.anomalies[0].status).toBe('closed');
+    });
+
+    it('Filtre les anomalies par vendorId sur /batches', async () => {
+      await createBatch('B1', { assignedVendorId: 'VND-01', dueAmountXOF: -1000 });
+      await createBatch('B2', { assignedVendorId: 'VND-02', dueAmountXOF: -2000 });
+
+      const res = await request(app)
+        .get('/api/v1/admin/dashboard/batches?vendorId=VND-01')
+        .set('Authorization', superAdminAuth);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.anomalies.length).toBe(1);
+      expect(res.body.data.anomalies[0].vendorId).toBe('VND-01');
+    });
+
+    it('Filtre avec hasAnomalies=true et hasAnomalies=false sur /batches', async () => {
+      await createBatch('B1', { dueAmountXOF: -1000 }); // anomalie
+      await createBatch('B2', { dueAmountXOF: 5000 });  // sain
+
+      // hasAnomalies=true
+      const resTrue = await request(app)
+        .get('/api/v1/admin/dashboard/batches?hasAnomalies=true')
+        .set('Authorization', superAdminAuth);
+      expect(resTrue.status).toBe(200);
+      expect(resTrue.body.data.anomalies.length).toBe(1);
+
+      // hasAnomalies=false
+      const resFalse = await request(app)
+        .get('/api/v1/admin/dashboard/batches?hasAnomalies=false')
+        .set('Authorization', superAdminAuth);
+      expect(resFalse.status).toBe(200);
+      expect(resFalse.body.data.anomalies.length).toBe(0);
     });
   });
 
@@ -761,6 +801,16 @@ describe('MISSION 04.5 — Tests API de Supervision Administrative (Super Admin 
       expect(resVendor2.status).toBe(200);
       expect(resVendor2.body.data.items.length).toBe(1);
       expect(resVendor2.body.data.items[0].declarationId).toBe('DEC-3');
+
+      // 4. Filtre par lot (batchId)
+      const resBatch1 = await request(app)
+        .get('/api/v1/admin/dashboard/discrepancies?batchId=B1')
+        .set('Authorization', superAdminAuth);
+
+      expect(resBatch1.status).toBe(200);
+      expect(resBatch1.body.data.items.length).toBe(2);
+      const decIds = resBatch1.body.data.items.map((i: any) => i.declarationId).sort();
+      expect(decIds).toEqual(['DEC-1', 'DEC-2']);
     });
 
     it('Rejette les paramètres de requête non conformes aux schémas Zod (400 Bad Request)', async () => {
@@ -852,6 +902,134 @@ describe('MISSION 04.5 — Tests API de Supervision Administrative (Super Admin 
       expect(res.body.data.commissions.totalCommissionsPaidXOF).toBe(1500);
       expect(res.body.data.commissions.totalCommissionsPendingXOF).toBe(3500);
       expect(res.body.data.commissions.byStatus.partially_paid).toBe(1);
+    });
+  });
+
+  // =========================================================================
+  // 7. ROBUSTESSE DES AGRÉGATIONS ET PAGINATION MULTI-PAGES (Mission 04.5.2)
+  // =========================================================================
+  describe('Robustesse des agrégations et pagination multi-pages (Mission 04.5.2)', () => {
+    it('Agrège fidèlement tous les lots et commissions au travers de multiples pages sans perte ni duplication', async () => {
+      // Configuration d'un DashboardService avec pagination forcée à pageSize = 2
+      const paginatedDashboardService = new DashboardService(
+        batchRepo,
+        commissionRepo,
+        vendorRepo,
+        ticketRepo,
+        { paginationPageSize: 2 }
+      );
+
+      // Création de 5 lots (exigeant 3 pages : [2, 2, 1])
+      for (let i = 1; i <= 5; i++) {
+        await createBatch(`BATCH-PAG-${i}`, {
+          batchNumber: `LOT-PAG-${i}`,
+          status: 'assigned',
+          assignedVendorId: 'VND-01',
+          quantity: 10,
+          totalNominalValueXOF: 5000,
+          collectedAmountXOF: 3000,
+          dueAmountXOF: 2000,
+          ticketsGeneratedCount: 10,
+        });
+
+        // Création de 5 commissions associées (3 pages de commissions)
+        await createCommission(`COMM-PAG-${i}`, {
+          batchId: `BATCH-PAG-${i}`,
+          vendorId: 'VND-01',
+          amountXOF: 500,
+          paidAmountXOF: 200,
+          remainingAmountXOF: 300,
+          status: 'partially_paid',
+        });
+      }
+
+      // Espionnage sur findPaginated pour vérifier que le parcours par curseur est bien sollicité
+      const batchPaginatedSpy = vi.spyOn(batchRepo, 'findPaginated');
+      const commPaginatedSpy = vi.spyOn(commissionRepo, 'findPaginated');
+
+      const adminCtx = { actorRole: 'super_admin' as const, actorUserId: 'usr_clerk_admin' };
+      const overview = await paginatedDashboardService.getOverview(adminCtx);
+
+      // Vérification des appels paginés : 5 éléments avec pageSize=2 -> 3 pages lues
+      expect(batchPaginatedSpy).toHaveBeenCalled();
+      expect(commPaginatedSpy).toHaveBeenCalled();
+
+      // Vérification de l'exhaustivité et de l'exactitude des calculs
+      expect(overview.batches.total).toBe(5);
+      expect(overview.batches.byStatus.assigned).toBe(5);
+      expect(overview.tickets.totalGenerated).toBe(50); // 5 * 10
+      expect(overview.financials.totalNominalValueXOF).toBe(25000); // 5 * 5000
+      expect(overview.financials.totalCollectedAmountXOF).toBe(15000); // 5 * 3000
+      expect(overview.financials.totalDueAmountXOF).toBe(10000); // 5 * 2000
+      expect(overview.financials.totalCommissionsEarnedXOF).toBe(2500); // 5 * 500
+      expect(overview.financials.totalCommissionsPaidXOF).toBe(1000); // 5 * 200
+
+      // Vérification sur financials
+      const financials = await paginatedDashboardService.getFinancials(adminCtx);
+      expect(financials.collections.totalCollectedAmountXOF).toBe(15000);
+      expect(financials.receivables.totalDueAmountXOF).toBe(10000);
+      expect(financials.commissions.totalCommissionsAmountXOF).toBe(2500);
+      expect(financials.commissions.totalCommissionsPaidXOF).toBe(1000);
+      expect(financials.commissions.totalCommissionsPendingXOF).toBe(1500);
+
+      // Vérification via l'application Express avec un router dédié au service paginé
+      const paginatedApp = express();
+      paginatedApp.use(express.json());
+      paginatedApp.use('/api/v1/admin/dashboard', createDashboardRouter(
+        paginatedDashboardService,
+        batchRepo,
+        commissionRepo,
+        vendorRepo,
+        ticketRepo
+      ));
+      paginatedApp.use(errorHandler);
+
+      const resHttp = await request(paginatedApp)
+        .get('/api/v1/admin/dashboard/overview')
+        .set('Authorization', superAdminAuth);
+
+      expect(resHttp.status).toBe(200);
+      expect(resHttp.body.data.batches.total).toBe(5);
+      expect(resHttp.body.data.financials.totalNominalValueXOF).toBe(25000);
+    });
+
+    it('Dénombre les tickets direct en ligne via countByOriginType sans charger l\'ensemble des documents', async () => {
+      const ticketCountSpy = vi.spyOn(ticketRepo, 'countByOriginType');
+
+      // Création de 2 tickets en ligne directs
+      await ticketRepo.create({
+        planId: 'plan-1',
+        pointOfSaleId: 'pos-1',
+        batchId: null,
+        vendorId: null,
+        code: 'ONL-001',
+        originType: 'online_direct',
+        status: 'active',
+        nominalValueXOF: 1000,
+        sellingPriceXOF: 1000,
+        validityMinutes: 60,
+      });
+      await ticketRepo.create({
+        planId: 'plan-1',
+        pointOfSaleId: 'pos-1',
+        batchId: null,
+        vendorId: null,
+        code: 'ONL-002',
+        originType: 'online_direct',
+        status: 'active',
+        nominalValueXOF: 1000,
+        sellingPriceXOF: 1000,
+        validityMinutes: 60,
+      });
+
+      const res = await request(app)
+        .get('/api/v1/admin/dashboard/overview')
+        .set('Authorization', superAdminAuth);
+
+      expect(res.status).toBe(200);
+      expect(ticketCountSpy).toHaveBeenCalledWith('online_direct');
+      expect(res.body.data.tickets.totalGenerated).toBe(2);
+      expect(res.body.data.tickets.available).toBe(2);
     });
   });
 });

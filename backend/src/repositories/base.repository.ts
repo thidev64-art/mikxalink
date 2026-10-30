@@ -1,6 +1,7 @@
 import * as admin from 'firebase-admin';
 import { getDb } from '../config/firebase';
 import { NotFoundError } from '../errors/AppError';
+import { PaginatedResult } from './interfaces/repository.interfaces';
 
 export interface BaseEntity {
   id: string;
@@ -70,10 +71,55 @@ export abstract class BaseFirestoreRepository<T extends BaseEntity> {
     return this.mapDoc(doc);
   }
 
-  async findAll(limit = 100, tx?: admin.firestore.Transaction): Promise<T[]> {
-    const query = this.collection.limit(limit);
+  async findPaginated(options: {
+    pageSize: number;
+    cursor?: string;
+    tx?: admin.firestore.Transaction;
+  }): Promise<PaginatedResult<T>> {
+    const { pageSize, cursor, tx } = options;
+    let query = this.collection.orderBy(admin.firestore.FieldPath.documentId()).limit(pageSize + 1);
+
+    if (cursor) {
+      const cursorDoc = await this.collection.doc(cursor).get();
+      if (cursorDoc.exists) {
+        query = query.startAfter(cursorDoc);
+      }
+    }
+
     const snapshot = tx ? await tx.get(query) : await query.get();
-    return snapshot.docs.map((doc) => this.mapDoc(doc));
+    const hasMore = snapshot.docs.length > pageSize;
+    const docsToReturn = hasMore ? snapshot.docs.slice(0, pageSize) : snapshot.docs;
+    const items = docsToReturn.map((doc) => this.mapDoc(doc));
+    const nextCursor = hasMore && docsToReturn.length > 0 ? docsToReturn[docsToReturn.length - 1].id : null;
+
+    return {
+      items,
+      nextCursor,
+      hasMore,
+    };
+  }
+
+  async findAll(limit?: number, tx?: admin.firestore.Transaction): Promise<T[]> {
+    if (limit !== undefined && limit > 0) {
+      const query = this.collection.limit(limit);
+      const snapshot = tx ? await tx.get(query) : await query.get();
+      return snapshot.docs.map((doc) => this.mapDoc(doc));
+    }
+
+    // Lecture complète et contrôlée par pagination de curseur (sans troncature silencieuse)
+    const allItems: T[] = [];
+    let cursor: string | undefined = undefined;
+    let hasMore = true;
+    const CHUNK_SIZE = 500;
+
+    while (hasMore) {
+      const page = await this.findPaginated({ pageSize: CHUNK_SIZE, cursor, tx });
+      allItems.push(...page.items);
+      hasMore = page.hasMore;
+      cursor = page.nextCursor || undefined;
+    }
+
+    return allItems;
   }
 
   async findWhere(

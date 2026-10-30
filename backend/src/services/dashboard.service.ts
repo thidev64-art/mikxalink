@@ -3,6 +3,7 @@ import {
   ICommissionRepository,
   IVendorRepository,
   ITicketRepository,
+  PaginatedResult,
 } from '../repositories/interfaces/repository.interfaces';
 import {
   TicketBatchEntity,
@@ -22,13 +23,22 @@ import {
 import { ExecutionContext } from './interfaces/context.interface';
 import { ForbiddenError } from '../errors/AppError';
 
+export interface DashboardServiceOptions {
+  paginationPageSize?: number;
+}
+
 export class DashboardService {
+  private pageSize: number;
+
   constructor(
     private batchRepo: ITicketBatchRepository,
     private commissionRepo: ICommissionRepository,
     private vendorRepo?: IVendorRepository,
-    private ticketRepo?: ITicketRepository
-  ) {}
+    private ticketRepo?: ITicketRepository,
+    options?: DashboardServiceOptions
+  ) {
+    this.pageSize = options?.paginationPageSize ?? 500;
+  }
 
   private requireSuperAdmin(context: ExecutionContext): void {
     if (context.actorRole !== 'super_admin') {
@@ -36,6 +46,35 @@ export class DashboardService {
         'Seul le Super Admin est autorisé à consulter les données de supervision administrative'
       );
     }
+  }
+
+  /**
+   * Charge l'intégralité d'une collection de manière contrôlée et paginée,
+   * garantissant qu'aucune entité n'est omise même si la collection dépasse 1 000 documents.
+   */
+  private async loadAllEntities<T extends { id: string }>(
+    repo: {
+      findAll(limit?: number): Promise<T[]>;
+      findPaginated?(options: { pageSize: number; cursor?: string }): Promise<PaginatedResult<T>>;
+    },
+    pageSize = 500
+  ): Promise<T[]> {
+    if (typeof repo.findPaginated === 'function') {
+      const all: T[] = [];
+      let cursor: string | undefined = undefined;
+      let hasMore = true;
+
+      while (hasMore) {
+        const page = await repo.findPaginated({ pageSize, cursor });
+        all.push(...page.items);
+        hasMore = page.hasMore;
+        cursor = page.nextCursor || undefined;
+      }
+
+      return all;
+    }
+
+    return repo.findAll();
   }
 
   /**
@@ -147,8 +186,8 @@ export class DashboardService {
     this.requireSuperAdmin(context);
 
     const [batches, commissions] = await Promise.all([
-      this.batchRepo.findAll(1000),
-      this.commissionRepo.findAll(1000),
+      this.loadAllEntities(this.batchRepo, this.pageSize),
+      this.loadAllEntities(this.commissionRepo, this.pageSize),
     ]);
 
     // 1. Synthèse des lots par statut
@@ -226,12 +265,13 @@ export class DashboardService {
       }
     }
 
-    // Tickets en ligne directs (Mode A) si un ticketRepo est disponible
+    // Tickets en ligne directs (Mode A) sans scan général de collection
     if (this.ticketRepo) {
       try {
-        const allTickets = await this.ticketRepo.findAll(1000);
-        const onlineTickets = allTickets.filter((t) => t.originType === 'online_direct');
-        totalTicketsGenerated += onlineTickets.length;
+        if (typeof this.ticketRepo.countByOriginType === 'function') {
+          const onlineCount = await this.ticketRepo.countByOriginType('online_direct');
+          totalTicketsGenerated += onlineCount;
+        }
       } catch (_) {}
     }
 
@@ -295,8 +335,8 @@ export class DashboardService {
     this.requireSuperAdmin(context);
 
     const [batches, commissions] = await Promise.all([
-      this.batchRepo.findAll(1000),
-      this.commissionRepo.findAll(1000),
+      this.loadAllEntities(this.batchRepo, this.pageSize),
+      this.loadAllEntities(this.commissionRepo, this.pageSize),
     ]);
 
     let totalCollectedAmountXOF = 0;
@@ -461,7 +501,7 @@ export class DashboardService {
   ): Promise<DashboardBatchesResponse> {
     this.requireSuperAdmin(context);
 
-    let batches = await this.batchRepo.findAll(1000);
+    let batches = await this.loadAllEntities(this.batchRepo, this.pageSize);
 
     // Décomptes globaux sur l'ensemble des lots
     const byStatus: Record<TicketBatchStatus, number> = {
@@ -510,6 +550,11 @@ export class DashboardService {
     if (filters?.vendorId) {
       filteredAnomalies = filteredAnomalies.filter((a) => a.vendorId === filters.vendorId);
     }
+    if (filters?.hasAnomalies !== undefined) {
+      if (filters.hasAnomalies === false) {
+        filteredAnomalies = [];
+      }
+    }
 
     return {
       summary: {
@@ -537,7 +582,7 @@ export class DashboardService {
   ): Promise<DashboardDiscrepanciesResponse> {
     this.requireSuperAdmin(context);
 
-    let batches = await this.batchRepo.findAll(1000);
+    let batches = await this.loadAllEntities(this.batchRepo, this.pageSize);
 
     if (filters?.batchId) {
       batches = batches.filter((b) => b.id === filters.batchId);

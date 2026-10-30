@@ -12,9 +12,17 @@ import {
   CommissionEntity,
   AuditLogEntity,
   IdempotencyKeyEntity,
+  TicketOriginType,
 } from '../../domain/types';
 
 export type TransactionContext = any;
+
+export interface PaginatedResult<T> {
+  items: T[];
+  nextCursor?: string | null;
+  hasMore: boolean;
+  total?: number;
+}
 
 export interface ITransactionRunner {
   runTransaction<T>(updateFunction: (tx: TransactionContext) => Promise<T>): Promise<T>;
@@ -23,6 +31,7 @@ export interface ITransactionRunner {
 export interface IBaseRepository<T> {
   findById(id: string, tx?: TransactionContext): Promise<T | null>;
   findAll(limit?: number, tx?: TransactionContext): Promise<T[]>;
+  findPaginated?(options: { pageSize: number; cursor?: string; tx?: TransactionContext }): Promise<PaginatedResult<T>>;
   create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string, tx?: TransactionContext): Promise<T>;
   update(id: string, data: Partial<Omit<T, 'id' | 'createdAt'>>, tx?: TransactionContext, currentSnapshot?: T): Promise<T>;
   delete(id: string, tx?: TransactionContext): Promise<boolean>;
@@ -48,6 +57,7 @@ export interface ITicketRepository extends IBaseRepository<TicketEntity> {
   findByCode(code: string, tx?: TransactionContext): Promise<TicketEntity | null>;
   findByBatchId(batchId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   findByOriginPointOfSaleId(pointOfSaleId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
+  countByOriginType?(originType: TicketOriginType, tx?: TransactionContext): Promise<number>;
 }
 
 export interface ISaleRepository extends IBaseRepository<SaleEntity> {

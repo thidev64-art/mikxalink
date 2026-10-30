@@ -15,6 +15,7 @@ import {
   IIdempotencyRepository,
   IUniqueLockRepository,
   ITransactionRunner,
+  PaginatedResult,
 } from '../../repositories/interfaces/repository.interfaces';
 import {
   PlanEntity,
@@ -30,6 +31,7 @@ import {
   VendorEntity,
   AuditLogEntity,
   IdempotencyKeyEntity,
+  TicketOriginType,
 } from '../../domain/types';
 import { generateEntityId } from '../../domain/utils/id-generator';
 import { sanitizeForAudit } from '../../domain/utils/security.utils';
@@ -45,8 +47,41 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
     return item ? { ...item } : null;
   }
 
-  async findAll(limit = 100, _tx?: any): Promise<T[]> {
-    return Array.from(this.items.values()).slice(0, limit);
+  async findAll(limit?: number, _tx?: any): Promise<T[]> {
+    if (limit !== undefined && limit > 0) {
+      return Array.from(this.items.values()).slice(0, limit);
+    }
+    return Array.from(this.items.values()).map((item) => ({ ...item }));
+  }
+
+  async findPaginated(options: {
+    pageSize: number;
+    cursor?: string;
+    _tx?: any;
+  }): Promise<PaginatedResult<T>> {
+    const { pageSize, cursor } = options;
+    const all = Array.from(this.items.values()).map((item) => ({ ...item }));
+    all.sort((a, b) => a.id.localeCompare(b.id));
+
+    let startIndex = 0;
+    if (cursor) {
+      const foundIdx = all.findIndex((item) => item.id === cursor);
+      if (foundIdx !== -1) {
+        startIndex = foundIdx + 1;
+      }
+    }
+
+    const slice = all.slice(startIndex, startIndex + pageSize + 1);
+    const hasMore = slice.length > pageSize;
+    const items = hasMore ? slice.slice(0, pageSize) : slice;
+    const nextCursor = hasMore && items.length > 0 ? items[items.length - 1].id : null;
+
+    return {
+      items,
+      nextCursor,
+      hasMore,
+      total: all.length,
+    };
   }
 
   async create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string, _tx?: any): Promise<T> {
@@ -165,6 +200,10 @@ export class InMemoryTicketRepository
     return Array.from(this.items.values())
       .filter((t) => t.originPointOfSaleId === pointOfSaleId)
       .slice(0, limit);
+  }
+
+  async countByOriginType(originType: TicketOriginType): Promise<number> {
+    return Array.from(this.items.values()).filter((t) => t.originType === originType).length;
   }
 }
 
