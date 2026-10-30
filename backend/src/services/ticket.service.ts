@@ -105,15 +105,133 @@ export class TicketService {
       );
     }
 
-    // 1. Contrôle physique des tickets déjà enregistrés dans le dépôt (reprise après coupure ou échec partiel)
-    // Ne jamais considérer ticketsGeneratedCount comme une preuve suffisante sans vérifier les tickets réels
-    const existingTickets = await this.ticketRepo.findByBatchId(batch.id, batch.quantity);
+    // Réservation du verrou d'opération de génération sur le lot pour empêcher les exécutions concurrentes
+    const isGenerationLocked = await this.uniqueLockRepo.acquireLock(
+      'batch_generation',
+      batch.id,
+      context.actorId
+    );
+    if (!isGenerationLocked) {
+      throw new ConflictError(
+        `Une opération de génération de tickets est déjà en cours pour le lot "${batch.id}"`
+      );
+    }
 
-    // Si tous les tickets du lot ont déjà été créés et persistés, transition idempotente
-    if (existingTickets.length >= batch.quantity) {
-      if (batch.status === 'draft') {
+    try {
+      // 1. Contrôle physique des tickets déjà enregistrés dans le dépôt (reprise après coupure ou échec partiel)
+      // Ne jamais considérer ticketsGeneratedCount comme une preuve suffisante sans vérifier les tickets réels
+      const existingTickets = await this.ticketRepo.findByBatchId(batch.id, batch.quantity);
+
+      // Si tous les tickets du lot ont déjà été créés et persistés, transition idempotente
+      if (existingTickets.length >= batch.quantity) {
+        if (batch.status === 'draft') {
+          await this.batchRepo.update(batch.id, {
+            ticketsGeneratedCount: existingTickets.length,
+            status: 'generated',
+            batchGenerationOptions: {
+              codeLength,
+              ticketPrefix,
+              voucherMode,
+            },
+          });
+        }
+        return existingTickets;
+      }
+
+      // Si le lot a déjà été marqué 'generated' mais n'a pas tous ses tickets persistés, rejeter
+      if (batch.status !== 'draft') {
+        throw new BadRequestError(
+          `Impossible de compléter la génération pour un lot au statut "${batch.status}". Le lot doit être au statut "draft"`
+        );
+      }
+
+      const createdTickets: TicketEntity[] = [...existingTickets];
+      const persistedTicketCodes = new Set<string>(existingTickets.map((t) => t.code));
+      const newlyAcquiredLocks: { code: string; ticketId: string }[] = [];
+      const CHUNK_SIZE = 50;
+
+      try {
+        for (let i = existingTickets.length; i < batch.quantity; i++) {
+          let code = '';
+          let ticketId = '';
+          let lockAcquired = false;
+
+          // Boucle de réessai cryptographique anti-collision (jusqu'à 10 tentatives par ticket)
+          for (let attempt = 0; attempt < 10; attempt++) {
+            code = generateTicketCode(codeLength, ticketPrefix || '');
+            ticketId = generateEntityId('TCK');
+
+            // Vérification préalable en mémoire/repo pour fail-fast
+            const existingTicket = await this.ticketRepo.findByCode(code);
+            if (existingTicket) {
+              continue; // Collision locale, réessai
+            }
+
+            // Réservation formelle du verrou d'unicité
+            lockAcquired = await this.uniqueLockRepo.acquireLock(
+              'ticket_code',
+              code,
+              ticketId
+            );
+            if (lockAcquired) {
+              newlyAcquiredLocks.push({ code, ticketId });
+              break;
+            }
+          }
+
+          if (!lockAcquired) {
+            throw new ConflictError(
+              `Collision d'identifiant critique : impossible de générer un code de ticket unique après plusieurs tentatives (ticket #${i + 1}/${batch.quantity})`
+            );
+          }
+
+          // Mode 'vc' (Username = Password) ou mode 'up' (Username + Password distinct numérique)
+          let password = code;
+          if (voucherMode === 'up') {
+            // Mot de passe numérique lisible (6 chiffres sans 0 ni 1 conforme à randN Mikhmon)
+            password = generateTicketPassword(6, true);
+          }
+
+          const ticketData: Omit<TicketEntity, 'id' | 'createdAt' | 'updatedAt'> = {
+            code,
+            password,
+            planId: batch.planId,
+            planSnapshot: batch.planSnapshot,
+            originType: 'physical_batch',
+            batchId: batch.id,
+            originPointOfSaleId: batch.pointOfSaleId, // Immuable dès la création du ticket
+            status: 'available',
+            firstLoginAt: null,
+            firstLoginRouterId: null,
+            lastSeenAt: null,
+            expiresAt: null,
+            consumedUptimeSeconds: 0,
+            macAddress: null,
+          };
+
+          try {
+            const created = await this.ticketRepo.create(ticketData, ticketId);
+            persistedTicketCodes.add(code);
+            createdTickets.push(created);
+          } catch (createErr) {
+            // Si l'insertion échoue, libérer immédiatement ce verrou précis non persisté
+            try {
+              await this.uniqueLockRepo.releaseLock('ticket_code', code, ticketId);
+            } catch (_) {}
+            throw createErr;
+          }
+
+          // Enregistrement de l'état d'avancement par blocs (chunks) de 50 tickets
+          if ((createdTickets.length % CHUNK_SIZE === 0) || (createdTickets.length === batch.quantity)) {
+            await this.batchRepo.update(batch.id, {
+              ticketsGeneratedCount: createdTickets.length,
+            });
+          }
+        }
+
+        // Mise à jour finale de l'état du lot : transition vers 'generated'
         await this.batchRepo.update(batch.id, {
-          ticketsGeneratedCount: existingTickets.length,
+          ticketsGeneratedCount: createdTickets.length,
           status: 'generated',
           batchGenerationOptions: {
             codeLength,
@@ -121,145 +239,47 @@ export class TicketService {
             voucherMode,
           },
         });
-      }
-      return existingTickets;
-    }
 
-    // Si le lot a déjà été marqué 'generated' mais n'a pas tous ses tickets persistés, rejeter
-    if (batch.status !== 'draft') {
-      throw new BadRequestError(
-        `Impossible de compléter la génération pour un lot au statut "${batch.status}". Le lot doit être au statut "draft"`
-      );
-    }
-
-    const createdTickets: TicketEntity[] = [...existingTickets];
-    const persistedTicketCodes = new Set<string>(existingTickets.map((t) => t.code));
-    const newlyAcquiredLocks: { code: string; ticketId: string }[] = [];
-    const CHUNK_SIZE = 50;
-
-    try {
-      for (let i = existingTickets.length; i < batch.quantity; i++) {
-        let code = '';
-        let ticketId = '';
-        let lockAcquired = false;
-
-        // Boucle de réessai cryptographique anti-collision (jusqu'à 10 tentatives par ticket)
-        for (let attempt = 0; attempt < 10; attempt++) {
-          code = generateTicketCode(codeLength, ticketPrefix || '');
-          ticketId = generateEntityId('TCK');
-
-          // Vérification préalable en mémoire/repo pour fail-fast
-          const existingTicket = await this.ticketRepo.findByCode(code);
-          if (existingTicket) {
-            continue; // Collision locale, réessai
-          }
-
-          // Réservation formelle du verrou d'unicité
-          lockAcquired = await this.uniqueLockRepo.acquireLock(
-            'ticket_code',
-            code,
-            ticketId
-          );
-          if (lockAcquired) {
-            newlyAcquiredLocks.push({ code, ticketId });
-            break;
-          }
-        }
-
-        if (!lockAcquired) {
-          throw new ConflictError(
-            `Collision d'identifiant critique : impossible de générer un code de ticket unique après plusieurs tentatives (ticket #${i + 1}/${batch.quantity})`
-          );
-        }
-
-        // Mode 'vc' (Username = Password) ou mode 'up' (Username + Password distinct numérique)
-        let password = code;
-        if (voucherMode === 'up') {
-          // Mot de passe numérique lisible (6 chiffres sans 0 ni 1 conforme à randN Mikhmon)
-          password = generateTicketPassword(6, true);
-        }
-
-        const ticketData: Omit<TicketEntity, 'id' | 'createdAt' | 'updatedAt'> = {
-          code,
-          password,
-          planId: batch.planId,
-          planSnapshot: batch.planSnapshot,
-          originType: 'physical_batch',
-          batchId: batch.id,
-          originPointOfSaleId: batch.pointOfSaleId, // Immuable dès la création du ticket
-          status: 'available',
-          firstLoginAt: null,
-          firstLoginRouterId: null,
-          lastSeenAt: null,
-          expiresAt: null,
-          consumedUptimeSeconds: 0,
-          macAddress: null,
-        };
-
-        try {
-          const created = await this.ticketRepo.create(ticketData, ticketId);
-          persistedTicketCodes.add(code);
-          createdTickets.push(created);
-        } catch (createErr) {
-          // Si l'insertion échoue, libérer immédiatement ce verrou précis non persisté
-          try {
-            await this.uniqueLockRepo.releaseLock('ticket_code', code, ticketId);
-          } catch (_) {}
-          throw createErr;
-        }
-
-        // Enregistrement de l'état d'avancement par blocs (chunks) de 50 tickets
-        if ((createdTickets.length % CHUNK_SIZE === 0) || (createdTickets.length === batch.quantity)) {
-          await this.batchRepo.update(batch.id, {
-            ticketsGeneratedCount: createdTickets.length,
-          });
-        }
-      }
-
-      // Mise à jour finale de l'état du lot : transition vers 'generated'
-      await this.batchRepo.update(batch.id, {
-        ticketsGeneratedCount: createdTickets.length,
-        status: 'generated',
-        batchGenerationOptions: {
-          codeLength,
-          ticketPrefix,
-          voucherMode,
-        },
-      });
-
-      await this.auditLogRepo.createLog({
-        action: 'batch.generate_tickets',
-        actorId: context.actorId,
-        actorRole: context.actorRole,
-        targetEntity: 'ticket_batches',
-        targetId: batch.id,
-        changes: {
-          after: {
-            ticketsGeneratedCount: createdTickets.length,
-            codeLength,
-            ticketPrefix,
-            voucherMode,
-            status: 'generated',
+        await this.auditLogRepo.createLog({
+          action: 'batch.generate_tickets',
+          actorId: context.actorId,
+          actorRole: context.actorRole,
+          targetEntity: 'ticket_batches',
+          targetId: batch.id,
+          changes: {
+            after: {
+              ticketsGeneratedCount: createdTickets.length,
+              codeLength,
+              ticketPrefix,
+              voucherMode,
+              status: 'generated',
+            },
           },
-        },
-        ipAddress: context.ipAddress ?? null,
-        userAgent: context.userAgent ?? null,
-      });
+          ipAddress: context.ipAddress ?? null,
+          userAgent: context.userAgent ?? null,
+        });
 
-      return createdTickets;
-    } catch (error) {
-      // En cas d'échec, ne libérer QUE les verrous des tickets qui n'ont PAS été persistés !
-      // Un ticket déjà persisté en base CONSERVE impérativement son verrou d'unicité.
-      for (const item of newlyAcquiredLocks) {
-        if (!persistedTicketCodes.has(item.code)) {
-          try {
-            await this.uniqueLockRepo.releaseLock('ticket_code', item.code, item.ticketId);
-          } catch (_) {
-            // Ignorer les erreurs de nettoyage
+        return createdTickets;
+      } catch (error) {
+        // En cas d'échec, ne libérer QUE les verrous des tickets qui n'ont PAS été persistés !
+        // Un ticket déjà persisté en base CONSERVE impérativement son verrou d'unicité.
+        for (const item of newlyAcquiredLocks) {
+          if (!persistedTicketCodes.has(item.code)) {
+            try {
+              await this.uniqueLockRepo.releaseLock('ticket_code', item.code, item.ticketId);
+            } catch (_) {
+              // Ignorer les erreurs de nettoyage
+            }
           }
         }
+        throw error;
       }
-      throw error;
+    } finally {
+      try {
+        await this.uniqueLockRepo.releaseLock('batch_generation', batch.id);
+      } catch (_) {
+        // Ignorer les erreurs de libération du verrou de génération
+      }
     }
   }
 

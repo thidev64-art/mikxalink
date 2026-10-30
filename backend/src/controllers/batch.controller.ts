@@ -1,15 +1,22 @@
 import { Request, Response, NextFunction } from 'express';
 import { BatchService } from '../services/batch.service';
-import { IPointOfSaleRepository, IVendorRepository } from '../repositories/interfaces/repository.interfaces';
+import { TicketService } from '../services/ticket.service';
+import {
+  IPointOfSaleRepository,
+  IVendorRepository,
+  ITicketBatchRepository,
+} from '../repositories/interfaces/repository.interfaces';
 import { getExecutionContext } from './context.helper';
-import { ForbiddenError } from '../errors/AppError';
+import { ForbiddenError, ServiceUnavailableError } from '../errors/AppError';
 import { TicketBatchEntity } from '../domain/types';
 
 export class BatchController {
   constructor(
     private batchService: BatchService,
     private posRepo: IPointOfSaleRepository,
-    private vendorRepo: IVendorRepository
+    private vendorRepo: IVendorRepository,
+    private ticketService?: TicketService,
+    private batchRepo?: ITicketBatchRepository
   ) {}
 
   createBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -140,6 +147,32 @@ export class BatchController {
       res.status(200).json({
         success: true,
         data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  generateTickets = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+
+      if (!this.ticketService) {
+        throw new ServiceUnavailableError('Service de génération de tickets non configuré');
+      }
+
+      const tickets = await this.ticketService.generateTicketsForBatch(id, context, req.body);
+      const updatedBatch = this.batchRepo
+        ? await this.batchRepo.findById(id)
+        : await this.batchService.getBatchById(id, context);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          ...updatedBatch,
+          generatedCount: tickets.length,
+        },
       });
     } catch (error) {
       next(error);

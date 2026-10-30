@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.4 — Deuxième tranche d'API REST sécurisée (Post-Mission 04.4-B)  
-**Statut :** Routes Lots physiques, Zones Wi-Fi et Vendeurs exposées avec authentification Clerk, RBAC strict et validation Zod
+**Version :** 2.5 — Troisième tranche d'API REST sécurisée : Génération des tickets physiques (Post-Mission 04.4-C)
+**Statut :** Route de génération des tickets physiques (POST /api/v1/batches/:id/generate) exposée avec authentification Clerk, RBAC strict (Super Admin), verrou distribué non-réentrant (batch_generation), persistance par chunks et reprise sans doublon
 **Document de référence principal pour Antigravity**
 
 ---
@@ -491,9 +491,9 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.4-B** (Exposition sécurisée des API des lots physiques, zones Wi-Fi et vendeurs) :
+Suite à la **MISSION 04.4-C** (Exposition sécurisée de la génération des tickets physiques) :
 
-- **Couverture de tests :** 18 fichiers de tests, **218 tests unitaires et d'intégration réussis** (0 échec).
+- **Couverture de tests :** 19 fichiers de tests, **232 tests unitaires et d'intégration réussis** (0 échec).
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur.
 - **Build :** `npm run build` (`rimraf dist && tsc`) opérationnel et validé.
 - **API REST v1 exposée :**
@@ -510,7 +510,8 @@ Suite à la **MISSION 04.4-B** (Exposition sécurisée des API des lots physique
   - **Lots physiques (`/api/v1/batches`) :**
     - `POST /api/v1/batches` : Création d'un lot physique avec rattachement obligatoire à un point de vente actif. Le lot est initialisé en statut `draft` avec `ticketsGeneratedCount: 0`. Restreint au rôle `super_admin` (HTTP 201).
     - `GET /api/v1/batches` : Consultation et filtrage des lots. `super_admin` consulte l'ensemble du stock avec filtres optionnels par POS ou vendeur ; `vendor` consulte STRICTEMENT les lots de ses points de vente assignés (toute tentative d'utilisation d'un filtre pour un POS ou vendeur tiers est rejetée par HTTP 403 Forbidden).
-    - `GET /api/v1/batches/:id` : Consultation détaillée d'un lot avec cloisonnement strict (accès refusé avec HTTP 403 Forbidden si le lot appartient à un point de vente tiers).
+    - `GET /api/v1/batches/:id` : Consultation détaillée d'un lot avec cloisonnement strict (accès refusé avec HTTP 403 Forbidden si le lot appartient à un point de vente tiers). Permet le suivi en temps réel de `ticketsGeneratedCount`, `quantity` et `status`.
+    - `POST /api/v1/batches/:id/generate` : Déclenchement de la génération physique des tickets du lot. Restreint au rôle `super_admin` (HTTP 200). Paramètres optionnels validés par Zod : `codeLength` (min: 4, max: 12), `ticketPrefix` (max: 6), `voucherMode` (`vc` ou `up`).
     - `POST /api/v1/batches/:id/assign` : Attribution d'un lot généré à son point de vente et à un vendeur valide. Vérifie que le point de vente correspond au point de vente d'origine (la provenance reste strictement immuable). Restreint au rôle `super_admin` (HTTP 200).
   - **Zones Wi-Fi (`/api/v1/wifi-zones`) :**
     - `GET /api/v1/wifi-zones` : Consultation des zones (`super_admin` consulte toutes les zones ; `vendor` consulte uniquement les zones associées à ses points de vente).
@@ -522,14 +523,13 @@ Suite à la **MISSION 04.4-B** (Exposition sécurisée des API des lots physique
     - `GET /api/v1/vendors/:id` et `GET /api/v1/vendors/me` : Consultation détaillée du profil vendeur (accès strictement interdit aux données d'un autre vendeur, HTTP 403 Forbidden).
     - `POST /api/v1/vendors` : Création d'un compte vendeur avec réservation de verrou d'unicité (téléphone, Clerk userId) et rattachement aux POS (restreint au rôle `super_admin`, HTTP 201).
     - `PATCH /api/v1/vendors/:id` : Mise à jour d'un compte vendeur (restreint au rôle `super_admin`, HTTP 200). Aucun vendeur ne peut modifier son rôle, ses permissions ou son identité.
-- **Sécurité, Authentification & Intégrité :**
-  - Authentification Clerk vérifiée côté serveur via `requireAuth()`.
-  - Fail-safe strict : réponse HTTP 503 Service Unavailable explicite si Clerk n'est pas configuré, sans fuite de secrets.
-  - Absence de jeton ou session invalide : réponse HTTP 401 Unauthorized.
-  - Rôle injecté exclusivement depuis la session serveur Clerk (`req.authenticatedUser`), aucun rôle accepté depuis le client.
-  - Validation Zod systématique sur `req.body` et `req.params` via `validateRequest` avec détails d'erreur normalisés.
-  - Règles d'intégrité des lots : provenance immuable du lot (`pointOfSaleId`), machine à états respectée (`draft` -> `generated` -> `assigned`), interdiction de toute mutation de lot par un vendeur.
-- **Firestore distant (`tikwifi-8c838`) :** Aucune écriture non autorisée en staging/production ; validation par dépôts en mémoire et tests Supertest.
+- **Sécurité, Verrouillage & Intégrité de la Génération :**
+  - **Authentification & RBAC :** Seul le `super_admin` peut déclencher la génération. Les vendeurs et clients reçoivent HTTP 403 Forbidden. Requêtes sans jeton : 401 Unauthorized. Clerk non configuré : fail-safe HTTP 503 Service Unavailable explicite.
+  - **Verrouillage distribué non-réentrant (`batch_generation`) :** Une exécution concurrente ou un double-clic sur le même lot est immédiatement intercepté et renvoie HTTP 409 Conflict. Le verrou est libéré systématiquement dans un bloc `try / finally`.
+  - **Persistance par chunks & Idempotence :** Génération incrémentale par blocs de 50 tickets avec mise à jour intermédiaire du lot. Un appel successif sur un lot déjà généré (`generated`) est strictement idempotent et renvoie les données sans dupliquer de tickets.
+  - **Reprise après échec & Intégrité des verrous :** Si une génération est interrompue en cours de route, le service inspecte `findByBatchId` et reprend exactement au compteur existant sans écraser ni recréer les tickets déjà persistés. En cas d'erreur inattendue (ex: panne Firestore), seuls les verrous des tickets non persistés sont relâchés ; les tickets déjà persistés conservent leurs verrous `ticket_code` intacts.
+  - **Immuabilité de provenance :** Tout ticket généré hérite de `originPointOfSaleId = batch.pointOfSaleId` et `originType = 'physical_batch'`, garantissant la traçabilité comptable inviolable.
+- **Firestore distant (`tikwifi-8c838`) :** Aucune écriture non autorisée en staging/production ; validation exhaustive sur mocks en mémoire et tests Supertest.
 
 ---
 
@@ -537,14 +537,14 @@ Suite à la **MISSION 04.4-B** (Exposition sécurisée des API des lots physique
 
 > [!IMPORTANT]
 > **Prochaine et unique mission autorisée :**  
-> **MISSION 04.4-C — Exposition sécurisée de la troisième tranche d'API REST (Opérations des tickets, Ventes en ligne, Encaissements et Rapprochement de lots)**
+> **MISSION 04.4-D — Exposition sécurisée des opérations d'encaissement, rapprochement et restitution de lots physiques**
 
 ### Cadre strict de la prochaine mission :
-- **Nature :** Implémentation des contrôleurs et routeurs Express pour les opérations avancées des tickets (`TicketService`), les ventes directes en ligne (`SaleService`, `PaymentService`) et la comptabilité des lots (`BatchService` : `recordBatchCollection`, `reconcileAndCloseBatch`, `returnUnsoldTickets`).
+- **Nature :** Implémentation des contrôleurs et routeurs Express pour les opérations de cycle comptable des lots physiques (`BatchService` : `recordBatchCollection`, `reconcileAndCloseBatch`, `returnUnsoldTickets`).
 - **Périmètre :**
-  - Routes d'encaissement et de clôture de lots avec audit.
-  - Routes de consultation de tickets et d'activation.
-  - Validation Zod, contrôle RBAC et tests d'intégration Supertest.
+  - Routes d'encaissement (`POST /api/v1/batches/:id/collections`), de restitution de tickets invendus (`POST /api/v1/batches/:id/return-tickets`) et de clôture avec rapprochement financier (`POST /api/v1/batches/:id/reconcile`).
+  - Validation Zod des flux financiers, audit logs systématiques et contrôle RBAC strict (Super Admin et Vendeur selon les règles de permission).
+  - Tests d'intégration Supertest d'intégrité comptable.
 - **Interdictions formelles :**
   - Ne pas désactiver le fail-safe Clerk en l'absence de configuration (statut 503 obligatoire si non configuré).
   - Ne pas connecter de routeur physique MikroTik ni de passerelle de paiement réelle.

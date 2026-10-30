@@ -3,6 +3,7 @@ import { ConflictError } from '../../errors/AppError';
 export type UniqueLockEntityType =
   | 'ticket_code'
   | 'batch_number'
+  | 'batch_generation'
   | 'payment_reference'
   | 'commission_reference'
   | 'payout_payment_id'

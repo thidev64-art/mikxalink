@@ -32,7 +32,13 @@ export class FirestoreUniqueLockRepository implements IUniqueLockRepository {
       const lockDoc = await transaction.get(lockRef);
       if (lockDoc.exists) {
         const data = lockDoc.data();
-        const nonReentrantTypes = ['payment_reference', 'payout_payment_id', 'returned_tickets_ref', 'sale_number'];
+        const nonReentrantTypes = [
+          'payment_reference',
+          'payout_payment_id',
+          'returned_tickets_ref',
+          'sale_number',
+          'batch_generation',
+        ];
         if (!nonReentrantTypes.includes(entityType) && data?.entityId === entityId) {
           return true; // Déjà détenu par la même entité pour les ressources modifiables
         }

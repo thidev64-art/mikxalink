@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { BatchController } from '../controllers/batch.controller';
 import { BatchService } from '../services/batch.service';
+import { TicketService } from '../services/ticket.service';
 import {
   FirestoreTicketBatchRepository,
   FirestoreBatchAssignmentRepository,
@@ -13,38 +14,70 @@ import {
   FirestoreTransactionRunner,
   FirestoreTicketRepository,
 } from '../repositories/firestore';
-import { IPointOfSaleRepository, IVendorRepository } from '../repositories/interfaces/repository.interfaces';
+import {
+  IPointOfSaleRepository,
+  IVendorRepository,
+  ITicketBatchRepository,
+} from '../repositories/interfaces/repository.interfaces';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
-import { createTicketBatchSchema, assignBatchSchema } from '../domain/schemas/batch.schema';
+import {
+  createTicketBatchSchema,
+  assignBatchSchema,
+  generateTicketsSchema,
+} from '../domain/schemas/batch.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
 
 export const createBatchRouter = (
   customService?: BatchService,
   customPosRepo?: IPointOfSaleRepository,
-  customVendorRepo?: IVendorRepository
+  customVendorRepo?: IVendorRepository,
+  customTicketService?: TicketService,
+  customBatchRepo?: ITicketBatchRepository
 ): Router => {
   const router = Router();
 
   const posRepo = customPosRepo || new FirestorePointOfSaleRepository();
   const vendorRepo = customVendorRepo || new FirestoreVendorRepository();
+  const batchRepo = customBatchRepo || new FirestoreTicketBatchRepository();
+  const ticketRepo = new FirestoreTicketRepository();
+  const planRepo = new FirestorePlanRepository();
+  const lockRepo = new FirestoreUniqueLockRepository();
+  const auditRepo = new FirestoreAuditLogRepository();
+
+  const ticketService =
+    customTicketService ||
+    new TicketService(
+      ticketRepo,
+      batchRepo,
+      planRepo,
+      lockRepo,
+      auditRepo
+    );
 
   const batchService =
     customService ||
     new BatchService(
-      new FirestoreTicketBatchRepository(),
+      batchRepo,
       new FirestoreBatchAssignmentRepository(),
-      new FirestorePlanRepository(),
+      planRepo,
       posRepo,
       vendorRepo,
       new FirestoreCommissionRepository(),
-      new FirestoreAuditLogRepository(),
-      new FirestoreUniqueLockRepository(),
+      auditRepo,
+      lockRepo,
       new FirestoreTransactionRunner(),
-      new FirestoreTicketRepository()
+      ticketRepo,
+      ticketService
     );
 
-  const controller = new BatchController(batchService, posRepo, vendorRepo);
+  const controller = new BatchController(
+    batchService,
+    posRepo,
+    vendorRepo,
+    ticketService,
+    batchRepo
+  );
 
   // POST /api/v1/batches (Création d'un lot physique - Super Admin uniquement)
   router.post(
@@ -79,6 +112,15 @@ export const createBatchRouter = (
     requireRole(['super_admin']),
     validateRequest({ params: idParamSchema, body: assignBatchSchema }),
     controller.assignBatch
+  );
+
+  // POST /api/v1/batches/:id/generate (Génération physique des tickets - Super Admin uniquement)
+  router.post(
+    '/:id/generate',
+    requireAuth(),
+    requireRole(['super_admin']),
+    validateRequest({ params: idParamSchema, body: generateTicketsSchema }),
+    controller.generateTickets
   );
 
   return router;

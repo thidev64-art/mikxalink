@@ -113,3 +113,11 @@ export type AssignBatchInput = z.infer<typeof assignBatchSchema>;
 export type RecordBatchCollectionInput = z.infer<typeof recordBatchCollectionSchema>;
 export type CloseBatchInput = z.infer<typeof closeBatchSchema>;
 export type RecordCommissionPayoutInput = z.infer<typeof recordCommissionPayoutSchema>;
+
+export const generateTicketsSchema = z.object({
+  codeLength: z.number().int('La longueur du code doit être un nombre entier').min(3, 'La longueur minimale du code est de 3 caractères').max(16, 'La longueur maximale du code est de 16 caractères').optional(),
+  ticketPrefix: z.string().max(10, 'Le préfixe ne peut excéder 10 caractères').regex(/^[a-zA-Z0-9_-]*$/, 'Le préfixe ne doit contenir que des caractères alphanumériques').nullable().optional(),
+  voucherMode: z.enum(['vc', 'up'], { errorMap: () => ({ message: 'Le mode doit être vc ou up' }) }).optional(),
+}).optional();
+
+export type GenerateTicketsSchemaInput = z.infer<typeof generateTicketsSchema>;

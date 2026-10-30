@@ -403,7 +403,13 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
     const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
     const existing = this.locks.get(lockKey);
     if (existing) {
-      const nonReentrantTypes = ['payment_reference', 'payout_payment_id', 'returned_tickets_ref', 'sale_number'];
+      const nonReentrantTypes = [
+        'payment_reference',
+        'payout_payment_id',
+        'returned_tickets_ref',
+        'sale_number',
+        'batch_generation',
+      ];
       if (!nonReentrantTypes.includes(entityType) && existing.entityId === entityId) {
         return true; // Déjà détenu par la même entité pour les ressources modifiables
       }
