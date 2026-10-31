@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.11 — Socle domaine du cycle de vie des tickets et ventes automatiques (Post-Mission 04.6-B)
-**Statut :** Socle métier complet du cycle de vie des tickets Hotspot (`recordTicketFirstLogin`, `recordTicketSessionUpdate`, `expireOrExhaustTicket`) et vente physique automatique (`SaleEntity` Mode B avec `paymentId: null` et `ticketId` obligatoire) implémenté avec transactions Firestore atomiques (`reads-before-writes`) et verrouillage d'idempotence durable (`ticket_first_login`, ID déterministe `SALE-TCK-{ticketId}`). Exposition de l'endpoint sécurisé et paginé `GET /api/v1/batches/:id/tickets` avec isolation stricte entre revendeurs et masquage des secrets sur tickets consommés. Suite complète de 24 fichiers de tests et 353 tests réussis (100% de succès).
+**Version :** 2.12 — Gestion sécurisée des routeurs MikroTik et abstraction RouterOS v6/v7 (Post-Mission 04.6-C)
+**Statut :** Socle sécurisé de gestion des routeurs MikroTik opérationnel : chiffrement serveur authentifié AES-256-GCM (`RouterCryptoUtil`, enveloppe versionnée `v1:<iv_hex>:<authTag_hex>:<ciphertext_hex>`, clé maîtresse 32 octets `ROUTER_CREDENTIALS_MASTER_KEY`), routes d'administration Super Admin (`/api/v1/routers`, `:id`, `test-connection`), exclusion stricte des secrets dans les DTO et journaux d'audit, contrat d'abstraction unifié `IMikrotikClient` (RouterOS v6 et v7), simulateur en mémoire (`InMemoryMikrotikSimulator`) et adaptateur binaire préparé (`RouterOSBinaryClientAdapter`) sans ouverture de connexion réseau réelle. Suite complète de 25 fichiers de tests et 365 tests réussis (100% de succès).
 **Document de référence principal pour Antigravity**
 
 ---
@@ -531,20 +531,26 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.6-B** (Socle domaine du cycle de vie des tickets et ventes automatiques) :
+Suite à la **MISSION 04.6-C** (Gestion sécurisée des routeurs et abstraction MikroTik) :
 
-- **Couverture de tests :** 24 fichiers de tests, **353 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
-  - Validation exhaustive de la nouvelle suite dédiée `ticket-lifecycle-04-6b.test.ts` (17 scénarios obligatoires couvrant : première connexion d'un ticket physique valide avec création de `SaleEntity` Mode B et incrémentation des compteurs du lot, immuabilité de `originPointOfSaleId` lors d'une connexion sur un autre routeur, idempotence sur 10 appels séquentiels et appels concurrents `Promise.all`, reprise après interruption partielle simulée avec rollback transactionnel, première connexion d'un ticket `online_direct` sans seconde vente ni commission vendeur, mise à jour de session et reconnexion sans réincrémentation, rejet strict des tickets `disabled` et retournés, expiration `calendar_validity`, épuisement `accumulated_uptime`, déconnexion temporaire sans expiration, non-double décrémentation sur appels répétés, et contrôle RBAC/isolation vendeur + pagination sur `GET /api/v1/batches/:id/tickets`).
-  - Mise à jour de `domain-sales-payments.test.ts` (validation conditionnelle Zod de `paymentId` et `ticketId` selon `saleType`).
-  - Préservation intégrale des 334 tests existants (missions 04.1 à 04.5.2), avec vérification automatique de la règle Firestore `reads-before-writes` intégrée dans `InMemoryTransactionRunner`.
+- **Couverture de tests :** 25 fichiers de tests, **365 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
+  - Validation exhaustive de la nouvelle suite dédiée `routers-mikrotik-04-6c.test.ts` (12 blocs couvrant les 15 scénarios obligatoires : chiffrement/déchiffrement AES-256-GCM avec IV aléatoire unique par opération, rejet des secrets/tags altérés, clé invalide, format inconnu et absence de clé en production, absence totale de secrets dans les DTO et les journaux d'audit, création/consultation/modification et rotation des identifiants routeurs, contrôle RBAC Super Admin, rejet 403 Vendeur et 401 non authentifié, validation des versions RouterOS `v6`/`v7`, test de connexion et simulation des pannes `MIKROTIK_UNREACHABLE` / `MIKROTIK_TIMEOUT` / `MIKROTIK_AUTH_ERROR`, exécution complète du contrat `IMikrotikClient` sur simulateurs v6/v7 et adaptateur binaire, et vérification par espions `net`/`tls` de l'absence totale de connexion réseau réelle).
+  - Préservation intégrale des 353 tests existants (missions 04.1 à 04.6-B).
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur (`npm run typecheck`).
 - **Build :** `npm run build` (`rimraf dist && tsc`) validé et propre.
-- **Socle du cycle de vie des tickets (`TicketService`) :**
-  - `recordTicketFirstLogin` : transaction atomique (lectures intégrales avant écritures), verrouillage durable `ticket_first_login`, création déterministe `SALE-TCK-{ticketId}` (`vendor_batch_cash`, `paymentId: null`), calcul de `expiresAt` et mise à jour atomique de `ticketsSoldKnownCount` (+1) et `ticketsActiveCount` (+1).
-  - `recordTicketSessionUpdate` : mise à jour monotone de `consumedUptimeSeconds` et `lastSeenAt`, contrôle du verrouillage MAC (`lockToMacOnFirstLogin`), préservation stricte de `firstLoginAt` et `originPointOfSaleId`.
-  - `expireOrExhaustTicket` (`evaluateTicketExpiration`) : transition idempotente vers `expired` ou `exhausted`, décrémentation unique de `ticketsActiveCount` (-1) et incrémentation de `ticketsExhaustedCount` (+1) en mode temps cumulé.
+- **Sécurité des identifiants routeurs et abstraction MikroTik :**
+  - `RouterCryptoUtil` : chiffrement authentifié AES-256-GCM (IV aléatoire 96 bits, AuthTag 128 bits, format `v1:<iv_hex>:<authTag_hex>:<ciphertext_hex>`) alimenté par `ROUTER_CREDENTIALS_MASTER_KEY` (32 octets / 64 caractères hexadécimaux, obligatoire en production dans `env.ts`, zéro secret fictif en code).
+  - `IMikrotikClient` : contrat indépendant du protocole binaire RouterOS (`testConnection`, `getSystemIdentity`, `getRouterOSVersion`, `listHotspotProfiles`, `createHotspotProfile`, `updateHotspotProfile`, `listHotspotUsers`, `createHotspotUser`, `disableHotspotUser`, `removeHotspotUser`, `listActiveHotspotSessions`) et hiérarchie d'erreurs typées (`MIKROTIK_AUTH_ERROR`, `MIKROTIK_UNREACHABLE`, `MIKROTIK_TIMEOUT`, `MIKROTIK_COMMAND_REJECTED`, `MIKROTIK_INVALID_RESPONSE`, `MIKROTIK_UNSUPPORTED_VERSION`).
+  - `InMemoryMikrotikSimulator` & `RouterOSBinaryClientAdapter` : simulateur complet en mémoire pour les tests automatisés et adaptateur binaire unifié RouterOS v6/v7 (avec codec de trames et de durées RouterOS).
+  - **Limites de validation et prérequis réseau :** Conformément aux directives de la Mission 04.6-C, aucune connexion TCP/TLS réelle vers un équipement MikroTik physique n'a été déclenchée. La validation matérielle nécessitera un tunnel privé sécurisé (WireGuard VPN) et un équipement RouterOS réel lors des missions d'intégration physique ultérieures. Aucune interface d'administration RouterOS (ports 8728/8729) ne doit jamais être exposée sur Internet public.
 - **Environnement Firebase Emulator :** L'absence d'environnement Java JRE et de la CLI `firebase-tools` sur la machine hôte Windows est constatée. Conformément aux directives de transparence, aucun résultat d'émulateur n'est simulé ; les transactions et verrous concurrents sont testés via `InMemoryTransactionRunner` avec contrôle strict `reads-before-writes`.
 - **API REST v1 actuellement exposée sous `/api/v1` :**
+  - **Routeurs MikroTik (`/api/v1/routers`) :**
+    - `GET /api/v1/routers` : Liste paginée et filtrée (`status`, `rosVersion`, `zoneId`) des routeurs enregistrés (Super Admin exclusivement, sans aucun secret).
+    - `GET /api/v1/routers/:id` : Consultation détaillée d'un routeur (Super Admin exclusivement, DTO assaini via `sanitizeRouterForApi`).
+    - `POST /api/v1/routers` : Enregistrement d'un routeur avec verrouillage d'unicité (`router_ip`, `router_name`) et chiffrement immédiat AES-256-GCM des identifiants (Super Admin exclusivement).
+    - `PATCH /api/v1/routers/:id` : Mise à jour des métadonnées et rotation optionnelle des identifiants chiffrés (Super Admin exclusivement).
+    - `POST /api/v1/routers/:id/test-connection` : Test de connectivité et d'authentification via `IMikrotikClient` avec mise à jour de l'état observé (`online`, `unreachable`, `offline`) et traçabilité d'audit (Super Admin exclusivement).
   - **Supervision Administrative (`/api/v1/admin/dashboard`) :**
     - `GET /api/v1/admin/dashboard/overview` : Vue synthétique globale (lots par statut, tickets générés/disponibles/utilisés/désactivés/retournés sans double comptage, indicateurs financiers consolidés, alertes de litiges et anomalies, comptage performant des tickets en ligne directs).
     - `GET /api/v1/admin/dashboard/financials` : Tableau de bord financier approfondi (encaissements, créances exigibles ventilées par vendeur et triées par montant décroissant, avoirs et remboursements, commissions débloquées/payées/dues).
@@ -578,11 +584,11 @@ Suite à la **MISSION 04.6-B** (Socle domaine du cycle de vie des tickets et ven
 
 > [!IMPORTANT]
 > **Prochaine étape du projet :**  
-> **MISSION 04.6-C — Gestion sécurisée des routeurs MikroTik et secrets chiffrés**
+> **MISSION 04.6-D — Orchestration du provisionnement des profils et tickets Hotspot (Outbox & Synchronisation)**
 
 ### Cadre strict de la prochaine mission :
-- **Nature :** Implémenter l'infrastructure de chiffrement AES-256-GCM des identifiants RouterOS et de hachage des secrets de webhook, enrichir l'entité `RouterEntity` (sans jamais exposer les secrets dans les réponses API) et exposer les endpoints d'administration des routeurs réservés au Super Admin.
-- **Exigences :** Zéro exposition de secret en clair ou chiffré dans les DTO REST et les journaux d'audit, validation stricte Zod et RBAC Super Admin.
+- **Nature :** S'appuyer sur l'abstraction `IMikrotikClient` et le simulateur en mémoire pour orchestrer la synchronisation idempotente des profils Hotspot (`PlanEntity`) et des tickets (`TicketEntity`) vers les routeurs des zones associées, avec suivi d'état de synchronisation et reprise sur erreur.
+- **Exigences :** Idempotence stricte du provisionnement, traçabilité des états de synchronisation par routeur, tests exclusivement sur simulateur en mémoire.
 - **Interdictions formelles :**
   - Ne pas connecter de routeur physique MikroTik réel.
   - Ne pas effectuer d'écriture sur Firestore distant.

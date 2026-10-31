@@ -8,6 +8,10 @@ const SENSITIVE_KEYS = new Set([
   'secret',
   'secretkey',
   'privatekey',
+  'masterkey',
+  'routercredentialsmasterkey',
+  'ciphertext',
+  'authtag',
   'token',
   'auth',
   'authorization',
@@ -44,15 +48,28 @@ export const sanitizeForAudit = (
   return obj;
 };
 
+export type RouterPublicDto = Omit<RouterEntity, 'credentialsEncrypted'>;
+
 /**
- * Prépare la réponse API d'un routeur en omettant strictement les identifiants chiffrés.
+ * Prépare la réponse API d'un routeur en omettant strictement les identifiants chiffrés
+ * et tout champ d'authentification sensible.
  */
 export const sanitizeRouterForApi = (
   router: RouterEntity
-): Omit<RouterEntity, 'credentialsEncrypted'> => {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { credentialsEncrypted, ...safeRouter } = router;
-  return safeRouter;
+): RouterPublicDto => {
+  const {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    credentialsEncrypted,
+    ...rest
+  } = router;
+
+  const safeCopy: Record<string, unknown> = { ...rest };
+  delete safeCopy.password;
+  delete safeCopy.credentials;
+  delete safeCopy.secret;
+  delete safeCopy.masterKey;
+
+  return safeCopy as unknown as RouterPublicDto;
 };
 
 /**

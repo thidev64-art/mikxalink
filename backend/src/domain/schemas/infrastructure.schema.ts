@@ -1,30 +1,166 @@
 import { z } from 'zod';
 
 // ROUTERS
-export const routerStatusEnum = z.enum(['online', 'offline', 'unreachable', 'maintenance']);
-export const routerOSVersionEnum = z.enum(['v6', 'v7']);
+export const routerStatusEnum = z.enum(['online', 'offline', 'unreachable', 'maintenance'], {
+  errorMap: () => ({
+    message: 'Statut de routeur invalide (attendu : online, offline, unreachable, maintenance)',
+  }),
+});
+
+export const routerOSVersionEnum = z.enum(['v6', 'v7'], {
+  errorMap: () => ({
+    message: 'Version RouterOS non prise en charge : seules les versions "v6" et "v7" sont acceptées',
+  }),
+});
+
+const ipv4Regex =
+  /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const hostnameRegex =
+  /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+
+export const routerHostOrIpSchema = z
+  .string()
+  .trim()
+  .min(1, 'L\'adresse IP ou hôte est obligatoire')
+  .max(255, 'L\'adresse IP ou hôte ne peut pas dépasser 255 caractères')
+  .refine(
+    (val) => {
+      if (val.includes('://') || val.includes('/') || /\s/.test(val)) {
+        return false;
+      }
+      // Si ça ressemble à une adresse IPv4 purement numérique (4 blocs séparés par des points), vérifier chaque octet <= 255
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(val)) {
+        return ipv4Regex.test(val);
+      }
+      return ipv4Regex.test(val) || hostnameRegex.test(val);
+    },
+    {
+      message: 'Adresse IP ou nom d\'hôte du routeur invalide',
+    }
+  );
+
+export const routerCredentialsInputSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(1, 'Le nom d\'utilisateur RouterOS est obligatoire')
+    .max(64, 'Le nom d\'utilisateur RouterOS ne peut pas dépasser 64 caractères'),
+  password: z
+    .string()
+    .min(1, 'Le mot de passe RouterOS est obligatoire')
+    .max(128, 'Le mot de passe RouterOS ne peut pas dépasser 128 caractères'),
+});
 
 export const createRouterSchema = z.object({
-  name: z.string().min(2).max(100),
-  ipAddress: z
-    .string()
-    .min(1, 'L\'adresse IP ou hôte est obligatoire')
-    .max(255),
+  name: z.string().trim().min(2).max(100),
+  ipAddress: routerHostOrIpSchema,
   apiPort: z
     .number()
     .int('Le port API doit être un entier')
-    .min(1)
-    .max(65535)
+    .min(1, 'Le port API doit être compris entre 1 et 65535')
+    .max(65535, 'Le port API doit être compris entre 1 et 65535')
     .default(8728),
   rosVersion: routerOSVersionEnum.default('v7'),
-  zoneIds: z.array(z.string()).default([]),
+  status: routerStatusEnum.optional().default('offline'),
+  lastSeenAt: z.date().nullable().optional().default(null),
+  zoneIds: z.array(z.string().min(1)).default([]),
   credentialsEncrypted: z.string().min(1, 'Les identifiants chiffrés sont obligatoires'),
-  macAddress: z.string().max(32).nullable().optional(),
-  model: z.string().max(64).nullable().optional(),
-  notes: z.string().max(500).nullable().optional(),
+  macAddress: z.string().max(32).nullable().optional().default(null),
+  model: z.string().max(64).nullable().optional().default(null),
+  uptimeSeconds: z.number().int().nonnegative().nullable().optional().default(null),
+  notes: z.string().max(500).nullable().optional().default(null),
 });
 
 export const updateRouterSchema = createRouterSchema.partial();
+
+export const createRouterInputSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Le nom du routeur doit comporter au moins 2 caractères').max(100),
+    ipAddress: routerHostOrIpSchema,
+    apiPort: z
+      .number({ invalid_type_error: 'Le port API doit être un entier' })
+      .int('Le port API doit être un entier')
+      .min(1, 'Le port API doit être compris entre 1 et 65535')
+      .max(65535, 'Le port API doit être compris entre 1 et 65535')
+      .default(8728),
+    rosVersion: routerOSVersionEnum.default('v7'),
+    zoneIds: z.array(z.string().trim().min(1)).optional().default([]),
+    credentials: routerCredentialsInputSchema.optional(),
+    username: z.string().trim().min(1).max(64).optional(),
+    password: z.string().min(1).max(128).optional(),
+    macAddress: z.string().trim().max(32).nullable().optional().default(null),
+    model: z.string().trim().max(64).nullable().optional().default(null),
+    notes: z.string().trim().max(500).nullable().optional().default(null),
+  })
+  .refine(
+    (data) =>
+      Boolean(
+        (data.credentials && data.credentials.username && data.credentials.password) ||
+          (data.username && data.password)
+      ),
+    {
+      message:
+        'Les identifiants d\'administration du routeur (credentials: { username, password } ou username + password) sont obligatoires',
+      path: ['credentials'],
+    }
+  );
+
+export const updateRouterInputSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100).optional(),
+    ipAddress: routerHostOrIpSchema.optional(),
+    apiPort: z
+      .number({ invalid_type_error: 'Le port API doit être un entier' })
+      .int('Le port API doit être un entier')
+      .min(1)
+      .max(65535)
+      .optional(),
+    rosVersion: routerOSVersionEnum.optional(),
+    status: routerStatusEnum.optional(),
+    zoneIds: z.array(z.string().trim().min(1)).optional(),
+    credentials: routerCredentialsInputSchema.optional(),
+    username: z.string().trim().min(1).max(64).optional(),
+    password: z.string().min(1).max(128).optional(),
+    macAddress: z.string().trim().max(32).nullable().optional(),
+    model: z.string().trim().max(64).nullable().optional(),
+    notes: z.string().trim().max(500).nullable().optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.username !== undefined || data.password !== undefined) {
+        return Boolean(data.username && data.password);
+      }
+      return true;
+    },
+    {
+      message:
+        'Pour modifier les identifiants du routeur, le nom d\'utilisateur (username) et le mot de passe (password) doivent être fournis ensemble',
+      path: ['credentials'],
+    }
+  );
+
+export const listRoutersQuerySchema = z.object({
+  page: z.coerce
+    .number({ invalid_type_error: 'Le numéro de page doit être un entier' })
+    .int('Le numéro de page doit être un entier')
+    .min(1, 'Le numéro de page doit être supérieur ou égal à 1')
+    .optional()
+    .default(1),
+  limit: z.coerce
+    .number({ invalid_type_error: 'La limite par page doit être un entier' })
+    .int('La limite par page doit être un entier')
+    .min(1, 'La limite par page doit être d\'au moins 1')
+    .max(200, 'La limite par page ne peut pas dépasser 200 routeurs')
+    .optional()
+    .default(50),
+  status: routerStatusEnum.optional(),
+  rosVersion: routerOSVersionEnum.optional(),
+  zoneId: z.string().trim().min(1).optional(),
+});
+
+export type CreateRouterInput = z.input<typeof createRouterInputSchema>;
+export type UpdateRouterInput = z.input<typeof updateRouterInputSchema>;
+export type ListRoutersQueryInput = z.input<typeof listRoutersQuerySchema>;
 
 // WIFI ZONES
 export const wifiZoneStatusEnum = z.enum(['active', 'inactive']);

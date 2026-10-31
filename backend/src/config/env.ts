@@ -36,7 +36,28 @@ const envSchema = z.object({
   FIREBASE_PRIVATE_KEY: z.string().optional(),
   FIREBASE_STORAGE_BUCKET: z.string().optional(),
   GOOGLE_APPLICATION_CREDENTIALS: z.string().optional(),
-});
+
+  // Chiffrement AES-256-GCM des identifiants routeurs MikroTik (32 octets = 64 caractères hex)
+  ROUTER_CREDENTIALS_MASTER_KEY: z
+    .string()
+    .regex(
+      /^[0-9a-fA-F]{64}$/,
+      'ROUTER_CREDENTIALS_MASTER_KEY doit être une clé hexadécimale exacte de 64 caractères (32 octets)'
+    )
+    .optional(),
+}).refine(
+  (data) => {
+    if (data.NODE_ENV === 'production') {
+      return Boolean(data.ROUTER_CREDENTIALS_MASTER_KEY);
+    }
+    return true;
+  },
+  {
+    message:
+      'ROUTER_CREDENTIALS_MASTER_KEY est strictement obligatoire en environnement de production',
+    path: ['ROUTER_CREDENTIALS_MASTER_KEY'],
+  }
+);
 
 const parsedEnv = envSchema.safeParse(process.env);
 

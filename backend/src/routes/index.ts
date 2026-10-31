@@ -7,11 +7,15 @@ import { wifiZoneRoutes } from './wifi-zone.routes';
 import { vendorRoutes } from './vendor.routes';
 import { commissionRoutes } from './commission.routes';
 import { dashboardRoutes } from './dashboard.routes';
+import { routerRoutes } from './router.routes';
 
 const apiRouter = Router();
 
 // Endpoint de santé /api/v1/health
 apiRouter.use('/health', healthRoutes);
+
+// Routeurs MikroTik /api/v1/routers
+apiRouter.use('/routers', routerRoutes);
 
 // Forfaits /api/v1/plans
 apiRouter.use('/plans', planRoutes);
