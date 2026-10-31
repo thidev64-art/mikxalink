@@ -22,7 +22,7 @@ export class PointOfSaleService {
   ) {}
 
   private requireSuperAdmin(context: ExecutionContext): void {
-    if (context.actorRole !== 'super_admin') {
+    if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
       throw new ForbiddenError('Seul le Super Admin est autorisé à configurer les points de vente');
     }
   }

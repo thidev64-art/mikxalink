@@ -210,7 +210,7 @@ export class TicketService {
   }
 
   private requireSuperAdmin(context: ExecutionContext): void {
-    if (context.actorRole !== 'super_admin') {
+    if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
       throw new ForbiddenError(
         'Seul le Super Admin est autorisé à générer des tickets Hotspot'
       );
@@ -2554,7 +2554,7 @@ export class TicketService {
     batch: TicketBatchEntity,
     context: ExecutionContext
   ): Promise<void> {
-    if (context.actorRole === 'super_admin' || context.actorRole === 'system') {
+    if (context.actorRole === 'super_admin' || context.actorRole === 'admin' || context.actorRole === 'system') {
       return;
     }
 

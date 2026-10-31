@@ -37,3 +37,4 @@ export function SuperAdminLayout(): React.JSX.Element {
     </ToastProvider>
   );
 }
+

@@ -100,7 +100,7 @@ export class BatchService {
   }
 
   private requireSuperAdmin(context: ExecutionContext): void {
-    if (context.actorRole !== 'super_admin') {
+    if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
       throw new ForbiddenError('Seul le Super Admin est autorisé à effectuer cette opération sur les lots');
     }
   }
@@ -684,7 +684,7 @@ export class BatchService {
         if (!vendor || batch.assignedVendorId !== vendor.id) {
           throw new ForbiddenError('Un vendeur ne peut déclarer des écarts que sur ses propres lots');
         }
-      } else if (context.actorRole !== 'super_admin' && context.actorRole !== 'system') {
+      } else if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin' && context.actorRole !== 'system') {
         throw new ForbiddenError('Seul le vendeur assigné ou le Super Admin peut déclarer un écart');
       }
 

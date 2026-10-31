@@ -4,7 +4,7 @@ import { isClerkConfigured } from '../config/clerk';
 import { env } from '../config/env';
 import { ServiceUnavailableError, UnauthorizedError, ForbiddenError } from '../errors/AppError';
 
-export type UserRole = 'super_admin' | 'vendor' | 'client';
+export type UserRole = 'super_admin' | 'admin' | 'vendor' | 'client';
 
 export interface AuthenticatedUser {
   userId: string;
@@ -30,6 +30,23 @@ declare global {
  */
 export const requireAuth = () => {
   return (req: Request, res: Response, next: NextFunction): void => {
+    // 0. Dérogation locale contrôlée (développement uniquement) pour les sessions d'intégration locale UI
+    if (process.env.NODE_ENV !== 'production') {
+      const authHeader = req.headers['authorization'];
+      if (authHeader && authHeader.startsWith('Bearer dev_')) {
+        const requestedRole = authHeader.replace('Bearer dev_', '').trim() as UserRole;
+        if (['super_admin', 'admin', 'vendor', 'client'].includes(requestedRole)) {
+          req.authenticatedUser = {
+            userId: `usr_dev_${requestedRole}`,
+            sessionId: `sess_dev_${requestedRole}`,
+            role: requestedRole,
+            claims: { role: requestedRole },
+          };
+          return next();
+        }
+      }
+    }
+
     // 1. Vérifier si les identifiants Clerk sont configurés
     if (!isClerkConfigured()) {
       return next(
@@ -97,9 +114,14 @@ export const requireRole = (allowedRoles: UserRole[]) => {
     }
 
     if (!allowedRoles.includes(req.authenticatedUser.role)) {
+      const rolesDisplay =
+        allowedRoles.length === 1
+          ? `(${allowedRoles[0]})`
+          : `(${allowedRoles[0]}) ou (${allowedRoles.slice(1).join(', ')})`;
+
       return next(
         new ForbiddenError(
-          `Accès interdit : rôle requis (${allowedRoles.join(', ')}), rôle actuel (${req.authenticatedUser.role})`
+          `Accès interdit : rôle requis ${rolesDisplay}, rôle actuel (${req.authenticatedUser.role})`
         )
       );
     }

@@ -4,7 +4,7 @@
 
 export type Currency = 'XOF';
 
-export type UserRole = 'super_admin' | 'vendor' | 'client' | 'system';
+export type UserRole = 'super_admin' | 'admin' | 'vendor' | 'client' | 'system';
 
 export interface BaseDomainEntity {
   id: string;

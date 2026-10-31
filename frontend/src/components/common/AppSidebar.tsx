@@ -286,3 +286,4 @@ export function AppSidebar({ role = 'admin', isOpen, onClose }: AppSidebarProps)
     </>
   );
 }
+

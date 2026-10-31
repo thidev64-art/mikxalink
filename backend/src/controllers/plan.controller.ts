@@ -9,7 +9,7 @@ export class PlanController {
     try {
       const context = getExecutionContext(req);
       const plans =
-        context.actorRole === 'super_admin'
+        context.actorRole === 'super_admin' || context.actorRole === 'admin'
           ? await this.planService.listAllPlans(context)
           : await this.planService.listActivePlans();
 

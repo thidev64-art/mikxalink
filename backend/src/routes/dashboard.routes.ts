@@ -42,7 +42,7 @@ export const createDashboardRouter = (
 
   // Tous les endpoints sont strictement réservés au Super Admin avec fail-safe Clerk
   router.use(requireAuth());
-  router.use(requireRole(['super_admin']));
+  router.use(requireRole(['super_admin', 'admin']));
 
   // GET /api/v1/admin/dashboard/overview
   router.get('/overview', controller.getOverview);

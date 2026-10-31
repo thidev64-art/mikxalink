@@ -15,6 +15,14 @@ import { LogsDiagnosticsPage } from '@/pages/super-admin/LogsDiagnosticsPage';
 import { IncidentsPage } from '@/pages/super-admin/IncidentsPage';
 import { SystemSettingsPage } from '@/pages/super-admin/SystemSettingsPage';
 import { AdminOverviewPage } from '@/pages/admin/AdminOverviewPage';
+import { BatchesPage } from '@/pages/admin/BatchesPage';
+import { TicketsPage } from '@/pages/admin/TicketsPage';
+import { PlansPage } from '@/pages/admin/PlansPage';
+import { PointsOfSalePage } from '@/pages/admin/PointsOfSalePage';
+import { WifiZonesPage } from '@/pages/admin/WifiZonesPage';
+import { VendorsPage } from '@/pages/admin/VendorsPage';
+import { AccountingPage } from '@/pages/admin/AccountingPage';
+import { CommissionsPage } from '@/pages/admin/CommissionsPage';
 import { AdminPlaceholderPage } from '@/pages/admin/AdminPlaceholderPage';
 import { UnauthorizedPage } from '@/pages/common/UnauthorizedPage';
 import { NotFoundPage } from '@/pages/common/NotFoundPage';
@@ -84,154 +92,39 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="dashboard" element={<AdminOverviewPage />} />
 
         {/* Lots de tickets */}
-        <Route
-          path="batches"
-          element={
-            <AdminPlaceholderPage
-              category="Distribution Commerciale"
-              title="Gestion des Lots de Tickets"
-              subtitle="Création, attribution aux points de vente, suivi comptable et réconciliation."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/batches', role: 'Super Admin / Vendor' },
-                { method: 'POST', path: '/api/v1/batches', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/batches/:id/assign', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/batches/:id/generate', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/batches/:id/sync', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/batches/:id/returns', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/batches/:id/reconcile', role: 'Super Admin' },
-              ]}
-            />
-          }
-        />
+        <Route path="batches" element={<BatchesPage />} />
 
         {/* Tickets physiques */}
-        <Route
-          path="tickets"
-          element={
-            <AdminPlaceholderPage
-              category="Distribution Commerciale"
-              title="Inventaire des Tickets Hotspot"
-              subtitle="Recherche, filtrage, suivi de consommation et révocations actives RouterOS."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/tickets', role: 'Super Admin / Vendor' },
-                { method: 'GET', path: '/api/v1/tickets/:id', role: 'Super Admin / Vendor' },
-                { method: 'POST', path: '/api/v1/tickets/:id/consume', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/tickets/:id/disable', role: 'Super Admin' },
-              ]}
-            />
-          }
-        />
+        <Route path="tickets" element={<TicketsPage />} />
 
         {/* Forfaits Hotspot */}
-        <Route
-          path="plans"
-          element={
-            <AdminPlaceholderPage
-              category="Catalogue Commercial"
-              title="Catalogue des Forfaits Hotspot"
-              subtitle="Paramétrage des offres (durées, quotas data, profils MikroTik et tarifs FCFA)."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/plans', role: 'Super Admin / Vendor' },
-                { method: 'POST', path: '/api/v1/plans', role: 'Super Admin' },
-                { method: 'PATCH', path: '/api/v1/plans/:id', role: 'Super Admin' },
-                { method: 'DELETE', path: '/api/v1/plans/:id', role: 'Super Admin' },
-              ]}
-            />
-          }
-        />
+        <Route path="plans" element={<PlansPage />} />
 
         {/* Points de vente */}
-        <Route
-          path="points-of-sale"
-          element={
-            <AdminPlaceholderPage
-              category="Réseau de Vente"
-              title="Réseau des Points de Vente"
-              subtitle="Boutiques, kiosques et comptoirs physiques rattachés aux zones Wi-Fi."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/points-of-sale', role: 'Super Admin / Vendor' },
-                { method: 'POST', path: '/api/v1/points-of-sale', role: 'Super Admin' },
-                { method: 'PATCH', path: '/api/v1/points-of-sale/:id', role: 'Super Admin' },
-              ]}
-            />
-          }
-        />
+        <Route path="points-of-sale" element={<PointsOfSalePage />} />
 
         {/* Zones Wi-Fi */}
-        <Route
-          path="wifi-zones"
-          element={
-            <AdminPlaceholderPage
-              category="Réseau & Couverture"
-              title="Périmètres des Zones Wi-Fi"
-              subtitle="Couverture géographique multi-tenant reliant routeurs et points de vente."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/wifi-zones', role: 'Super Admin / Vendor' },
-                { method: 'POST', path: '/api/v1/wifi-zones', role: 'Super Admin' },
-                { method: 'PATCH', path: '/api/v1/wifi-zones/:id', role: 'Super Admin' },
-              ]}
-            />
-          }
-        />
+        <Route path="wifi-zones" element={<WifiZonesPage />} />
 
         {/* Vendeurs */}
-        <Route
-          path="vendors"
-          element={
-            <AdminPlaceholderPage
-              category="Équipe Commerciale"
-              title="Gestion des Vendeurs"
-              subtitle="Comptes vendeurs, affectations points de vente et taux de commission."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/vendors', role: 'Super Admin / Vendor' },
-                { method: 'POST', path: '/api/v1/vendors', role: 'Super Admin' },
-              ]}
-            />
-          }
-        />
+        <Route path="vendors" element={<VendorsPage />} />
 
         {/* Comptabilité & Trésorerie */}
-        <Route
-          path="accounting"
-          element={
-            <AdminPlaceholderPage
-              category="Finance & Trésorerie"
-              title="Comptabilité & Trésorerie Commerciale"
-              subtitle="Suivi des encaissements physiques, réconciliation des lots et solde net."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/batches', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/batches/:id/reconcile', role: 'Super Admin' },
-              ]}
-            />
-          }
-        />
+        <Route path="accounting" element={<AccountingPage />} />
 
         {/* Commissions */}
-        <Route
-          path="commissions"
-          element={
-            <AdminPlaceholderPage
-              category="Finance & Rétributions"
-              title="Rétribution des Vendeurs"
-              subtitle="Calcul automatique des commissions sur lots vendus et état des versements."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/commissions', role: 'Super Admin / Vendor' },
-              ]}
-            />
-          }
-        />
+        <Route path="commissions" element={<CommissionsPage />} />
 
-        {/* Routeurs MikroTik en service */}
+        {/* Routeurs MikroTik en service (Informationnel pour Admin) */}
         <Route
           path="routers"
           element={
             <AdminPlaceholderPage
               category="Équipements Réseau"
-              title="Parc Routeurs MikroTik"
-              subtitle="Statut de connectivité des routeurs Hotspot par zone et déclenchement de synchronisation."
+              title="Supervision Routeurs MikroTik"
+              subtitle="Configuration et clés de sécurité strictement gérées dans l'Espace Super Admin."
               endpoints={[
                 { method: 'GET', path: '/api/v1/routers', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/routers/:id/sync', role: 'Super Admin' },
               ]}
             />
           }

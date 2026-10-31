@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const userRoleEnum = z.enum(['super_admin', 'vendor', 'client', 'system']);
+export const userRoleEnum = z.enum(['super_admin', 'admin', 'vendor', 'client', 'system']);
 
 export const createAuditLogSchema = z.object({
   action: z.string().min(1).max(100),

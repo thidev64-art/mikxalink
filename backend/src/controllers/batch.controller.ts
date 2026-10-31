@@ -36,7 +36,7 @@ export class BatchController {
     try {
       const context = getExecutionContext(req);
 
-      if (context.actorRole === 'super_admin') {
+      if (context.actorRole === 'super_admin' || context.actorRole === 'admin') {
         let batches: TicketBatchEntity[];
         if (req.query.pointOfSaleId) {
           batches = await this.batchService.listBatchesByPointOfSale(

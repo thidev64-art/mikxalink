@@ -30,20 +30,20 @@ export const createPlanRouter = (customService?: PlanService): Router => {
   // GET /api/v1/plans/:id
   router.get('/:id', requireAuth(), validateRequest({ params: idParamSchema }), controller.getPlanById);
 
-  // POST /api/v1/plans (Super Admin uniquement)
+  // POST /api/v1/plans (Super Admin & Admin)
   router.post(
     '/',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ body: createPlanSchema }),
     controller.createPlan
   );
 
-  // PATCH /api/v1/plans/:id (Super Admin uniquement)
+  // PATCH /api/v1/plans/:id (Super Admin & Admin)
   router.patch(
     '/:id',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: updatePlanSchema }),
     controller.updatePlan
   );

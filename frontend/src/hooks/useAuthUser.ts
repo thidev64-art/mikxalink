@@ -42,6 +42,8 @@ export function useAuthUser(): AuthContextState {
 
   // 1. Session de développement locale (Bypass pour tests visuels rapides des 3 rôles)
   if (devRole) {
+    apiClient.setTokenProvider(async () => `dev_${devRole}`);
+
     const isSuper = devRole === 'super_admin';
     const isAdmin = devRole === 'admin';
     const isVendor = devRole === 'vendor';
@@ -69,7 +71,7 @@ export function useAuthUser(): AuthContextState {
       isSuperAdmin: isSuper,
       isAdmin: isSuper || isAdmin,
       isVendor: isVendor,
-      getToken: async () => null,
+      getToken: async () => `dev_${devRole}`,
       signOut: handleDevSignOut,
     };
   }

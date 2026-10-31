@@ -38,37 +38,37 @@ export const createWifiZoneRouter = (
 
   const controller = new WifiZoneController(zoneService, vendorRepo, posRepo);
 
-  // GET /api/v1/wifi-zones (Super Admin & Vendeur cloisonné)
+  // GET /api/v1/wifi-zones (Super Admin, Admin & Vendeur cloisonné)
   router.get(
     '/',
     requireAuth(),
-    requireRole(['super_admin', 'vendor']),
+    requireRole(['super_admin', 'admin', 'vendor']),
     controller.listZones
   );
 
-  // GET /api/v1/wifi-zones/:id (Super Admin & Vendeur cloisonné)
+  // GET /api/v1/wifi-zones/:id (Super Admin, Admin & Vendeur cloisonné)
   router.get(
     '/:id',
     requireAuth(),
-    requireRole(['super_admin', 'vendor']),
+    requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema }),
     controller.getZoneById
   );
 
-  // POST /api/v1/wifi-zones (Super Admin uniquement)
+  // POST /api/v1/wifi-zones (Super Admin & Admin)
   router.post(
     '/',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ body: createWifiZoneSchema }),
     controller.createZone
   );
 
-  // PATCH /api/v1/wifi-zones/:id (Super Admin uniquement)
+  // PATCH /api/v1/wifi-zones/:id (Super Admin & Admin)
   router.patch(
     '/:id',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: updateWifiZoneSchema }),
     controller.updateZone
   );

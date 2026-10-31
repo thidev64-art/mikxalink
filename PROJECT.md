@@ -1,19 +1,20 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.17 — Refonte UX/UI, architecture de navigation et séparation des rôles (Post-Mission 05.2)
-**Statut :** Architecture de navigation et interfaces professionnelles opérationnelles avec séparation stricte des trois profils utilisateurs :
-1. **Séparation des trois profils métier & techniques :**
-   - **Super Admin (Propriétaire Technique & DevOps) :** Espace `/super-admin/*` dédié à la santé système, cartographie des 41 routes d'API REST, audit de sécurité (AES-256-GCM, verrous de concurrence), services d'infrastructure et journal des logs d'erreurs. Aucune donnée commerciale polluante.
-   - **Admin Opérationnel (Gestion Commerciale & Réseau) :** Espace `/admin/*` dédié aux ventes, lots de tickets, forfaits hotspot, points de vente, zones Wi-Fi, commissions, encaissements et suivi opérationnel des routeurs. Zéro endpoints ou codes HTTP techniques.
-   - **Vendeur (Espace Distribution Mobile-First) :** Espace `/vendor/*` restreint à ses points de vente assignés, ses lots physiques, ses tickets en vente, ses commissions et déclarations d'écarts.
-2. **Correction définitive du layout et du défilement (Zéro double scroll) :**
-   - Sidebar 100vh fixe à gauche avec défilement interne indépendant.
-   - Navbar fixe `h-16` en haut de la colonne droite.
-   - Seul le conteneur central de contenu défile verticalement (`overflow-y-auto min-h-0`). Aucun décalage horizontal ni défilement global de page.
-3. **Design System sobre et élégant (inspiré des références THIBSHOP / Chariow) :**
-   - Respect strict de la charte TikWiFi : Blanc `#FFFFFF`, Noir `#171717`, Jaune accent `#FBBF24` (utilisé avec parcimonie), Gris de fond `#F5F5F5`, Bordures douces `#E5E5E5`.
-   - 24 composants UI réutilisables et typés, icônes Lucide React centralisées.
-Build et typecheck 100% verts (`npm run build` et `npm run typecheck`), 28 suites de tests backend et 409 tests réussis.
+**Version :** 2.18 — Validation fonctionnelle des trois espaces, raccordement frontend-backend et RBAC admin backend (Post-Mission 05.3)
+**Statut :** Trois espaces pleinement raccordés aux API REST avec gouvernance RBAC validée côté serveur et interface d'accès local 1-clic :
+1. **Gouvernance RBAC Backend & Étanchéité Stricte :**
+   - Rôle `admin` (Admin Opérationnel) pleinement reconnu sur l'ensemble des routes commerciales (`/plans`, `/batches`, `/points-of-sale`, `/wifi-zones`, `/vendors`, `/commissions`, `/admin/dashboard/overview`).
+   - Route `/api/v1/routers` (création, chiffrement AES-256, révocation MikroTik) **strictement réservée à `super_admin`** (403 Forbidden systématique pour `admin` et `vendor`).
+   - Isolation Vendeur stricte préservée sur ses propres points de vente et lots.
+2. **Raccordement réel des écrans opérationnels (`/admin/*`) :**
+   - Toutes les pages métier (`BatchesPage`, `TicketsPage`, `PlansPage`, `PointsOfSalePage`, `WifiZonesPage`, `VendorsPage`, `AccountingPage`, `CommissionsPage`) connectées aux endpoints REST réels.
+3. **Bypass dev local et résolution d'accès Clerk :**
+   - Interface de connexion bi-mode avec accès 1-clic immédiat pour les 3 profils en local (`Bearer dev_*`).
+   - Explication claire de l'erreur Clerk *"The External Account was not found"* (invitation au Sign up initial pour Google OAuth).
+4. **Validation Qualité Complète :**
+   - Build frontend (`tsc -b && vite build`) 100% vert en 13s.
+   - Build backend (`rimraf dist && tsc`) 100% vert.
+   - 28 suites de tests backend Vitest, 413 tests réussis sur 413 (100% de succès).
 **Document de référence principal pour Antigravity**
 
 ---

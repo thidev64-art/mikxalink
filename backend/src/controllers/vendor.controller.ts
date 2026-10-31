@@ -14,7 +14,7 @@ export class VendorController {
     try {
       const context = getExecutionContext(req);
 
-      if (context.actorRole === 'super_admin') {
+      if (context.actorRole === 'super_admin' || context.actorRole === 'admin') {
         const vendors = await this.vendorService.listAllVendors(context);
         res.status(200).json({
           success: true,

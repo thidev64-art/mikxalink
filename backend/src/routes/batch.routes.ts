@@ -109,118 +109,118 @@ export const createBatchRouter = (
     batchRepo
   );
 
-  // POST /api/v1/batches (Création d'un lot physique - Super Admin uniquement)
+  // POST /api/v1/batches (Création d'un lot physique - Super Admin & Admin)
   router.post(
     '/',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ body: createTicketBatchSchema }),
     controller.createBatch
   );
 
-  // GET /api/v1/batches (Consultation et filtrage des lots - Super Admin & Vendeur)
+  // GET /api/v1/batches (Consultation et filtrage des lots - Super Admin, Admin & Vendeur)
   router.get(
     '/',
     requireAuth(),
-    requireRole(['super_admin', 'vendor']),
+    requireRole(['super_admin', 'admin', 'vendor']),
     controller.listBatches
   );
 
-  // GET /api/v1/batches/:id (Détail d'un lot - Super Admin & Vendeur cloisonné)
+  // GET /api/v1/batches/:id (Détail d'un lot - Super Admin, Admin & Vendeur cloisonné)
   router.get(
     '/:id',
     requireAuth(),
-    requireRole(['super_admin', 'vendor']),
+    requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema }),
     controller.getBatchById
   );
 
-  // GET /api/v1/batches/:id/tickets (Consultation paginée des tickets d'un lot - Super Admin & Vendeur assigné)
+  // GET /api/v1/batches/:id/tickets (Consultation paginée des tickets d'un lot - Super Admin, Admin & Vendeur assigné)
   router.get(
     '/:id/tickets',
     requireAuth(),
-    requireRole(['super_admin', 'vendor']),
+    requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema, query: listBatchTicketsQuerySchema }),
     controller.listBatchTickets
   );
 
-  // POST /api/v1/batches/:id/assign (Attribution du lot - Super Admin uniquement)
+  // POST /api/v1/batches/:id/assign (Attribution du lot - Super Admin & Admin)
   router.post(
     '/:id/assign',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: assignBatchSchema }),
     controller.assignBatch
   );
 
-  // POST /api/v1/batches/:id/generate (Génération physique des tickets - Super Admin uniquement)
+  // POST /api/v1/batches/:id/generate (Génération physique des tickets - Super Admin & Admin)
   router.post(
     '/:id/generate',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: generateTicketsSchema }),
     controller.generateTickets
   );
 
-  // POST /api/v1/batches/:id/sync (Synchronisation / Réconciliation réseau MikroTik - Super Admin uniquement)
+  // POST /api/v1/batches/:id/sync (Synchronisation / Réconciliation réseau MikroTik - Super Admin & Admin)
   router.post(
     '/:id/sync',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: synchronizeBatchTicketsSchema }),
     controller.synchronizeBatchTickets
   );
 
-  // POST /api/v1/batches/:id/collections (Encaissement physique - Super Admin uniquement)
+  // POST /api/v1/batches/:id/collections (Encaissement physique - Super Admin & Admin)
   router.post(
     '/:id/collections',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: recordBatchCollectionSchema }),
     controller.recordBatchCollection
   );
 
-  // POST /api/v1/batches/:id/returns (Retour de tickets physiques invendus - Super Admin uniquement)
+  // POST /api/v1/batches/:id/returns (Retour de tickets physiques invendus - Super Admin & Admin)
   router.post(
     '/:id/returns',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: returnUnsoldTicketsSchema }),
     controller.returnUnsoldTickets
   );
 
-  // POST /api/v1/batches/:id/discrepancies (Déclaration d'un écart - Vendeur assigné ou Super Admin)
+  // POST /api/v1/batches/:id/discrepancies (Déclaration d'un écart - Vendeur assigné, Admin ou Super Admin)
   router.post(
     '/:id/discrepancies',
     requireAuth(),
-    requireRole(['super_admin', 'vendor']),
+    requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema, body: declareDiscrepancySchema }),
     controller.declareDiscrepancy
   );
 
-  // POST /api/v1/batches/:id/discrepancies/:discrepancyId/resolve (Résolution d'un écart - Super Admin uniquement)
+  // POST /api/v1/batches/:id/discrepancies/:discrepancyId/resolve (Résolution d'un écart - Super Admin & Admin)
   router.post(
     '/:id/discrepancies/:discrepancyId/resolve',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: batchDiscrepancyParamsSchema, body: resolveDiscrepancyBodySchema }),
     controller.resolveDiscrepancy
   );
 
-  // POST /api/v1/batches/:id/reconcile (Réconciliation et clôture commerciale - Super Admin uniquement)
+  // POST /api/v1/batches/:id/reconcile (Réconciliation et clôture commerciale - Super Admin & Admin)
   router.post(
     '/:id/reconcile',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: reconcileBatchBodySchema }),
     controller.reconcileAndCloseBatch
   );
 
-  // POST /api/v1/batches/:id/refunds (Versement d'un remboursement ou avoir vendeur - Super Admin uniquement)
+  // POST /api/v1/batches/:id/refunds (Versement d'un remboursement ou avoir vendeur - Super Admin & Admin)
   router.post(
     '/:id/refunds',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: recordBatchRefundSchema }),
     controller.recordBatchRefund
   );

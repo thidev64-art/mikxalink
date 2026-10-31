@@ -55,7 +55,7 @@ export const createCommissionRouter = (
   router.post(
     '/:id/payout',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: payoutCommissionBodySchema }),
     controller.payoutCommission
   );
@@ -64,7 +64,7 @@ export const createCommissionRouter = (
   router.get(
     '/:id',
     requireAuth(),
-    requireRole(['super_admin', 'vendor']),
+    requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema }),
     controller.getCommissionById
   );

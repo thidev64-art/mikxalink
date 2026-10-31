@@ -54,9 +54,9 @@ export const validateBatchStatusTransition = (
     }
   }
 
-  // 2. Transition vers 'closed' : validation stricte réservée au Super Admin
+  // 2. Transition vers 'closed' : validation stricte réservée au Super Admin ou Admin
   if (targetStatus === 'closed') {
-    if (context.actorRole !== 'super_admin') {
+    if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
       throw new ForbiddenError(
         'Seul le Super Admin est habilité à valider la réconciliation et acter la clôture du lot'
       );
@@ -70,7 +70,7 @@ export const validateBatchStatusTransition = (
 
   // 3. Transition vers 'settled' : la commission doit être confirmée comme versée
   if (targetStatus === 'settled') {
-    if (context.actorRole !== 'super_admin' && context.actorRole !== 'system') {
+    if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin' && context.actorRole !== 'system') {
       throw new ForbiddenError(
         'Seul le Super Admin ou le système financier peut passer un lot au statut settled'
       );
@@ -82,9 +82,9 @@ export const validateBatchStatusTransition = (
     }
   }
 
-  // 4. Transition vers 'cancelled' : réservée au Super Admin
+  // 4. Transition vers 'cancelled' : réservée au Super Admin ou Admin
   if (targetStatus === 'cancelled') {
-    if (context.actorRole !== 'super_admin') {
+    if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
       throw new ForbiddenError('Seul le Super Admin peut annuler un lot de tickets');
     }
   }

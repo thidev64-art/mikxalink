@@ -1,0 +1,346 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  PlanIcon,
+  AddIcon,
+  RefreshIcon,
+  SearchIcon,
+  NetworkOnlineIcon,
+} from '@/components/icons';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
+import { Modal } from '@/components/ui/Modal';
+import { Input } from '@/components/ui/Input';
+import { planService, PlanItem, CreatePlanPayload } from '@/services/planService';
+
+export function PlansPage(): React.JSX.Element {
+  const [plans, setPlans] = useState<PlanItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const [form, setForm] = useState<CreatePlanPayload>({
+    name: '',
+    description: '',
+    priceAmountXOF: 500,
+    timeAccountingMode: 'calendar_validity',
+    durationMinutes: 60,
+    rateLimit: '2M/1M',
+    mikrotikProfile: 'default',
+    availableOnline: true,
+    availablePhysical: true,
+  });
+
+  const fetchPlans = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await planService.listPlans();
+      setPlans(data);
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message || 'Erreur lors du chargement des forfaits' });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPlans();
+  }, [fetchPlans]);
+
+  const handleCreatePlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name || form.priceAmountXOF <= 0 || form.durationMinutes <= 0) {
+      setFeedback({ type: 'error', message: 'Veuillez renseigner tous les champs obligatoires' });
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      await planService.createPlan({
+        ...form,
+        priceAmountXOF: Number(form.priceAmountXOF),
+        durationMinutes: Number(form.durationMinutes),
+      });
+      setFeedback({ type: 'success', message: `Forfait "${form.name}" créé avec succès !` });
+      setIsCreateModalOpen(false);
+      setForm({
+        name: '',
+        description: '',
+        priceAmountXOF: 500,
+        timeAccountingMode: 'calendar_validity',
+        durationMinutes: 60,
+        rateLimit: '2M/1M',
+        mikrotikProfile: 'default',
+        availableOnline: true,
+        availablePhysical: true,
+      });
+      fetchPlans();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message || 'Échec de création du forfait' });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleToggleStatus = async (plan: PlanItem) => {
+    const nextStatus = plan.status === 'active' ? 'inactive' : 'active';
+    try {
+      await planService.updatePlan(plan.id, { status: nextStatus });
+      setFeedback({ type: 'success', message: `Statut du forfait mis à jour vers "${nextStatus}"` });
+      fetchPlans();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message || 'Erreur lors de la modification' });
+    }
+  };
+
+  const filteredPlans = plans.filter((p) =>
+    p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    p.rateLimit.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Toast Feedback */}
+      {feedback && (
+        <div
+          className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
+            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
+          }`}
+        >
+          <span>{feedback.message}</span>
+          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+            <PlanIcon className="w-6 h-6 text-yellow-500" />
+            Catalogue des Forfaits Wi-Fi
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Tarifs, quotas de temps, profils de bande passante MikroTik et conditions de décompte.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={fetchPlans} disabled={loading}>
+            <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+            Actualiser
+          </Button>
+          <Button size="sm" onClick={() => setIsCreateModalOpen(true)}>
+            <AddIcon className="w-4 h-4 mr-1.5" />
+            Nouveau Forfait
+          </Button>
+        </div>
+      </div>
+
+      {/* Search & Counter */}
+      <div className="flex items-center justify-between bg-white p-3 rounded-xl border border-slate-200">
+        <div className="relative w-full sm:w-72">
+          <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Rechercher un forfait, débit..."
+            className="pl-9 text-xs h-9"
+          />
+        </div>
+        <span className="text-xs text-slate-500 font-medium">
+          {filteredPlans.length} forfait{filteredPlans.length > 1 ? 's' : ''} configuré{filteredPlans.length > 1 ? 's' : ''}
+        </span>
+      </div>
+
+      {/* Plans Grid */}
+      {loading ? (
+        <div className="text-center py-16 text-slate-400">
+          <RefreshIcon className="w-8 h-8 animate-spin mx-auto mb-2 text-yellow-500" />
+          Chargement du catalogue des forfaits...
+        </div>
+      ) : filteredPlans.length === 0 ? (
+        <div className="text-center py-16 bg-white border border-slate-200 rounded-xl">
+          <PlanIcon className="w-10 h-10 mx-auto mb-2 text-slate-300" />
+          <p className="text-sm font-semibold text-slate-700">Aucun forfait trouvé</p>
+          <p className="text-xs text-slate-400 mt-1">Cliquez sur « Nouveau Forfait » pour créer votre première offre commerciale.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredPlans.map((plan) => (
+            <Card key={plan.id} className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+              <div>
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">{plan.name}</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">{plan.description || 'Sans description'}</p>
+                  </div>
+                  <Badge variant={plan.status === 'active' ? 'success' : 'outline'}>
+                    {plan.status === 'active' ? 'Actif' : 'Inactif'}
+                  </Badge>
+                </div>
+
+                <div className="mt-4 flex items-baseline gap-1">
+                  <span className="text-2xl font-extrabold text-slate-900">
+                    {plan.priceAmountXOF.toLocaleString()}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-500 uppercase">{plan.currency || 'FCFA'}</span>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-slate-100 space-y-2 text-xs text-slate-600">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Durée allouée</span>
+                    <span className="font-semibold text-slate-800">
+                      {plan.durationMinutes >= 60 ? `${Math.floor(plan.durationMinutes / 60)}h${plan.durationMinutes % 60 ? ` ${plan.durationMinutes % 60}m` : ''}` : `${plan.durationMinutes} min`}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-slate-500">
+                      <NetworkOnlineIcon className="w-3.5 h-3.5 text-yellow-500" />
+                      Bande passante (rx/tx)
+                    </span>
+                    <span className="font-mono font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
+                      {plan.rateLimit}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Mode de décompte</span>
+                    <span className="font-medium text-slate-700">
+                      {plan.timeAccountingMode === 'calendar_validity' ? 'Validité calendaire' : 'Uptime cumulé'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-[11px] text-slate-400 font-mono">ID: {plan.id.slice(-8)}</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleToggleStatus(plan)}
+                  className="text-xs h-8"
+                >
+                  {plan.status === 'active' ? 'Désactiver' : 'Activer'}
+                </Button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Modal Créer Forfait */}
+      <Modal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        title="Créer un Nouveau Forfait Hotspot"
+        description="Définissez les caractéristiques commerciales et techniques de l'offre Wi-Fi."
+      >
+        <form onSubmit={handleCreatePlan} className="space-y-4 pt-2">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Nom du Forfait *
+            </label>
+            <Input
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Ex: Pass 2 Heures Ultra, Pass Journée 1000..."
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Prix en FCFA *
+              </label>
+              <Input
+                type="number"
+                min="50"
+                step="50"
+                value={form.priceAmountXOF}
+                onChange={(e) => setForm({ ...form, priceAmountXOF: Number(e.target.value) })}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Durée (Minutes) *
+              </label>
+              <Input
+                type="number"
+                min="5"
+                value={form.durationMinutes}
+                onChange={(e) => setForm({ ...form, durationMinutes: Number(e.target.value) })}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Débit MikroTik (rx/tx) *
+              </label>
+              <Input
+                value={form.rateLimit}
+                onChange={(e) => setForm({ ...form, rateLimit: e.target.value })}
+                placeholder="Ex: 2M/1M, 5M/2M..."
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Profil MikroTik *
+              </label>
+              <Input
+                value={form.mikrotikProfile}
+                onChange={(e) => setForm({ ...form, mikrotikProfile: e.target.value })}
+                placeholder="Ex: default"
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Mode de décompte du temps *
+            </label>
+            <select
+              value={form.timeAccountingMode}
+              onChange={(e) => setForm({ ...form, timeAccountingMode: e.target.value as any })}
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+            >
+              <option value="calendar_validity">Validité calendaire continue (dès première connexion)</option>
+              <option value="accumulated_uptime">Temps cumulé / Uptime réel (pause lors de déconnexion)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Description commerciale
+            </label>
+            <Input
+              value={form.description || ''}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Ex: Idéal pour visionnage streaming et appels vocaux"
+            />
+          </div>
+
+          <div className="pt-4 flex justify-end gap-2 border-t border-slate-100">
+            <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
+              Annuler
+            </Button>
+            <Button type="submit" disabled={actionLoading}>
+              {actionLoading ? 'Enregistrement...' : 'Enregistrer le forfait'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+export default PlansPage;

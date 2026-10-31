@@ -1,124 +1,172 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { SignIn } from '@clerk/clerk-react';
 import { isClerkConfigured, loginAsDev } from '@/hooks/useAuthUser';
-import { AlertCircle, KeyRound, ShieldCheck, Store, Shield } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import {
+  SecurityValidIcon,
+  VendorIcon,
+  RouterIcon,
+  WarningIcon,
+  ArrowRightIcon,
+  InfoIcon,
+} from '@/components/icons';
 import { Badge } from '@/components/ui/Badge';
 
 export function LoginPage(): React.JSX.Element {
-  if (isClerkConfigured) {
-    return (
-      <div className="space-y-6">
-        {/* Widget Clerk Officiel */}
-        <div className="flex justify-center">
-          <SignIn
-            routing="path"
-            path="/login"
-            signUpUrl="/sign-up"
-            fallbackRedirectUrl="/admin/dashboard"
-            appearance={{
-              elements: {
-                rootBox: 'w-full',
-                card: 'shadow-none p-0 border-0',
-                formButtonPrimary: 'bg-amber-400 text-neutral-950 font-bold hover:bg-amber-500',
-              },
-            }}
-          />
-        </div>
+  // En mode local, par défaut on propose l'onglet Accès Rapide pour éviter le blocage Clerk OAuth
+  const [activeTab, setActiveTab] = useState<'quick' | 'clerk'>('quick');
 
-        {/* Aide au diagnostic pour l'erreur "The External Account was not found" */}
-        <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5 text-xs text-amber-950 space-y-1.5">
-          <div className="flex items-center gap-1.5 font-bold">
-            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
-            <span>Aide de connexion Clerk :</span>
-          </div>
-          <p className="leading-relaxed text-neutral-700">
-            Si Clerk affiche <strong className="text-red-600 font-semibold">« The External Account was not found »</strong>, votre compte Google n'est pas encore inscrit dans l'instance Clerk. Cliquez sur <strong>« Sign up »</strong> dans le formulaire ci-dessus pour le créer une première fois.
-          </p>
-        </div>
-
-        {/* Option d'accès rapide pour les 3 espaces en développement local */}
-        <div className="pt-2 border-t border-tikwifi-gray-border">
-          <div className="flex items-center justify-between mb-2.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-              Accès Local par Rôle (Développement)
-            </span>
-            <Badge variant="outline" size="sm">3 Espaces Démo</Badge>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <Button
-              variant="black"
-              size="sm"
-              onClick={() => loginAsDev('super_admin')}
-              className="justify-center text-xs"
-              leftIcon={<Shield className="h-3.5 w-3.5 text-amber-400" />}
-            >
-              Super Admin
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => loginAsDev('admin')}
-              className="justify-center text-xs"
-              leftIcon={<ShieldCheck className="h-3.5 w-3.5 text-neutral-950" />}
-            >
-              Admin Ops
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => loginAsDev('vendor')}
-              className="justify-center text-xs"
-              leftIcon={<Store className="h-3.5 w-3.5 text-neutral-600" />}
-            >
-              Vendeur
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Fallback si la clé Clerk n'est pas configurée
   return (
-    <div className="space-y-6 text-center">
-      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
-        <KeyRound className="h-7 w-7" />
+    <div className="space-y-5">
+      {/* Sélecteur de méthode de connexion */}
+      <div className="flex p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs font-semibold">
+        <button
+          type="button"
+          onClick={() => setActiveTab('quick')}
+          className={`flex-1 py-2 px-3 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+            activeTab === 'quick'
+              ? 'bg-white text-slate-900 shadow-sm font-bold border border-slate-200/60'
+              : 'text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <span className="w-2 h-2 rounded-full bg-yellow-500"></span>
+          Accès Rapide Développeur (1-Clic)
+        </button>
+        {isClerkConfigured && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('clerk')}
+            className={`flex-1 py-2 px-3 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+              activeTab === 'clerk'
+                ? 'bg-white text-slate-900 shadow-sm font-bold border border-slate-200/60'
+                : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            Compte Clerk (OAuth / Email)
+          </button>
+        )}
       </div>
 
-      <div>
-        <div className="flex items-center justify-center gap-2 mb-2">
-          <Badge variant="yellow" size="sm">Configuration Requise</Badge>
+      {activeTab === 'quick' ? (
+        <div className="space-y-3">
+          <div className="text-center pb-1">
+            <h3 className="text-sm font-bold text-slate-900">
+              Choisissez votre espace utilisateur
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Accès immédiat sans mot de passe avec jeton de développement local
+            </p>
+          </div>
+
+          {/* Option 1: Super Admin */}
+          <div
+            onClick={() => loginAsDev('super_admin')}
+            className="group cursor-pointer p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-900 hover:shadow-md transition-all flex items-center justify-between"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-slate-950 text-yellow-400 flex items-center justify-center font-bold">
+                <RouterIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-slate-900 group-hover:text-black">
+                    Super Admin
+                  </span>
+                  <Badge variant="yellow" size="sm">Technique & Infra</Badge>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Routeurs MikroTik, cryptographie AES, audit logs et réglages système
+                </p>
+              </div>
+            </div>
+            <ArrowRightIcon className="w-4 h-4 text-slate-400 group-hover:text-slate-900 group-hover:translate-x-0.5 transition-all" />
+          </div>
+
+          {/* Option 2: Admin Opérationnel */}
+          <div
+            onClick={() => loginAsDev('admin')}
+            className="group cursor-pointer p-3.5 rounded-xl border-2 border-yellow-400/80 bg-yellow-50/40 hover:bg-yellow-50 hover:border-yellow-500 hover:shadow-md transition-all flex items-center justify-between"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-yellow-400 text-slate-950 flex items-center justify-center font-bold shadow-sm">
+                <SecurityValidIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-slate-900">
+                    Admin Opérationnel
+                  </span>
+                  <Badge variant="outline" size="sm" className="bg-white">Commercial</Badge>
+                </div>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Forfaits, lots de tickets, points de vente, zones Wi-Fi, comptabilité
+                </p>
+              </div>
+            </div>
+            <ArrowRightIcon className="w-4 h-4 text-yellow-700 group-hover:translate-x-0.5 transition-all" />
+          </div>
+
+          {/* Option 3: Espace Vendeur */}
+          <div
+            onClick={() => loginAsDev('vendor')}
+            className="group cursor-pointer p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-900 hover:shadow-md transition-all flex items-center justify-between"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-bold">
+                <VendorIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-slate-900 group-hover:text-black">
+                    Espace Vendeur
+                  </span>
+                  <Badge variant="outline" size="sm">Point de Vente</Badge>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Vente de tickets physiques, solde commissions, encaissement espèces
+                </p>
+              </div>
+            </div>
+            <ArrowRightIcon className="w-4 h-4 text-slate-400 group-hover:text-slate-900 group-hover:translate-x-0.5 transition-all" />
+          </div>
+
+          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 flex items-start gap-2.5 text-xs text-slate-600">
+            <InfoIcon className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+            <span>
+              Ces raccourcis utilisent les jetons <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200 text-slate-800 font-mono text-[11px]">Bearer dev_*</code> reconnus par le backend pour tester l'ensemble des modules en local.
+            </span>
+          </div>
         </div>
-        <h3 className="text-lg font-bold text-neutral-900">Authentification Clerk</h3>
-        <p className="mt-2 text-sm text-tikwifi-gray-text leading-relaxed">
-          Pour vous connecter avec un compte réel (Super Admin ou Vendeur), renseignez votre clé publique{' '}
-          <code className="bg-neutral-100 px-1.5 py-0.5 rounded font-mono text-xs text-neutral-800">
-            VITE_CLERK_PUBLISHABLE_KEY
-          </code>{' '}
-          dans le fichier <code className="bg-neutral-100 px-1.5 py-0.5 rounded font-mono text-xs text-neutral-800">frontend/.env</code>.
-        </p>
-      </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Diagnostic Clerk */}
+          <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950 space-y-1">
+            <div className="flex items-center gap-1.5 font-bold">
+              <WarningIcon className="h-4 w-4 text-amber-600 shrink-0" />
+              <span>Note sur l'erreur « External Account not found » :</span>
+            </div>
+            <p className="leading-relaxed text-slate-700">
+              Si Clerk affiche cette erreur lors d'une connexion Google, cliquez sur <strong className="text-slate-950 font-semibold">« Sign up »</strong> dans le formulaire ci-dessous pour inscrire votre compte dans l'instance Clerk pour la première fois.
+            </p>
+          </div>
 
-      <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <Button
-          variant="black"
-          size="md"
-          onClick={() => loginAsDev('super_admin')}
-          className="w-full justify-center"
-        >
-          Super Admin (Technique)
-        </Button>
-        <Button
-          variant="primary"
-          size="md"
-          onClick={() => loginAsDev('admin')}
-          className="w-full justify-center"
-        >
-          Admin (Commercial)
-        </Button>
-      </div>
+          {/* Formulaire officiel Clerk */}
+          <div className="flex justify-center">
+            <SignIn
+              routing="path"
+              path="/login"
+              signUpUrl="/sign-up"
+              fallbackRedirectUrl="/admin/dashboard"
+              appearance={{
+                elements: {
+                  rootBox: 'w-full',
+                  card: 'shadow-none p-0 border-0',
+                  formButtonPrimary: 'bg-yellow-400 text-slate-950 font-bold hover:bg-yellow-500',
+                },
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
