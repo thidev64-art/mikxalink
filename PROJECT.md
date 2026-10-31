@@ -1,13 +1,13 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.15 — Fiabilisation RouterOS, révocation, performances et gestion des erreurs (Post-Mission 04.6-F2)
-**Statut :** Résilience et robustesse RouterOS validées :
-1. **P-04 (Normalisation des durées RouterOS) :** Décodage et comparaison numérique en secondes des durées de validité RouterOS (`RouterOSProtocolCodec.parseRouterOSUptimeToSeconds`), reconnaissant comme strictement équivalentes les syntaxes RouterOS v6/v7 (`120m` == `2h` == `02:00:00`, `1440m` == `1d`), tout en détectant avec précision les réelles incompatibilités (`errorCode: 'MIKROTIK_USER_CONFLICT'`) et en rejetant les formats inconnus ou absents.
-2. **P-05 (Révocation effective et isolation des pannes réseau) :** `RouterOSBinaryClientAdapter.disableHotspotUser` et `removeHotspotUser` interrogent et purgent activement `/ip/hotspot/active` par `.id` pour déconnecter immédiatement les sessions actives du ticket retourné (en ignorant avec résilience toute suppression concurrente `no such item`). Dans `revokeReturnedTicketsOnRouter`, détection des pannes d'accès (`MikrotikUnreachableError`, `MikrotikTimeoutError`, `MikrotikAuthenticationError`) et arrêt immédiat des sollicitations réseau répétées sur le routeur tombé (`failedRouters.has(router.id)`) : les tickets suivants sont basculés directement en `pending_disable` avec l'erreur canonique `MIKROTIK_UNREACHABLE` sans subir de timeout en cascade, puis repris intégralement lors du retour en ligne de l'équipement.
-3. **P-06 (Performances et plafonnement de syncHistory) :** Plafonnement de l'historique embarqué `TicketEntity.syncHistory` aux 20 dernières tentatives (`.slice(-20)`) pour garantir la légèreté des documents Firestore, tout en maintenant le compteur cumulatif `syncAttempts` comme total réel inaltéré. Mise en cache locale des requêtes de points de vente (`posCache`) dans `synchronizeRouterTickets`.
-4. **P-07 (Découplage réseau vs persistance Firestore) :** Isolation stricte des appels MikroTik et de la persistance Firestore `ticketRepo.update`. En cas de succès sur RouterOS mais de défaillance réseau/Firestore sur la persistance, qualification déterministe en `PERSISTENCE_ERROR`, non-marquage en `synced` sans incrimination injustifiée du routeur (qui reste `online`), et reprise ultérieure 100% idempotente sans doublon de compte MikroTik.
-5. **P-08 (Câblage Express et protection des identifiants) :** Injection automatique par défaut des dépendances réseau (`FirestoreRouterRepository`, `FirestoreWifiZoneRepository`, `FirestorePointOfSaleRepository`, `RouterOSBinaryClientFactory`) dans `createBatchRouter()`, garantissant `ticketService.isNetworkSyncConfigured() === true` tout en conservant une instanciation à la demande sans rétention en cache mémoire des identifiants déchiffrés.
-Suite complète de 28 fichiers de tests et 409 tests réussis (100% de succès).
+**Version :** 2.16 — Architecture et fondations du frontend TikWiFi (Post-Mission 05.1)
+**Statut :** Fondations techniques et visuelles du frontend opérationnelles, connectées à l'API REST backend v2.15 :
+1. **Stack Frontend moderne et légère :** React 19, TypeScript, Vite 8, Tailwind CSS v3, Lucide React, React Router DOM v7, Clerk React (`@clerk/clerk-react`).
+2. **Architecture modulaire :** Séparation stricte `app/` (routes, protected routes), `components/` (ui, common), `hooks/` (`useAuthUser`, `useApiHealth`), `layouts/` (`AdminLayout`, `VendorLayout`, `AuthLayout`), `pages/` (`LoginPage`, `AdminOverviewPage`, `AdminPlaceholderPage`, `UnauthorizedPage`, `NotFoundPage`), `services/` (`apiClient`, `healthService`), `types/` (auth, api, entities).
+3. **Client API centralisé :** Instance unique `apiClient` configurée via variable d'environnement `VITE_API_URL` (défaut `http://localhost:5000/api/v1`), injection automatique du jeton Bearer Clerk sur chaque requête, typage strict des réponses (`ApiResponse<T>`), et gestion native des codes d'erreur 401, 403, 500 et coupures réseau.
+4. **Authentification & RBAC :** Intégration de Clerk React avec garde de route `ProtectedRoute` (contrôle des rôles `super_admin` et `vendor`), bannière d'information explicite en cas d'absence de clé dans `.env` sans jamais simuler de fausse session ni contourner les contrôles RBAC côté serveur.
+5. **Surveillance en direct de l'infrastructure :** Connexion réelle au endpoint de santé `/api/v1/health` affichant la latence, le statut du serveur Express, de Firestore et de Clerk.
+Build et typecheck 100% verts (`npm run build` et `npm run typecheck`), 28 suites de tests backend et 409 tests réussis.
 **Document de référence principal pour Antigravity**
 
 ---
@@ -595,15 +595,15 @@ Suite à la **MISSION 04.6-D** (Provisionnement des tickets et synchronisation M
 
 > [!IMPORTANT]
 > **Prochaine étape du projet :**  
-> **MISSION 04.6-G — Webhook de connexion MikroTik (on-login / on-logout) et réconciliation périodique des sessions**
+> **MISSION 05.2 — Dashboard Super Admin complet (Overview, Financials, Supervision des Lots et Litiges)**
 >
-> *Prérequis obligatoire : Présentation et validation par l'utilisateur du rapport final de la Mission 04.6-F2.*
+> *Prérequis obligatoire : Présentation et validation par l'utilisateur du rapport final de la Mission 05.1.*
 
 ### Cadre strict des prochaines étapes :
-- **Mission 04.6-G :** Exposer l'endpoint sécurisé de notification réseau MikroTik (`on-login` / `on-logout`) et le moteur de réconciliation périodique des sessions actives via `IMikrotikClient`, reliés au socle métier `TicketService` (`recordTicketFirstLogin`, `recordTicketSessionUpdate`, `expireOrExhaustTicket`).
+- **Mission 05.2 :** Développer l'interface interactive du Dashboard Super Admin en consommant directement les 4 endpoints REST existants (`/api/v1/admin/dashboard/overview`, `/financials`, `/batches`, `/discrepancies`), avec graphiques lisibles, filtres dynamiques, cartes d'indicateurs financiers et alertes de lots sans aucune donnée fictive.
 - **Interdictions formelles :**
-  - Ne pas connecter de routeur physique MikroTik réel.
-  - Ne pas effectuer d'écriture sur Firestore distant.
+  - Ne pas modifier les règles comptables ou de synchronisation du backend.
+  - Ne pas inventer de faux endpoints d'API.
 
 ---
 

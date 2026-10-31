@@ -4,11 +4,16 @@
   "description": "TikWiFi - Plateforme de gestion et d'automatisation de vente Wi-Fi Hotspot",
   "private": true,
   "scripts": {
-    "dev": "npm --prefix backend run dev",
-    "build": "npm --prefix backend run build",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build",
+    "build": "npm run build:backend && npm run build:frontend",
     "start": "npm --prefix backend start",
     "test": "npm --prefix backend test",
-    "typecheck": "npm --prefix backend run typecheck"
+    "typecheck:backend": "npm --prefix backend run typecheck",
+    "typecheck:frontend": "npm --prefix frontend run typecheck",
+    "typecheck": "npm run typecheck:backend && npm run typecheck:frontend"
   },
   "keywords": [
     "tikwifi",
