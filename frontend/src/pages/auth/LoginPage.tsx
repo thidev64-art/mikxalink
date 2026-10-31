@@ -1,8 +1,7 @@
 import React from 'react';
 import { SignIn } from '@clerk/clerk-react';
 import { isClerkConfigured, loginAsDev } from '@/hooks/useAuthUser';
-import { AlertCircle, KeyRound, ArrowRight, ShieldCheck } from 'lucide-react';
-import { VendorIcon } from '@/components/icons';
+import { AlertCircle, KeyRound, ShieldCheck, Store, Shield } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 
@@ -38,33 +37,42 @@ export function LoginPage(): React.JSX.Element {
           </p>
         </div>
 
-        {/* Option d'accès rapide pour le développement local */}
+        {/* Option d'accès rapide pour les 3 espaces en développement local */}
         <div className="pt-2 border-t border-tikwifi-gray-border">
           <div className="flex items-center justify-between mb-2.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-              Accès Local Développeur
+              Accès Local par Rôle (Développement)
             </span>
-            <Badge variant="outline" size="sm">Développement</Badge>
+            <Badge variant="outline" size="sm">3 Espaces Démo</Badge>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Button
               variant="black"
               size="sm"
               onClick={() => loginAsDev('super_admin')}
-              className="justify-center"
-              leftIcon={<ShieldCheck className="h-4 w-4 text-amber-400" />}
+              className="justify-center text-xs"
+              leftIcon={<Shield className="h-3.5 w-3.5 text-amber-400" />}
             >
-              Démo Super Admin
+              Super Admin
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => loginAsDev('admin')}
+              className="justify-center text-xs"
+              leftIcon={<ShieldCheck className="h-3.5 w-3.5 text-neutral-950" />}
+            >
+              Admin Ops
             </Button>
             <Button
               variant="outline"
               size="sm"
               onClick={() => loginAsDev('vendor')}
-              className="justify-center"
-              leftIcon={<VendorIcon className="h-4 w-4 text-neutral-600" />}
+              className="justify-center text-xs"
+              leftIcon={<Store className="h-3.5 w-3.5 text-neutral-600" />}
             >
-              Démo Vendeur
+              Vendeur
             </Button>
           </div>
         </div>
@@ -93,25 +101,22 @@ export function LoginPage(): React.JSX.Element {
         </p>
       </div>
 
-      <div className="p-4 rounded-xl bg-neutral-50 border border-tikwifi-gray-border text-left text-xs space-y-2">
-        <div className="flex items-center gap-2 font-bold text-neutral-800">
-          <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
-          Rappel d'architecture TikWiFi
-        </div>
-        <p className="text-neutral-600 leading-relaxed">
-          Aucune connexion fictive n'est simulée sans fournisseur d'authentification valide. Les contrôles RBAC sont appliqués directement par le backend Express.
-        </p>
-      </div>
-
-      <div className="pt-2">
+      <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
         <Button
           variant="black"
-          size="lg"
+          size="md"
           onClick={() => loginAsDev('super_admin')}
           className="w-full justify-center"
-          rightIcon={<ArrowRight className="h-4 w-4" />}
         >
-          Accéder à l'espace Admin (Mode Démo)
+          Super Admin (Technique)
+        </Button>
+        <Button
+          variant="primary"
+          size="md"
+          onClick={() => loginAsDev('admin')}
+          className="w-full justify-center"
+        >
+          Admin (Commercial)
         </Button>
       </div>
     </div>

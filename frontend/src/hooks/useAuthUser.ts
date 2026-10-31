@@ -12,7 +12,13 @@ export const isClerkConfigured = Boolean(
 
 export function loginAsDev(role: UserRole = 'super_admin'): void {
   sessionStorage.setItem('tikwifi_dev_user', role);
-  window.location.href = role === 'super_admin' ? '/admin/dashboard' : '/vendor/dashboard';
+  if (role === 'super_admin') {
+    window.location.href = '/super-admin/dashboard';
+  } else if (role === 'admin') {
+    window.location.href = '/admin/dashboard';
+  } else {
+    window.location.href = '/vendor/dashboard';
+  }
 }
 
 export function logoutDev(): void {
@@ -34,15 +40,22 @@ export function useAuthUser(): AuthContextState {
     window.location.href = '/login';
   }, []);
 
-  // 1. Session de développement locale (Bypass pour tests visuels rapides)
+  // 1. Session de développement locale (Bypass pour tests visuels rapides des 3 rôles)
   if (devRole) {
     const isSuper = devRole === 'super_admin';
+    const isAdmin = devRole === 'admin';
+    const isVendor = devRole === 'vendor';
+
     const mockUser: AppUser = {
-      id: 'dev-user-001',
-      email: isSuper ? 'superadmin@tikwifi.local' : 'vendeur@tikwifi.local',
-      firstName: isSuper ? 'Super' : 'Vendeur',
-      lastName: 'Admin',
-      fullName: isSuper ? 'Super Admin (Démo)' : 'Vendeur (Démo)',
+      id: isSuper ? 'usr_super_admin' : isAdmin ? 'usr_admin_ops' : 'usr_vendor_demo',
+      email: isSuper ? 'superadmin@tikwifi.local' : isAdmin ? 'admin@tikwifi.local' : 'vendeur@tikwifi.local',
+      firstName: isSuper ? 'Super' : isAdmin ? 'Admin' : 'Vendeur',
+      lastName: isSuper ? 'Admin' : isAdmin ? 'Opérationnel' : 'TikWiFi',
+      fullName: isSuper
+        ? 'Super Admin (Technique)'
+        : isAdmin
+        ? 'Admin Opérationnel'
+        : 'Vendeur (Démo)',
       role: devRole,
       imageUrl: null,
       phone: null,
@@ -54,7 +67,8 @@ export function useAuthUser(): AuthContextState {
       isLoaded: true,
       isSignedIn: true,
       isSuperAdmin: isSuper,
-      isVendor: !isSuper,
+      isAdmin: isSuper || isAdmin,
+      isVendor: isVendor,
       getToken: async () => null,
       signOut: handleDevSignOut,
     };
@@ -68,6 +82,7 @@ export function useAuthUser(): AuthContextState {
       isLoaded: true,
       isSignedIn: false,
       isSuperAdmin: false,
+      isAdmin: false,
       isVendor: false,
       getToken: async () => null,
       signOut: async () => {},
@@ -93,10 +108,16 @@ export function useAuthUser(): AuthContextState {
   const appUser: AppUser | null = useMemo(() => {
     if (!isSignedIn || !user) return null;
 
-    // Détermination du rôle à partir des métadonnées publiques ou des claims de session Clerk
+    // Détermination du rôle à partir des métadonnées publiques Clerk (ex: publicMetadata.role)
     const metadataRole = (user.publicMetadata?.role as string) || (user.unsafeMetadata?.role as string);
     const role: UserRole =
-      metadataRole === 'super_admin' ? 'super_admin' : metadataRole === 'vendor' ? 'vendor' : 'super_admin'; // Super admin par défaut si premier utilisateur
+      metadataRole === 'super_admin'
+        ? 'super_admin'
+        : metadataRole === 'admin'
+        ? 'admin'
+        : metadataRole === 'vendor'
+        ? 'vendor'
+        : 'admin'; // Défaut admin pour les utilisateurs connectés sans métadonnées explicites
 
     const primaryEmail = user.primaryEmailAddress?.emailAddress || null;
     const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || primaryEmail || 'Utilisateur';
@@ -122,6 +143,7 @@ export function useAuthUser(): AuthContextState {
     isLoaded,
     isSignedIn: Boolean(isSignedIn),
     isSuperAdmin: currentRole === 'super_admin',
+    isAdmin: currentRole === 'admin' || currentRole === 'super_admin',
     isVendor: currentRole === 'vendor',
     getToken,
     signOut: async () => {

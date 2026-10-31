@@ -1,20 +1,41 @@
+import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { ProtectedRoute } from './ProtectedRoute';
+import { SuperAdminLayout } from '@/layouts/SuperAdminLayout';
 import { AdminLayout } from '@/layouts/AdminLayout';
 import { VendorLayout } from '@/layouts/VendorLayout';
 import { AuthLayout } from '@/layouts/AuthLayout';
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { SignUpPage } from '@/pages/auth/SignUpPage';
+import { SuperAdminOverviewPage } from '@/pages/super-admin/SuperAdminOverviewPage';
+import { ApiEndpointsPage } from '@/pages/super-admin/ApiEndpointsPage';
+import { ServicesInfrastructurePage } from '@/pages/super-admin/ServicesInfrastructurePage';
+import { SecurityAuditsPage } from '@/pages/super-admin/SecurityAuditsPage';
+import { LogsDiagnosticsPage } from '@/pages/super-admin/LogsDiagnosticsPage';
+import { IncidentsPage } from '@/pages/super-admin/IncidentsPage';
+import { SystemSettingsPage } from '@/pages/super-admin/SystemSettingsPage';
 import { AdminOverviewPage } from '@/pages/admin/AdminOverviewPage';
 import { AdminPlaceholderPage } from '@/pages/admin/AdminPlaceholderPage';
 import { UnauthorizedPage } from '@/pages/common/UnauthorizedPage';
 import { NotFoundPage } from '@/pages/common/NotFoundPage';
+import { useAuthUser } from '@/hooks/useAuthUser';
 
-export function AppRoutes() {
+function RootRedirect(): React.JSX.Element {
+  const { role } = useAuthUser();
+  if (role === 'super_admin') {
+    return <Navigate to="/super-admin/dashboard" replace />;
+  }
+  if (role === 'vendor') {
+    return <Navigate to="/vendor/dashboard" replace />;
+  }
+  return <Navigate to="/admin/dashboard" replace />;
+}
+
+export function AppRoutes(): React.JSX.Element {
   return (
     <Routes>
-      {/* Redirection racine vers le Dashboard Admin */}
-      <Route path="/" element={<Navigate to="/admin/dashboard" replace />} />
+      {/* Redirection racine dynamique selon le profil actif */}
+      <Route path="/" element={<RootRedirect />} />
 
       {/* Espace Authentification */}
       <Route element={<AuthLayout />}>
@@ -24,16 +45,37 @@ export function AppRoutes() {
         <Route path="/sign-up" element={<SignUpPage />} />
       </Route>
 
-      {/* Pages publiques / statut */}
+      {/* Page publique Erreur 403 */}
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
       {/* =================================================================== */}
-      {/* ESPACE SUPER ADMIN (Protégé RBAC super_admin)                       */}
+      {/* 1. ESPACE SUPER ADMIN — PROPRIÉTAIRE TECHNIQUE & DEVOPS              */}
+      {/* =================================================================== */}
+      <Route
+        path="/super-admin"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin']}>
+            <SuperAdminLayout />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<Navigate to="/super-admin/dashboard" replace />} />
+        <Route path="dashboard" element={<SuperAdminOverviewPage />} />
+        <Route path="api-endpoints" element={<ApiEndpointsPage />} />
+        <Route path="services" element={<ServicesInfrastructurePage />} />
+        <Route path="security" element={<SecurityAuditsPage />} />
+        <Route path="logs" element={<LogsDiagnosticsPage />} />
+        <Route path="incidents" element={<IncidentsPage />} />
+        <Route path="settings" element={<SystemSettingsPage />} />
+      </Route>
+
+      {/* =================================================================== */}
+      {/* 2. ESPACE ADMIN OPÉRATIONNEL — GESTION COMMERCIALE & RÉSEAU          */}
       {/* =================================================================== */}
       <Route
         path="/admin"
         element={
-          <ProtectedRoute allowedRoles={['super_admin']}>
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
             <AdminLayout />
           </ProtectedRoute>
         }
@@ -46,7 +88,7 @@ export function AppRoutes() {
           path="batches"
           element={
             <AdminPlaceholderPage
-              category="Opérations Commerciales"
+              category="Distribution Commerciale"
               title="Gestion des Lots de Tickets"
               subtitle="Création, attribution aux points de vente, suivi comptable et réconciliation."
               endpoints={[
@@ -67,30 +109,14 @@ export function AppRoutes() {
           path="tickets"
           element={
             <AdminPlaceholderPage
-              category="Opérations Commerciales"
-              title="Inventaire & Consultation des Tickets"
-              subtitle="Recherche de tickets par code, lots, forfaits et état de synchronisation réseau."
+              category="Distribution Commerciale"
+              title="Inventaire des Tickets Hotspot"
+              subtitle="Recherche, filtrage, suivi de consommation et révocations actives RouterOS."
               endpoints={[
-                { method: 'GET', path: '/api/v1/batches/:id/tickets', role: 'Super Admin / Vendor' },
-              ]}
-            />
-          }
-        />
-
-        {/* Routeurs MikroTik */}
-        <Route
-          path="routers"
-          element={
-            <AdminPlaceholderPage
-              category="Réseau & Infrastructure"
-              title="Parc de Routeurs MikroTik"
-              subtitle="Gestion des équipements RouterOS v6/v7, test de connexion et chiffrement AES-256-GCM."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/routers', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/routers', role: 'Super Admin' },
-                { method: 'GET', path: '/api/v1/routers/:id', role: 'Super Admin' },
-                { method: 'PATCH', path: '/api/v1/routers/:id', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/routers/:id/test-connection', role: 'Super Admin' },
+                { method: 'GET', path: '/api/v1/tickets', role: 'Super Admin / Vendor' },
+                { method: 'GET', path: '/api/v1/tickets/:id', role: 'Super Admin / Vendor' },
+                { method: 'POST', path: '/api/v1/tickets/:id/consume', role: 'Super Admin' },
+                { method: 'POST', path: '/api/v1/tickets/:id/disable', role: 'Super Admin' },
               ]}
             />
           }
@@ -103,29 +129,28 @@ export function AppRoutes() {
             <AdminPlaceholderPage
               category="Catalogue Commercial"
               title="Catalogue des Forfaits Hotspot"
-              subtitle="Tarifs en FCFA, durées de connexion, profils RouterOS, limites données et débits."
+              subtitle="Paramétrage des offres (durées, quotas data, profils MikroTik et tarifs FCFA)."
               endpoints={[
-                { method: 'GET', path: '/api/v1/plans', role: 'Public / Admin' },
+                { method: 'GET', path: '/api/v1/plans', role: 'Super Admin / Vendor' },
                 { method: 'POST', path: '/api/v1/plans', role: 'Super Admin' },
-                { method: 'GET', path: '/api/v1/plans/:id', role: 'Public / Admin' },
                 { method: 'PATCH', path: '/api/v1/plans/:id', role: 'Super Admin' },
+                { method: 'DELETE', path: '/api/v1/plans/:id', role: 'Super Admin' },
               ]}
             />
           }
         />
 
-        {/* Points de Vente */}
+        {/* Points de vente */}
         <Route
           path="points-of-sale"
           element={
             <AdminPlaceholderPage
-              category="Réseau Commercial"
-              title="Réseau de Points de Vente"
-              subtitle="Localisation, rattachement aux zones Wi-Fi et affectation des vendeurs."
+              category="Réseau de Vente"
+              title="Réseau des Points de Vente"
+              subtitle="Boutiques, kiosques et comptoirs physiques rattachés aux zones Wi-Fi."
               endpoints={[
                 { method: 'GET', path: '/api/v1/points-of-sale', role: 'Super Admin / Vendor' },
                 { method: 'POST', path: '/api/v1/points-of-sale', role: 'Super Admin' },
-                { method: 'GET', path: '/api/v1/points-of-sale/:id', role: 'Super Admin / Vendor' },
                 { method: 'PATCH', path: '/api/v1/points-of-sale/:id', role: 'Super Admin' },
               ]}
             />
@@ -137,32 +162,29 @@ export function AppRoutes() {
           path="wifi-zones"
           element={
             <AdminPlaceholderPage
-              category="Réseau & Infrastructure"
-              title="Zones de Couverture Wi-Fi"
-              subtitle="Gestion des zones géographiques reliant les routeurs MikroTik aux points de vente."
+              category="Réseau & Couverture"
+              title="Périmètres des Zones Wi-Fi"
+              subtitle="Couverture géographique multi-tenant reliant routeurs et points de vente."
               endpoints={[
                 { method: 'GET', path: '/api/v1/wifi-zones', role: 'Super Admin / Vendor' },
                 { method: 'POST', path: '/api/v1/wifi-zones', role: 'Super Admin' },
-                { method: 'GET', path: '/api/v1/wifi-zones/:id', role: 'Super Admin / Vendor' },
                 { method: 'PATCH', path: '/api/v1/wifi-zones/:id', role: 'Super Admin' },
               ]}
             />
           }
         />
 
-        {/* Équipe Vendeurs */}
+        {/* Vendeurs */}
         <Route
           path="vendors"
           element={
             <AdminPlaceholderPage
-              category="Organisation Commerciale"
+              category="Équipe Commerciale"
               title="Gestion des Vendeurs"
-              subtitle="Création des profils vendeurs, taux de commissionnement et affectation aux POS."
+              subtitle="Comptes vendeurs, affectations points de vente et taux de commission."
               endpoints={[
                 { method: 'GET', path: '/api/v1/vendors', role: 'Super Admin / Vendor' },
                 { method: 'POST', path: '/api/v1/vendors', role: 'Super Admin' },
-                { method: 'GET', path: '/api/v1/vendors/:id', role: 'Super Admin / Vendor' },
-                { method: 'PATCH', path: '/api/v1/vendors/:id', role: 'Super Admin' },
               ]}
             />
           }
@@ -173,14 +195,12 @@ export function AppRoutes() {
           path="accounting"
           element={
             <AdminPlaceholderPage
-              category="Finance & Comptabilité"
-              title="Comptabilité & Rapprochements"
-              subtitle="Encaissements physiques, créances exigibles, gestion des litiges et des trop-perçus."
+              category="Finance & Trésorerie"
+              title="Comptabilité & Trésorerie Commerciale"
+              subtitle="Suivi des encaissements physiques, réconciliation des lots et solde net."
               endpoints={[
-                { method: 'GET', path: '/api/v1/admin/dashboard/financials', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/batches/:id/collections', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/batches/:id/discrepancies/:id/resolve', role: 'Super Admin' },
-                { method: 'POST', path: '/api/v1/batches/:id/refunds', role: 'Super Admin' },
+                { method: 'GET', path: '/api/v1/batches', role: 'Super Admin' },
+                { method: 'POST', path: '/api/v1/batches/:id/reconcile', role: 'Super Admin' },
               ]}
             />
           }
@@ -191,27 +211,27 @@ export function AppRoutes() {
           path="commissions"
           element={
             <AdminPlaceholderPage
-              category="Finance & Comptabilité"
-              title="Commissions des Vendeurs"
-              subtitle="Suivi des commissions générées sur les lots clôturés et enregistrement des versements."
+              category="Finance & Rétributions"
+              title="Rétribution des Vendeurs"
+              subtitle="Calcul automatique des commissions sur lots vendus et état des versements."
               endpoints={[
-                { method: 'GET', path: '/api/v1/commissions/:id', role: 'Super Admin / Vendor' },
-                { method: 'POST', path: '/api/v1/commissions/:id/payout', role: 'Super Admin' },
+                { method: 'GET', path: '/api/v1/commissions', role: 'Super Admin / Vendor' },
               ]}
             />
           }
         />
 
-        {/* Paramètres Système */}
+        {/* Routeurs MikroTik en service */}
         <Route
-          path="settings"
+          path="routers"
           element={
             <AdminPlaceholderPage
-              category="Configuration Globale"
-              title="Paramètres de la Plateforme"
-              subtitle="Variables d'environnement, clés de chiffrement et connecteurs réseau."
+              category="Équipements Réseau"
+              title="Parc Routeurs MikroTik"
+              subtitle="Statut de connectivité des routeurs Hotspot par zone et déclenchement de synchronisation."
               endpoints={[
-                { method: 'GET', path: '/api/v1/health', role: 'Public' },
+                { method: 'GET', path: '/api/v1/routers', role: 'Super Admin' },
+                { method: 'POST', path: '/api/v1/routers/:id/sync', role: 'Super Admin' },
               ]}
             />
           }
@@ -219,12 +239,12 @@ export function AppRoutes() {
       </Route>
 
       {/* =================================================================== */}
-      {/* ESPACE VENDEUR (Protégé RBAC vendor / super_admin)                  */}
+      {/* 3. ESPACE VENDEUR (Mobile-First & Espace Personnel)                 */}
       {/* =================================================================== */}
       <Route
         path="/vendor"
         element={
-          <ProtectedRoute allowedRoles={['vendor', 'super_admin']}>
+          <ProtectedRoute allowedRoles={['super_admin', 'vendor']}>
             <VendorLayout />
           </ProtectedRoute>
         }
@@ -235,9 +255,12 @@ export function AppRoutes() {
           element={
             <AdminPlaceholderPage
               category="Espace Vendeur"
-              title="Tableau de Bord Vendeur"
-              subtitle="Aperçu des lots attribués, ventes réalisées et commissions à percevoir."
-              endpoints={[{ method: 'GET', path: '/api/v1/batches', role: 'Vendor' }]}
+              title="Tableau de Bord Personnel"
+              subtitle="Suivi de vos ventes quotidiennes, lots en cours et commissions acquises."
+              endpoints={[
+                { method: 'GET', path: '/api/v1/batches?vendorId=me', role: 'Vendor' },
+                { method: 'GET', path: '/api/v1/commissions', role: 'Vendor' },
+              ]}
             />
           }
         />
@@ -246,9 +269,11 @@ export function AppRoutes() {
           element={
             <AdminPlaceholderPage
               category="Espace Vendeur"
-              title="Mes Points de Vente"
-              subtitle="Points de vente attribués pour la distribution de tickets."
-              endpoints={[{ method: 'GET', path: '/api/v1/points-of-sale', role: 'Vendor' }]}
+              title="Mes Points de Vente Assignés"
+              subtitle="Points de vente physique où vous êtes autorisé à distribuer des tickets."
+              endpoints={[
+                { method: 'GET', path: '/api/v1/points-of-sale', role: 'Vendor' },
+              ]}
             />
           }
         />
@@ -257,9 +282,11 @@ export function AppRoutes() {
           element={
             <AdminPlaceholderPage
               category="Espace Vendeur"
-              title="Mes Lots en Cours"
-              subtitle="Lots physiques assignés et suivi du stock de tickets."
-              endpoints={[{ method: 'GET', path: '/api/v1/batches', role: 'Vendor' }]}
+              title="Mes Lots de Tickets"
+              subtitle="Lots physiques qui vous ont été remis et stock de tickets restants."
+              endpoints={[
+                { method: 'GET', path: '/api/v1/batches', role: 'Vendor' },
+              ]}
             />
           }
         />
@@ -268,9 +295,11 @@ export function AppRoutes() {
           element={
             <AdminPlaceholderPage
               category="Espace Vendeur"
-              title="Mes Tickets"
-              subtitle="Tickets disponibles à la vente sur mes points de vente."
-              endpoints={[{ method: 'GET', path: '/api/v1/batches/:id/tickets', role: 'Vendor' }]}
+              title="Mes Tickets en Vente"
+              subtitle="Consultation des codes tickets actifs rattachés à vos lots."
+              endpoints={[
+                { method: 'GET', path: '/api/v1/tickets', role: 'Vendor' },
+              ]}
             />
           }
         />
@@ -280,8 +309,10 @@ export function AppRoutes() {
             <AdminPlaceholderPage
               category="Espace Vendeur"
               title="Mes Commissions"
-              subtitle="Historique des commissions acquises et des paiements reçus."
-              endpoints={[{ method: 'GET', path: '/api/v1/commissions/:id', role: 'Vendor' }]}
+              subtitle="Historique de vos rémunérations par lot et montants en attente de paiement."
+              endpoints={[
+                { method: 'GET', path: '/api/v1/commissions', role: 'Vendor' },
+              ]}
             />
           }
         />
@@ -290,9 +321,11 @@ export function AppRoutes() {
           element={
             <AdminPlaceholderPage
               category="Espace Vendeur"
-              title="Déclaration d'Écart de Caisse"
-              subtitle="Signalement d'une anomalie sur les tickets ou encaissements d'un lot."
-              endpoints={[{ method: 'POST', path: '/api/v1/batches/:id/discrepancies', role: 'Vendor' }]}
+              title="Déclarer un Écart d'Inventaire"
+              subtitle="Signalement d'un ticket perdu, endommagé ou d'un écart de caisse."
+              endpoints={[
+                { method: 'POST', path: '/api/v1/batches/:id/discrepancies', role: 'Vendor' },
+              ]}
             />
           }
         />
@@ -302,14 +335,16 @@ export function AppRoutes() {
             <AdminPlaceholderPage
               category="Espace Vendeur"
               title="Mon Profil Vendeur"
-              subtitle="Coordonnées, informations de contact et taux de commission contractuel."
-              endpoints={[{ method: 'GET', path: '/api/v1/vendors/:id', role: 'Vendor' }]}
+              subtitle="Informations de votre compte, taux de commission et coordonnées."
+              endpoints={[
+                { method: 'GET', path: '/api/v1/vendors', role: 'Vendor' },
+              ]}
             />
           }
         />
       </Route>
 
-      {/* Page 404 par défaut */}
+      {/* Page 404 Route Inconnue */}
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );

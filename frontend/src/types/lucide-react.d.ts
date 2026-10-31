@@ -18,6 +18,7 @@ declare module 'lucide-react' {
   export const ArrowDownRight: LucideIcon;
   export const ArrowLeft: LucideIcon;
   export const ArrowRight: LucideIcon;
+  export const ArrowRightLeft: LucideIcon;
   export const ArrowUp: LucideIcon;
   export const ArrowUpIcon: LucideIcon;
   export const ArrowUpRight: LucideIcon;
@@ -40,9 +41,11 @@ declare module 'lucide-react' {
   export const Edit: LucideIcon;
   export const ExternalLink: LucideIcon;
   export const Eye: LucideIcon;
+  export const FileText: LucideIcon;
   export const Filter: LucideIcon;
   export const Globe: LucideIcon;
   export const HelpCircle: LucideIcon;
+  export const History: LucideIcon;
   export const Info: LucideIcon;
   export const KeyRound: LucideIcon;
   export const Layers: LucideIcon;
@@ -63,6 +66,7 @@ declare module 'lucide-react' {
   export const Search: LucideIcon;
   export const Server: LucideIcon;
   export const Settings: LucideIcon;
+  export const Shield: LucideIcon;
   export const ShieldAlert: LucideIcon;
   export const ShieldCheck: LucideIcon;
   export const SlidersHorizontal: LucideIcon;

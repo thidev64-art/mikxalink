@@ -1,4 +1,4 @@
-export type UserRole = 'super_admin' | 'vendor' | 'client';
+export type UserRole = 'super_admin' | 'admin' | 'vendor' | 'client';
 
 export interface AppUser {
   id: string;
@@ -17,6 +17,7 @@ export interface AuthContextState {
   isLoaded: boolean;
   isSignedIn: boolean;
   isSuperAdmin: boolean;
+  isAdmin: boolean;
   isVendor: boolean;
   getToken: () => Promise<string | null>;
   signOut: () => Promise<void>;

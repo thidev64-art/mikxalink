@@ -1,12 +1,18 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.16 — Architecture et fondations du frontend TikWiFi (Post-Mission 05.1)
-**Statut :** Fondations techniques et visuelles du frontend opérationnelles, connectées à l'API REST backend v2.15 :
-1. **Stack Frontend moderne et légère :** React 19, TypeScript, Vite 8, Tailwind CSS v3, Lucide React, React Router DOM v7, Clerk React (`@clerk/clerk-react`).
-2. **Architecture modulaire :** Séparation stricte `app/` (routes, protected routes), `components/` (ui, common), `hooks/` (`useAuthUser`, `useApiHealth`), `layouts/` (`AdminLayout`, `VendorLayout`, `AuthLayout`), `pages/` (`LoginPage`, `AdminOverviewPage`, `AdminPlaceholderPage`, `UnauthorizedPage`, `NotFoundPage`), `services/` (`apiClient`, `healthService`), `types/` (auth, api, entities).
-3. **Client API centralisé :** Instance unique `apiClient` configurée via variable d'environnement `VITE_API_URL` (défaut `http://localhost:5000/api/v1`), injection automatique du jeton Bearer Clerk sur chaque requête, typage strict des réponses (`ApiResponse<T>`), et gestion native des codes d'erreur 401, 403, 500 et coupures réseau.
-4. **Authentification & RBAC :** Intégration de Clerk React avec garde de route `ProtectedRoute` (contrôle des rôles `super_admin` et `vendor`), bannière d'information explicite en cas d'absence de clé dans `.env` sans jamais simuler de fausse session ni contourner les contrôles RBAC côté serveur.
-5. **Surveillance en direct de l'infrastructure :** Connexion réelle au endpoint de santé `/api/v1/health` affichant la latence, le statut du serveur Express, de Firestore et de Clerk.
+**Version :** 2.17 — Refonte UX/UI, architecture de navigation et séparation des rôles (Post-Mission 05.2)
+**Statut :** Architecture de navigation et interfaces professionnelles opérationnelles avec séparation stricte des trois profils utilisateurs :
+1. **Séparation des trois profils métier & techniques :**
+   - **Super Admin (Propriétaire Technique & DevOps) :** Espace `/super-admin/*` dédié à la santé système, cartographie des 41 routes d'API REST, audit de sécurité (AES-256-GCM, verrous de concurrence), services d'infrastructure et journal des logs d'erreurs. Aucune donnée commerciale polluante.
+   - **Admin Opérationnel (Gestion Commerciale & Réseau) :** Espace `/admin/*` dédié aux ventes, lots de tickets, forfaits hotspot, points de vente, zones Wi-Fi, commissions, encaissements et suivi opérationnel des routeurs. Zéro endpoints ou codes HTTP techniques.
+   - **Vendeur (Espace Distribution Mobile-First) :** Espace `/vendor/*` restreint à ses points de vente assignés, ses lots physiques, ses tickets en vente, ses commissions et déclarations d'écarts.
+2. **Correction définitive du layout et du défilement (Zéro double scroll) :**
+   - Sidebar 100vh fixe à gauche avec défilement interne indépendant.
+   - Navbar fixe `h-16` en haut de la colonne droite.
+   - Seul le conteneur central de contenu défile verticalement (`overflow-y-auto min-h-0`). Aucun décalage horizontal ni défilement global de page.
+3. **Design System sobre et élégant (inspiré des références THIBSHOP / Chariow) :**
+   - Respect strict de la charte TikWiFi : Blanc `#FFFFFF`, Noir `#171717`, Jaune accent `#FBBF24` (utilisé avec parcimonie), Gris de fond `#F5F5F5`, Bordures douces `#E5E5E5`.
+   - 24 composants UI réutilisables et typés, icônes Lucide React centralisées.
 Build et typecheck 100% verts (`npm run build` et `npm run typecheck`), 28 suites de tests backend et 409 tests réussis.
 **Document de référence principal pour Antigravity**
 

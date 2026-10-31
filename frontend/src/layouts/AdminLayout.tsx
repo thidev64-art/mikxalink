@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Outlet } from 'react-router-dom';
-import { Navbar } from '@/components/common/Navbar';
-import { Sidebar } from '@/components/common/Sidebar';
+import { AppNavbar } from '@/components/common/AppNavbar';
+import { AppSidebar } from '@/components/common/AppSidebar';
 import { ClerkMissingBanner } from '@/components/common/ClerkMissingBanner';
 import { ToastProvider } from '@/components/ui/Toast';
 
@@ -10,25 +10,25 @@ export function AdminLayout(): React.JSX.Element {
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-tikwifi-gray-bg flex flex-col font-sans text-neutral-900 antialiased">
-        {/* Alerte si configuration Clerk incomplète */}
-        <ClerkMissingBanner />
-
-        {/* Barre de navigation supérieure */}
-        <Navbar
-          onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
-          isSidebarOpen={isSidebarOpen}
+      <div className="h-screen w-screen overflow-hidden flex flex-row bg-tikwifi-gray-bg font-sans text-neutral-900 antialiased">
+        {/* Sidebar Admin Opérationnel 100vh fixe */}
+        <AppSidebar
+          role="admin"
+          isOpen={isSidebarOpen}
+          onClose={() => setIsSidebarOpen(false)}
         />
 
-        {/* Corps avec Sidebar et Zone de Contenu */}
-        <div className="flex flex-1 overflow-hidden">
-          <Sidebar
-            isOpen={isSidebarOpen}
-            onClose={() => setIsSidebarOpen(false)}
+        {/* Colonne droite : Navbar fixe + Contenu scrollable */}
+        <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
+          <ClerkMissingBanner />
+          <AppNavbar
+            onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+            isSidebarOpen={isSidebarOpen}
+            title="Espace Gestion & Opérations Commerciales"
           />
 
-          <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-            <div className="max-w-7xl mx-auto">
+          <main className="flex-1 overflow-y-auto min-h-0 p-4 sm:p-6 lg:p-8 bg-tikwifi-gray-bg">
+            <div className="max-w-7xl mx-auto space-y-6">
               <Outlet />
             </div>
           </main>

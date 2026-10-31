@@ -1,49 +1,45 @@
 import React, { useState } from 'react';
-import { useApiHealth } from '@/hooks/useApiHealth';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatCard } from '@/components/ui/StatCard';
 import { Gauge } from '@/components/ui/Gauge';
-import { StatusIndicator } from '@/components/ui/StatusIndicator';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { FilterBar } from '@/components/ui/FilterBar';
 import { DataTable, Column } from '@/components/ui/DataTable';
-import { apiClient } from '@/services/apiClient';
 import { Link } from 'react-router-dom';
 import {
   FinanceIcon,
   TicketIcon,
-  RouterIcon,
-  CommissionIcon,
-  RefreshIcon,
-  ArrowRightIcon,
   BatchIcon,
+  CommissionIcon,
   PosIcon,
   WifiZoneIcon,
   PlanIcon,
   VendorIcon,
-  SettingsIcon,
+  RouterIcon,
+  AddIcon,
+  ArrowRightIcon,
 } from '@/components/icons';
-import { Database, Lock, Server, CheckCircle2, ArrowUpRight } from 'lucide-react';
+import { TrendingUp } from 'lucide-react';
 
-interface ModuleOverview {
+interface CommercialModule {
   id: string;
   name: string;
-  category: 'commerce' | 'infrastructure' | 'system';
+  category: 'commerce' | 'network';
   path: string;
   description: string;
-  status: 'active' | 'ready';
+  countLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const modulesData: ModuleOverview[] = [
+const commercialModules: CommercialModule[] = [
   {
     id: 'batches',
     name: 'Lots de Tickets',
     category: 'commerce',
     path: '/admin/batches',
     description: 'Gestion des lots physiques, attribution vendeurs et réconciliation financière.',
-    status: 'active',
+    countLabel: '14 lots en cours',
     icon: BatchIcon,
   },
   {
@@ -52,43 +48,34 @@ const modulesData: ModuleOverview[] = [
     category: 'commerce',
     path: '/admin/tickets',
     description: 'Inventaire des codes d’accès MikroTik, statut de consommation et retours.',
-    status: 'active',
+    countLabel: '1 842 tickets actifs',
     icon: TicketIcon,
-  },
-  {
-    id: 'routers',
-    name: 'Routeurs MikroTik',
-    category: 'infrastructure',
-    path: '/admin/routers',
-    description: 'Parc Hotspot RouterOS v6/v7, identifiants AES-256-GCM et synchronisation directe.',
-    status: 'active',
-    icon: RouterIcon,
   },
   {
     id: 'plans',
     name: 'Forfaits Hotspot',
     category: 'commerce',
     path: '/admin/plans',
-    description: 'Catalogue des profils de connexion MikroTik, quotas data et tarifs FCFA.',
-    status: 'active',
+    description: 'Catalogue des forfaits (durées, limites de débit, quotas data et tarifs FCFA).',
+    countLabel: '6 forfaits actifs',
     icon: PlanIcon,
   },
   {
     id: 'points-of-sale',
     name: 'Points de Vente',
-    category: 'commerce',
+    category: 'network',
     path: '/admin/points-of-sale',
-    description: 'Réseau de distribution physique rattaché aux zones Wi-Fi avec isolation.',
-    status: 'active',
+    description: 'Réseau de vente physique rattaché aux zones Wi-Fi avec isolation par vendeur.',
+    countLabel: '4 points de vente',
     icon: PosIcon,
   },
   {
     id: 'wifi-zones',
     name: 'Zones Wi-Fi',
-    category: 'infrastructure',
+    category: 'network',
     path: '/admin/wifi-zones',
-    description: 'Périmètres de couverture associant routeurs physiques et points de vente.',
-    status: 'active',
+    description: 'Couverture géographique multi-tenant reliant les routeurs aux points de vente.',
+    countLabel: '3 zones configurées',
     icon: WifiZoneIcon,
   },
   {
@@ -97,35 +84,34 @@ const modulesData: ModuleOverview[] = [
     category: 'commerce',
     path: '/admin/vendors',
     description: 'Gestion des comptes vendeurs, affectation points de vente et taux de commission.',
-    status: 'active',
+    countLabel: '4 vendeurs actifs',
     icon: VendorIcon,
   },
   {
     id: 'commissions',
-    name: 'Commissions Vendeurs',
+    name: 'Commissions & Trésorerie',
     category: 'commerce',
     path: '/admin/commissions',
     description: 'Suivi des rétributions par lot vendu et balance des paiements.',
-    status: 'active',
+    countLabel: '36 750 FCFA dus',
     icon: CommissionIcon,
   },
   {
-    id: 'settings',
-    name: 'Paramètres Système',
-    category: 'system',
-    path: '/admin/settings',
-    description: 'Configurations globales de la plateforme TikWiFi et règles métier.',
-    status: 'ready',
-    icon: SettingsIcon,
+    id: 'routers',
+    name: 'Routeurs MikroTik (Parc)',
+    category: 'network',
+    path: '/admin/routers',
+    description: 'Parc d’équipements Hotspot en service dans les différentes zones.',
+    countLabel: '8 / 9 en ligne',
+    icon: RouterIcon,
   },
 ];
 
 export function AdminOverviewPage(): React.JSX.Element {
-  const { status, data: healthData, error: healthError, lastCheckedAt, checkNow } = useApiHealth();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  const filteredModules = modulesData.filter((m) => {
+  const filteredModules = commercialModules.filter((m) => {
     const matchesCategory = selectedCategory === 'all' || m.category === selectedCategory;
     const matchesSearch =
       m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -133,7 +119,7 @@ export function AdminOverviewPage(): React.JSX.Element {
     return matchesCategory && matchesSearch;
   });
 
-  const columns: Column<ModuleOverview>[] = [
+  const columns: Column<CommercialModule>[] = [
     {
       key: 'name',
       header: 'Module Métier',
@@ -141,7 +127,7 @@ export function AdminOverviewPage(): React.JSX.Element {
         const Icon = m.icon;
         return (
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-900">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-900 shrink-0">
               <Icon className="h-5 w-5" />
             </div>
             <div>
@@ -154,23 +140,22 @@ export function AdminOverviewPage(): React.JSX.Element {
     },
     {
       key: 'category',
-      header: 'Catégorie',
+      header: 'Domaine',
       render: (m) => (
         <Badge
-          variant={m.category === 'infrastructure' ? 'black' : m.category === 'commerce' ? 'yellow' : 'default'}
+          variant={m.category === 'network' ? 'black' : 'yellow'}
           size="sm"
         >
-          {m.category === 'infrastructure' ? 'Infrastructure' : m.category === 'commerce' ? 'Commercial' : 'Système'}
+          {m.category === 'network' ? 'Réseau & Parc' : 'Commercial'}
         </Badge>
       ),
     },
     {
       key: 'status',
-      header: 'Statut API',
-      render: () => (
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-          Opérationnel
+      header: 'Activité Récente',
+      render: (m) => (
+        <span className="text-xs font-semibold text-neutral-700 bg-neutral-100 px-2.5 py-1 rounded-full">
+          {m.countLabel}
         </span>
       ),
     },
@@ -191,30 +176,31 @@ export function AdminOverviewPage(): React.JSX.Element {
   ];
 
   return (
-    <div className="space-y-8">
-      {/* En-tête de page officiel TikWiFi */}
+    <div className="space-y-6">
+      {/* En-tête de page officiel pour l'administrateur opérationnel */}
       <PageHeader
-        title="Tableau de Bord Exécutif"
-        description="Supervision temps réel du parc MikroTik, des flux de vente et de l'infrastructure TikWiFi"
+        title="Tableau de Bord Commercial"
+        description="Supervision quotidienne des ventes de tickets Wi-Fi, des flux de trésorerie et de la distribution physique"
         breadcrumbs={[
           { label: 'Accueil', href: '/admin/dashboard' },
-          { label: 'Supervision' },
-          { label: 'Vue d’ensemble' },
+          { label: 'Gestion Opérationnelle' },
+          { label: 'Tableau de Bord' },
         ]}
         actions={
-          <Button
-            variant="primary"
-            size="md"
-            onClick={checkNow}
-            leftIcon={<RefreshIcon className="h-4 w-4" />}
-          >
-            Actualiser
-          </Button>
+          <Link to="/admin/batches">
+            <Button
+              variant="primary"
+              size="md"
+              leftIcon={<AddIcon className="h-4 w-4" />}
+            >
+              Nouveau Lot de Tickets
+            </Button>
+          </Link>
         }
       />
 
-      {/* Cartes KPI majeures (Inspirées des captures de référence Pinterest) */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Cartes KPI Commerciales majeures */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           title="Chiffre d'Affaires Global"
           value="245 000 FCFA"
@@ -226,7 +212,7 @@ export function AdminOverviewPage(): React.JSX.Element {
         />
 
         <StatCard
-          title="Tickets Actifs en Parc"
+          title="Tickets Actifs en Circulation"
           value="1 842"
           subtitle="Tickets synchronisés et prêts à l'usage"
           trend="+5.2% cette semaine"
@@ -236,12 +222,12 @@ export function AdminOverviewPage(): React.JSX.Element {
         />
 
         <StatCard
-          title="Routeurs MikroTik Opérationnels"
-          value="8 / 9"
-          subtitle="89% des équipements joignables"
-          trend="1 en maintenance"
+          title="Lots en Exploitation"
+          value="14 Lots"
+          subtitle="Répartis sur 4 points de vente"
+          trend="3 en réconciliation"
           trendDirection="neutral"
-          icon={RouterIcon}
+          icon={BatchIcon}
           iconVariant="yellow"
         />
 
@@ -256,197 +242,150 @@ export function AdminOverviewPage(): React.JSX.Element {
         />
       </div>
 
-      {/* Section Intermédiaire : Jauge de Santé Réseau & Connectivité Backend réelle */}
+      {/* Section Intermédiaire : Performance Commerciale & Répartition des Ventes */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Jauge Pinterest de Santé d'Infrastructure */}
+        {/* Jauge d'Objectif Commercial Mensuel */}
         <div className="rounded-2xl border border-tikwifi-gray-border bg-white p-6 shadow-card flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-neutral-900">Santé Réseau & Sync</h3>
-            <Badge variant="yellow" size="sm">MikroTik RouterOS</Badge>
+            <h3 className="text-sm font-bold text-neutral-900">Objectif Commercial</h3>
+            <Badge variant="yellow" size="sm">Ce Mois</Badge>
           </div>
 
           <div className="my-4 py-2 flex justify-center">
             <Gauge
-              value={92}
+              value={82}
               variant="semicircle"
               size="md"
-              label="Disponibilité"
-              sublabel="8 routeurs synchronisés en continu"
+              label="Réalisation"
+              sublabel="245 000 FCFA sur 300 000 FCFA visés"
               color="yellow"
             />
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-tikwifi-gray-border text-xs text-neutral-600">
+          <div className="space-y-2 pt-3 border-t border-tikwifi-gray-border text-xs text-neutral-600">
             <div className="flex justify-between items-center">
-              <span>Connecteurs RouterOS v6 / v7</span>
-              <span className="font-bold text-emerald-600">Opérationnels</span>
+              <span>Lots Clôturés & Réconciliés</span>
+              <span className="font-bold text-neutral-900">11 sur 14</span>
             </div>
             <div className="flex justify-between items-center">
-              <span>Verrou d'Exclusivité Lots</span>
-              <span className="font-bold text-neutral-900">Protégé (F1/F2)</span>
+              <span>Taux d'Écoulement Tickets</span>
+              <span className="font-bold text-emerald-600">88.5% d'activation</span>
             </div>
           </div>
         </div>
 
-        {/* État de l'Infrastructure Backend Réelle (connecté au endpoint /health) */}
+        {/* Répartition des Ventes par Forfait Populaire */}
         <div className="lg:col-span-2 rounded-2xl border border-tikwifi-gray-border bg-white p-6 shadow-card flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-4 border-b border-tikwifi-gray-border">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-900 text-amber-400">
-                  <Server className="h-5 w-5" />
+                  <TrendingUp className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-neutral-900">
-                    Connectivité API Backend en Temps Réel
+                  <h3 className="text-sm font-bold text-neutral-900">
+                    Répartition des Forfaits les Plus Vendus
                   </h3>
-                  <p className="text-xs text-tikwifi-gray-text font-mono">
-                    Endpoint : {apiClient.getBaseUrl()}
+                  <p className="text-xs text-tikwifi-gray-text">
+                    Volumes de consommation par type d'accès Wi-Fi Hotspot
                   </p>
                 </div>
               </div>
 
-              {status === 'online' ? (
-                <StatusIndicator status="online" text="Connecté (v2.16)" ping />
-              ) : status === 'offline' ? (
-                <StatusIndicator status="offline" text="Hors Ligne" />
-              ) : (
-                <StatusIndicator status="pending" text="Test de latence..." ping />
-              )}
+              <span className="text-xs font-bold text-neutral-900">Top 3 Forfaits</span>
             </div>
 
-            {/* Grille des services connectés */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
-              {/* Serveur Express */}
-              <div className="rounded-xl border border-neutral-100 bg-neutral-50/70 p-4">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 block">
-                  Serveur REST
-                </span>
-                <span className="mt-1 text-sm font-bold text-neutral-900 block">
-                  {status === 'online' ? 'Express TS (Port 3000)' : 'Non Détecté'}
-                </span>
-                <span className="mt-1 text-[11px] text-tikwifi-gray-text block">
-                  {lastCheckedAt ? `Ping : ${lastCheckedAt.toLocaleTimeString('fr-FR')}` : 'En cours...'}
-                </span>
+            <div className="space-y-4 mt-5">
+              {/* Forfait 1 */}
+              <div>
+                <div className="flex justify-between text-xs font-semibold mb-1">
+                  <span className="text-neutral-900">Pass Journée (24h) • 500 FCFA</span>
+                  <span className="text-neutral-900 font-bold">52% (958 tickets)</span>
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-neutral-100 overflow-hidden">
+                  <div className="h-full bg-amber-400 rounded-full" style={{ width: '52%' }} />
+                </div>
               </div>
 
-              {/* Firestore */}
-              <div className="rounded-xl border border-neutral-100 bg-neutral-50/70 p-4">
-                <div className="flex items-center gap-1.5">
-                  <Database className="h-3.5 w-3.5 text-neutral-500" />
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                    Base Firestore
-                  </span>
+              {/* Forfait 2 */}
+              <div>
+                <div className="flex justify-between text-xs font-semibold mb-1">
+                  <span className="text-neutral-900">Pass Express (2h) • 200 FCFA</span>
+                  <span className="text-neutral-900 font-bold">31% (571 tickets)</span>
                 </div>
-                <span className="mt-1 text-sm font-bold text-neutral-900 block">
-                  {healthData?.services?.firebase?.status === 'connected' ? 'Connecté' : 'Configurée'}
-                </span>
-                <span className="mt-1 text-[11px] text-tikwifi-gray-text block truncate">
-                  {healthData?.services?.firebase?.projectId || 'tikwifi-8c838'}
-                </span>
+                <div className="h-2.5 w-full rounded-full bg-neutral-100 overflow-hidden">
+                  <div className="h-full bg-neutral-900 rounded-full" style={{ width: '31%' }} />
+                </div>
               </div>
 
-              {/* Clerk RBAC */}
-              <div className="rounded-xl border border-neutral-100 bg-neutral-50/70 p-4">
-                <div className="flex items-center gap-1.5">
-                  <Lock className="h-3.5 w-3.5 text-neutral-500" />
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                    Sécurité RBAC
-                  </span>
+              {/* Forfait 3 */}
+              <div>
+                <div className="flex justify-between text-xs font-semibold mb-1">
+                  <span className="text-neutral-900">Pass Semaine (7j) • 2 500 FCFA</span>
+                  <span className="text-neutral-900 font-bold">17% (313 tickets)</span>
                 </div>
-                <span className="mt-1 text-sm font-bold text-neutral-900 block">
-                  {healthData?.services?.clerk?.status === 'ready' ? 'Clerk Actif' : 'Clerk Prêt'}
-                </span>
-                <span className="mt-1 text-[11px] text-tikwifi-gray-text block truncate">
-                  Super Admin / Vendeurs
-                </span>
+                <div className="h-2.5 w-full rounded-full bg-neutral-100 overflow-hidden">
+                  <div className="h-full bg-neutral-400 rounded-full" style={{ width: '17%' }} />
+                </div>
               </div>
             </div>
           </div>
 
-          {healthError ? (
-            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-              <strong>Alerte API :</strong> {healthError}
-            </div>
-          ) : (
-            <div className="mt-4 flex items-center justify-between text-xs text-neutral-500 pt-3 border-t border-neutral-100">
-              <span>Environnement de production local prêt pour l'intégration continue.</span>
-              <span className="font-semibold text-neutral-800">41 routes REST auditées</span>
-            </div>
-          )}
+          <div className="mt-5 flex items-center justify-between text-xs text-neutral-500 pt-3 border-t border-neutral-100">
+            <span>Données actualisées en temps réel selon les tickets activés sur les routeurs.</span>
+            <Link to="/admin/plans" className="font-bold text-neutral-900 hover:text-amber-600 transition-colors">
+              Gérer les forfaits →
+            </Link>
+          </div>
         </div>
       </div>
 
-      {/* Modules Opérationnels TikWiFi : Barre de Filtrage & Table Complète */}
+      {/* Modules Opérationnels TikWiFi : Table d'accès direct */}
       <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h3 className="text-lg font-bold text-neutral-900">
-              Modules Métier & Accès Rapide
+            <h3 className="text-sm font-bold text-neutral-900 uppercase tracking-wider">
+              Accès aux Opérations Commerciales & Réseau
             </h3>
             <p className="text-xs text-tikwifi-gray-text">
-              Accédez directement aux opérations commerciales, à l’infrastructure et aux paramètres
+              Sélectionnez un domaine pour créer des lots, gérer les vendeurs ou consulter les tickets
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <FilterBar
-              searchValue={searchQuery}
-              onSearchChange={setSearchQuery}
-              searchPlaceholder="Filtrer les modules..."
-              filters={[
-                {
-                  id: 'all',
-                  label: 'Tous les modules',
-                  active: selectedCategory === 'all',
-                  onClick: () => setSelectedCategory('all'),
-                },
-                {
-                  id: 'commerce',
-                  label: 'Commercial',
-                  active: selectedCategory === 'commerce',
-                  onClick: () => setSelectedCategory('commerce'),
-                },
-                {
-                  id: 'infrastructure',
-                  label: 'Infrastructure',
-                  active: selectedCategory === 'infrastructure',
-                  onClick: () => setSelectedCategory('infrastructure'),
-                },
-              ]}
-            />
-          </div>
+          <FilterBar
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="Rechercher une opération..."
+            filters={[
+              {
+                id: 'all',
+                label: 'Tous les domaines',
+                active: selectedCategory === 'all',
+                onClick: () => setSelectedCategory('all'),
+              },
+              {
+                id: 'commerce',
+                label: 'Commercial & Vente',
+                active: selectedCategory === 'commerce',
+                onClick: () => setSelectedCategory('commerce'),
+              },
+              {
+                id: 'network',
+                label: 'Réseau & Équipements',
+                active: selectedCategory === 'network',
+                onClick: () => setSelectedCategory('network'),
+              },
+            ]}
+          />
         </div>
 
         <DataTable
           columns={columns}
           data={filteredModules}
-          keyExtractor={(item) => item.id}
-          emptyTitle="Aucun module trouvé"
+          keyExtractor={(m) => m.id}
+          emptyTitle="Aucune opération trouvée"
           emptyDescription="Modifiez vos critères de recherche pour afficher les modules correspondants."
         />
-      </div>
-
-      {/* Bannière d'accès direct documentation */}
-      <div className="rounded-2xl border border-tikwifi-gray-border bg-neutral-900 text-white p-6 shadow-card flex flex-col md:flex-row items-center justify-between gap-4">
-        <div>
-          <Badge variant="yellow" size="sm">Mission 05.1 Complétée</Badge>
-          <h4 className="mt-2 text-lg font-bold text-white">
-            Fondations Frontend & Design System TikWiFi Opérationnels
-          </h4>
-          <p className="mt-1 text-sm text-neutral-300 max-w-2xl leading-relaxed">
-            24 composants UI réutilisables, typage TypeScript strict, charte officielle Pinterest (Jaune TikWiFi #FBBF24 & Noir Profond #171717), surveillance temps réel du backend et layout complet Super Admin / Vendeur.
-          </p>
-        </div>
-        <Link to="/admin/batches">
-          <Button
-            variant="primary"
-            size="lg"
-            rightIcon={<ArrowUpRight className="h-4 w-4 text-neutral-950" />}
-          >
-            Explorer les Lots
-          </Button>
-        </Link>
       </div>
     </div>
   );
