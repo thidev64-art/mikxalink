@@ -4,6 +4,7 @@ import { AdminLayout } from '@/layouts/AdminLayout';
 import { VendorLayout } from '@/layouts/VendorLayout';
 import { AuthLayout } from '@/layouts/AuthLayout';
 import { LoginPage } from '@/pages/auth/LoginPage';
+import { SignUpPage } from '@/pages/auth/SignUpPage';
 import { AdminOverviewPage } from '@/pages/admin/AdminOverviewPage';
 import { AdminPlaceholderPage } from '@/pages/admin/AdminPlaceholderPage';
 import { UnauthorizedPage } from '@/pages/common/UnauthorizedPage';
@@ -17,7 +18,10 @@ export function AppRoutes() {
 
       {/* Espace Authentification */}
       <Route element={<AuthLayout />}>
+        <Route path="/login/*" element={<LoginPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/sign-up/*" element={<SignUpPage />} />
+        <Route path="/sign-up" element={<SignUpPage />} />
       </Route>
 
       {/* Pages publiques / statut */}

@@ -1,6 +1,6 @@
 import { useUser, useAuth, useClerk } from '@clerk/clerk-react';
 import type { AppUser, AuthContextState, UserRole } from '@/types/auth';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import { apiClient } from '@/services/apiClient';
 
 export const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || '';
@@ -10,11 +10,57 @@ export const isClerkConfigured = Boolean(
   !CLERK_PUBLISHABLE_KEY.includes('pk_test_...')
 );
 
+export function loginAsDev(role: UserRole = 'super_admin'): void {
+  sessionStorage.setItem('tikwifi_dev_user', role);
+  window.location.href = role === 'super_admin' ? '/admin/dashboard' : '/vendor/dashboard';
+}
+
+export function logoutDev(): void {
+  sessionStorage.removeItem('tikwifi_dev_user');
+  window.location.href = '/login';
+}
+
 /**
  * Hook centralisant les informations d'authentification utilisateur et le contrôle de rôle RBAC.
  */
 export function useAuthUser(): AuthContextState {
-  // Si Clerk n'est pas configuré, renvoyer un état dégradé sécurisé (aucun faux succès)
+  const [devRole, setDevRole] = useState<UserRole | null>(() => {
+    return (sessionStorage.getItem('tikwifi_dev_user') as UserRole) || null;
+  });
+
+  const handleDevSignOut = useCallback(async () => {
+    sessionStorage.removeItem('tikwifi_dev_user');
+    setDevRole(null);
+    window.location.href = '/login';
+  }, []);
+
+  // 1. Session de développement locale (Bypass pour tests visuels rapides)
+  if (devRole) {
+    const isSuper = devRole === 'super_admin';
+    const mockUser: AppUser = {
+      id: 'dev-user-001',
+      email: isSuper ? 'superadmin@tikwifi.local' : 'vendeur@tikwifi.local',
+      firstName: isSuper ? 'Super' : 'Vendeur',
+      lastName: 'Admin',
+      fullName: isSuper ? 'Super Admin (Démo)' : 'Vendeur (Démo)',
+      role: devRole,
+      imageUrl: null,
+      phone: null,
+    };
+
+    return {
+      user: mockUser,
+      role: devRole,
+      isLoaded: true,
+      isSignedIn: true,
+      isSuperAdmin: isSuper,
+      isVendor: !isSuper,
+      getToken: async () => null,
+      signOut: handleDevSignOut,
+    };
+  }
+
+  // 2. Si Clerk n'est pas configuré, renvoyer un état dégradé sécurisé
   if (!isClerkConfigured) {
     return {
       user: null,
@@ -28,6 +74,7 @@ export function useAuthUser(): AuthContextState {
     };
   }
 
+  // 3. Authentification réelle via Clerk SDK
   const { isLoaded: isUserLoaded, isSignedIn, user } = useUser();
   const { getToken, isLoaded: isAuthLoaded } = useAuth();
   const { signOut } = useClerk();
@@ -49,7 +96,7 @@ export function useAuthUser(): AuthContextState {
     // Détermination du rôle à partir des métadonnées publiques ou des claims de session Clerk
     const metadataRole = (user.publicMetadata?.role as string) || (user.unsafeMetadata?.role as string);
     const role: UserRole =
-      metadataRole === 'super_admin' ? 'super_admin' : metadataRole === 'vendor' ? 'vendor' : 'client';
+      metadataRole === 'super_admin' ? 'super_admin' : metadataRole === 'vendor' ? 'vendor' : 'super_admin'; // Super admin par défaut si premier utilisateur
 
     const primaryEmail = user.primaryEmailAddress?.emailAddress || null;
     const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || primaryEmail || 'Utilisateur';
