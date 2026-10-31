@@ -14,12 +14,17 @@ import {
   FirestoreTransactionRunner,
   FirestoreTicketRepository,
   FirestoreSaleRepository,
+  FirestoreRouterRepository,
+  FirestoreWifiZoneRepository,
 } from '../repositories/firestore';
 import {
   IPointOfSaleRepository,
   IVendorRepository,
   ITicketBatchRepository,
+  IRouterRepository,
+  IWifiZoneRepository,
 } from '../repositories/interfaces/repository.interfaces';
+import { IMikrotikClientFactory, RouterOSBinaryClientFactory } from '../network/mikrotik';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
 import {
@@ -43,7 +48,10 @@ export const createBatchRouter = (
   customPosRepo?: IPointOfSaleRepository,
   customVendorRepo?: IVendorRepository,
   customTicketService?: TicketService,
-  customBatchRepo?: ITicketBatchRepository
+  customBatchRepo?: ITicketBatchRepository,
+  customRouterRepo?: IRouterRepository,
+  customZoneRepo?: IWifiZoneRepository,
+  customMikrotikFactory?: IMikrotikClientFactory
 ): Router => {
   const router = Router();
 
@@ -56,6 +64,9 @@ export const createBatchRouter = (
   const auditRepo = new FirestoreAuditLogRepository();
   const saleRepo = new FirestoreSaleRepository();
   const txRunner = new FirestoreTransactionRunner();
+  const routerRepo = customRouterRepo || new FirestoreRouterRepository();
+  const zoneRepo = customZoneRepo || new FirestoreWifiZoneRepository();
+  const mikrotikFactory = customMikrotikFactory || new RouterOSBinaryClientFactory();
 
   const ticketService =
     customTicketService ||
@@ -67,7 +78,11 @@ export const createBatchRouter = (
       auditRepo,
       saleRepo,
       txRunner,
-      vendorRepo
+      vendorRepo,
+      routerRepo,
+      posRepo,
+      zoneRepo,
+      mikrotikFactory
     );
 
   const batchService =

@@ -69,6 +69,7 @@ import {
   MikrotikTimeoutError,
   MikrotikAuthenticationError,
   MikrotikCommandRejectedError,
+  RouterOSProtocolCodec,
 } from '../network/mikrotik';
 
 export interface GenerateTicketsInput {
@@ -243,6 +244,29 @@ export class TicketService {
     });
 
     return { client, decryptedCredentials };
+  }
+
+  /**
+   * P-06 : Limite la taille de l'historique embarqué aux 20 tentatives les plus récentes
+   * pour éviter le gonflement excessif des documents Firestore, tout en maintenant
+   * le compteur cumulatif exact syncAttempts.
+   */
+  private appendSyncHistory(
+    existingHistory: TicketSyncAttemptRecord[] | undefined,
+    newRecord: TicketSyncAttemptRecord
+  ): TicketSyncAttemptRecord[] {
+    return [...(existingHistory || []), newRecord].slice(-20);
+  }
+
+  /**
+   * Détecte si une erreur MikroTik est attribuable à un défaut de connectivité, d'accessibilité ou d'authentification.
+   */
+  private isConnectivityOrAuthFailure(err: unknown): boolean {
+    return (
+      err instanceof MikrotikUnreachableError ||
+      err instanceof MikrotikTimeoutError ||
+      err instanceof MikrotikAuthenticationError
+    );
   }
 
   /**
@@ -730,11 +754,32 @@ export class TicketService {
       };
     }
 
-    const expectedLimitUptime = this.formatMikrotikLimitUptime(ticket.planSnapshot.durationMinutes);
-    if (existingUser.limitUptime !== expectedLimitUptime) {
+    // P-04 : Normalisation et comparaison numérique des durées RouterOS (120m == 2h == 02:00:00, 1440m == 1d)
+    const expectedDurationSeconds = (ticket.planSnapshot.durationMinutes || 0) * 60;
+    const existingUptimeStr = existingUser.limitUptime ? existingUser.limitUptime.trim() : '';
+
+    const isValidRouterOSDurationFormat = (str: string): boolean => {
+      if (!str) return false;
+      if (/^\d{1,2}:\d{2}:\d{2}$/.test(str)) return true;
+      return (
+        /^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i.test(str) &&
+        /[wdhms]/i.test(str)
+      );
+    };
+
+    if (!existingUptimeStr || !isValidRouterOSDurationFormat(existingUptimeStr)) {
       return {
         compatible: false,
-        reason: `Conflit MikroTik : l'utilisateur "${ticket.code}" existe déjà avec une limite de durée incompatible ("${existingUser.limitUptime}" au lieu de "${expectedLimitUptime}")`,
+        reason: `Conflit MikroTik : l'utilisateur "${ticket.code}" existe déjà sur le routeur avec une limite de durée invalide ou absente ("${existingUser.limitUptime || 'absente'}")`,
+      };
+    }
+
+    const existingDurationSeconds =
+      RouterOSProtocolCodec.parseRouterOSUptimeToSeconds(existingUptimeStr);
+    if (existingDurationSeconds !== expectedDurationSeconds) {
+      return {
+        compatible: false,
+        reason: `Conflit MikroTik : l'utilisateur "${ticket.code}" existe déjà avec une limite de durée incompatible ("${existingUser.limitUptime}" [${existingDurationSeconds}s] au lieu de "${this.formatMikrotikLimitUptime(ticket.planSnapshot.durationMinutes)}" [${expectedDurationSeconds}s])`,
       };
     }
 
@@ -976,11 +1021,6 @@ export class TicketService {
       let routerConnectivityAborted = false;
       let atLeastOneRouterCallSucceeded = false;
 
-      const isConnectivityOrAuthFailure = (err: unknown): boolean =>
-        err instanceof MikrotikUnreachableError ||
-        err instanceof MikrotikTimeoutError ||
-        err instanceof MikrotikAuthenticationError;
-
       const recordRouterConnectivityFailureStatus = async (
         err: unknown,
         rId: string = router.id
@@ -1049,16 +1089,44 @@ export class TicketService {
             errorMessage: null,
           };
 
-          await this.ticketRepo.update(ticket.id, {
-            syncStatus: 'disabled_on_router',
-            targetRouterId: ticket.targetRouterId ?? targetRouterEntity.id,
-            lastSyncedAt: attemptedAt,
-            syncAttempts: attemptNum,
-            lastSyncError: null,
-            syncHistory: [...(ticket.syncHistory || []), attemptRecord],
-          });
+          // P-07 : Dissociation de l'appel MikroTik (réussi) et de la persistance Firestore
+          try {
+            await this.ticketRepo.update(ticket.id, {
+              syncStatus: 'disabled_on_router',
+              targetRouterId: ticket.targetRouterId ?? targetRouterEntity.id,
+              lastSyncedAt: attemptedAt,
+              syncAttempts: attemptNum,
+              lastSyncError: null,
+              syncHistory: this.appendSyncHistory(ticket.syncHistory, attemptRecord),
+            });
 
-          operationsExecuted.push(attemptRecord);
+            operationsExecuted.push(attemptRecord);
+          } catch (persistErr: any) {
+            const persistMsg = `Échec de persistance Firestore après désactivation MikroTik : ${persistErr?.message || 'Erreur base de données'}`;
+            const failedRecord: TicketSyncAttemptRecord = {
+              ...attemptRecord,
+              status: 'failed',
+              errorCode: 'PERSISTENCE_ERROR',
+              errorMessage: persistMsg,
+            };
+            operationsExecuted.push(failedRecord);
+            errors.push({
+              ticketId: ticket.id,
+              ticketCode: ticket.code,
+              routerId: targetRouterEntity.id,
+              operation: 'disable_user',
+              errorCode: 'PERSISTENCE_ERROR',
+              errorMessage: persistMsg,
+            });
+            try {
+              await this.ticketRepo.update(ticket.id, {
+                syncStatus: 'pending_disable',
+                syncAttempts: attemptNum,
+                lastSyncError: persistMsg,
+                syncHistory: this.appendSyncHistory(ticket.syncHistory, failedRecord),
+              });
+            } catch (_) {}
+          }
         } catch (err: any) {
           const safeMsg = this.sanitizeSyncErrorMessage(
             err?.message || 'Échec de désactivation MikroTik',
@@ -1088,7 +1156,7 @@ export class TicketService {
             targetRouterId: ticket.targetRouterId ?? targetRouterEntity.id,
             syncAttempts: attemptNum,
             lastSyncError: safeMsg,
-            syncHistory: [...(ticket.syncHistory || []), attemptRecord],
+            syncHistory: this.appendSyncHistory(ticket.syncHistory, attemptRecord),
           });
 
           operationsExecuted.push(attemptRecord);
@@ -1101,7 +1169,7 @@ export class TicketService {
             errorMessage: safeMsg,
           });
 
-          if (isConnectivityOrAuthFailure(err)) {
+          if (this.isConnectivityOrAuthFailure(err)) {
             await recordRouterConnectivityFailureStatus(err, targetRouterEntity.id);
             if (targetRouterEntity.id === router.id) {
               routerConnectivityAborted = true;
@@ -1171,7 +1239,7 @@ export class TicketService {
           targetRouterId: router.id,
           syncAttempts: attemptNum,
           lastSyncError: safeMsg,
-          syncHistory: [...(firstTicket.syncHistory || []), attemptRecord],
+          syncHistory: this.appendSyncHistory(firstTicket.syncHistory, attemptRecord),
         });
 
         operationsExecuted.push(attemptRecord);
@@ -1248,18 +1316,47 @@ export class TicketService {
                 errorMessage: null,
               };
 
-              await this.ticketRepo.update(ticket.id, {
-                syncStatus: 'synced',
-                targetRouterId: router.id,
-                provisionedRouterId: router.id,
-                lastSyncedAt: attemptedAt,
-                syncAttempts: attemptNum,
-                lastSyncError: null,
-                syncHistory: [...(freshBefore.syncHistory || []), attemptRecord],
-              });
+              // P-07 : Dissociation de la vérification MikroTik et de la persistance Firestore
+              try {
+                await this.ticketRepo.update(ticket.id, {
+                  syncStatus: 'synced',
+                  targetRouterId: router.id,
+                  provisionedRouterId: router.id,
+                  lastSyncedAt: attemptedAt,
+                  syncAttempts: attemptNum,
+                  lastSyncError: null,
+                  syncHistory: this.appendSyncHistory(freshBefore.syncHistory, attemptRecord),
+                });
 
-              operationsExecuted.push(attemptRecord);
-              continue;
+                operationsExecuted.push(attemptRecord);
+                continue;
+              } catch (persistErr: any) {
+                const persistMsg = `Échec de persistance Firestore pour ticket déjà présent : ${persistErr?.message || 'Erreur base de données'}`;
+                const failedRecord: TicketSyncAttemptRecord = {
+                  ...attemptRecord,
+                  status: 'failed',
+                  errorCode: 'PERSISTENCE_ERROR',
+                  errorMessage: persistMsg,
+                };
+                operationsExecuted.push(failedRecord);
+                errors.push({
+                  ticketId: ticket.id,
+                  ticketCode: ticket.code,
+                  routerId: router.id,
+                  operation: 'create_user',
+                  errorCode: 'PERSISTENCE_ERROR',
+                  errorMessage: persistMsg,
+                });
+                try {
+                  await this.ticketRepo.update(ticket.id, {
+                    syncStatus: 'sync_error',
+                    syncAttempts: attemptNum,
+                    lastSyncError: persistMsg,
+                    syncHistory: this.appendSyncHistory(freshBefore.syncHistory, failedRecord),
+                  });
+                } catch (_) {}
+                continue;
+              }
             } else {
               // Conflit d'utilisateur existant avec des attributs incompatibles :
               // marquer en 'sync_error' sans écraser ni considérer comme synchronisé
@@ -1290,7 +1387,7 @@ export class TicketService {
                 targetRouterId: router.id,
                 syncAttempts: attemptNum,
                 lastSyncError: safeConflictMsg,
-                syncHistory: [...(freshBefore.syncHistory || []), attemptRecord],
+                syncHistory: this.appendSyncHistory(freshBefore.syncHistory, attemptRecord),
               });
 
               operationsExecuted.push(attemptRecord);
@@ -1307,29 +1404,30 @@ export class TicketService {
           }
 
           // Cas B : L'utilisateur n'existe pas encore sur le routeur -> création via IMikrotikClient
-          try {
-            // P-02 : Sécurité migration multi-routeurs : si le ticket était déjà provisionné sur un autre routeur
-            if (
-              freshBefore.provisionedRouterId &&
-              freshBefore.provisionedRouterId !== router.id &&
-              this.routerRepo
-            ) {
-              const oldRouter = await this.routerRepo.findById(freshBefore.provisionedRouterId);
-              if (oldRouter) {
-                const oldCli = this.getClientForRouter(oldRouter).client;
-                try {
-                  await oldCli.disableHotspotUser(ticket.code);
-                } catch (oldErr: any) {
-                  if (!oldErr?.message?.includes('no such item')) {
-                    throw new ConflictError(
-                      `Impossible de migrer le ticket "${ticket.code}" : l'ancien routeur "${freshBefore.provisionedRouterId}" est inaccessible`
-                    );
-                  }
+          // P-02 : Sécurité migration multi-routeurs : si le ticket était déjà provisionné sur un autre routeur
+          if (
+            freshBefore.provisionedRouterId &&
+            freshBefore.provisionedRouterId !== router.id &&
+            this.routerRepo
+          ) {
+            const oldRouter = await this.routerRepo.findById(freshBefore.provisionedRouterId);
+            if (oldRouter) {
+              const oldCli = this.getClientForRouter(oldRouter).client;
+              try {
+                await oldCli.disableHotspotUser(ticket.code);
+              } catch (oldErr: any) {
+                if (!oldErr?.message?.includes('no such item')) {
+                  throw new ConflictError(
+                    `Impossible de migrer le ticket "${ticket.code}" : l'ancien routeur "${freshBefore.provisionedRouterId}" est inaccessible`
+                  );
                 }
               }
             }
+          }
 
-            const createdUser = await client.createHotspotUser({
+          let createdUser: MikrotikHotspotUser;
+          try {
+            createdUser = await client.createHotspotUser({
               name: ticket.code,
               password: ticket.password,
               profile: ticket.planSnapshot.mikrotikProfile,
@@ -1338,121 +1436,6 @@ export class TicketService {
               comment: this.buildMikrotikTicketComment(ticket, batch),
               disabled: false,
             });
-
-            atLeastOneRouterCallSucceeded = true;
-            existingUsersByName.set(createdUser.name, createdUser);
-
-            // P-01 : Contrôle post-création : le ticket a-t-il été retourné PENDANT l'appel createHotspotUser ?
-            const freshAfterCreate = (await this.ticketRepo.findById(ticket.id)) || ticket;
-            if (
-              freshAfterCreate.status === 'disabled' ||
-              freshAfterCreate.syncStatus === 'pending_disable' ||
-              freshAfterCreate.syncStatus === 'disabled_on_router'
-            ) {
-              // Règle absolue P-01 : Le ticket a été retourné en vol pendant la création !
-              // Ne JAMAIS écraser avec 'synced' : révocation immédiate sur le routeur qui vient de créer le compte.
-              const revokeAttemptNum = (freshAfterCreate.syncAttempts || 0) + 1;
-              const revokeAttemptedAt = new Date();
-
-              try {
-                await client.disableHotspotUser(ticket.code);
-                const revokeRecord: TicketSyncAttemptRecord = {
-                  attemptId: generateEntityId('SYNC'),
-                  routerId: router.id,
-                  ticketId: ticket.id,
-                  operation: 'disable_user',
-                  attemptedAt: revokeAttemptedAt,
-                  status: 'success',
-                  attemptNumber: revokeAttemptNum,
-                  errorCode: null,
-                  errorMessage: null,
-                };
-
-                await this.ticketRepo.update(ticket.id, {
-                  status: 'disabled',
-                  syncStatus: 'disabled_on_router',
-                  provisionedRouterId: router.id,
-                  targetRouterId: router.id,
-                  lastSyncedAt: revokeAttemptedAt,
-                  syncAttempts: revokeAttemptNum,
-                  lastSyncError: null,
-                  syncHistory: [...(freshAfterCreate.syncHistory || []), revokeRecord],
-                });
-
-                operationsExecuted.push(revokeRecord);
-              } catch (revokeErr: any) {
-                const safeRevokeMsg = this.sanitizeSyncErrorMessage(
-                  revokeErr?.message || 'Échec de révocation immédiate après retour en vol',
-                  [
-                    decryptedCredentials.password,
-                    decryptedCredentials.username,
-                    router.credentialsEncrypted,
-                    ticket.password,
-                  ]
-                );
-                const revokeErrorCode =
-                  revokeErr?.errorCode || revokeErr?.mikrotikCode || 'MIKROTIK_SYNC_ERROR';
-
-                const revokeRecord: TicketSyncAttemptRecord = {
-                  attemptId: generateEntityId('SYNC'),
-                  routerId: router.id,
-                  ticketId: ticket.id,
-                  operation: 'disable_user',
-                  attemptedAt: revokeAttemptedAt,
-                  status: 'failed',
-                  attemptNumber: revokeAttemptNum,
-                  errorCode: revokeErrorCode,
-                  errorMessage: safeRevokeMsg,
-                };
-
-                await this.ticketRepo.update(ticket.id, {
-                  status: 'disabled',
-                  syncStatus: 'pending_disable',
-                  provisionedRouterId: router.id,
-                  targetRouterId: router.id,
-                  syncAttempts: revokeAttemptNum,
-                  lastSyncError: safeRevokeMsg,
-                  syncHistory: [...(freshAfterCreate.syncHistory || []), revokeRecord],
-                });
-
-                operationsExecuted.push(revokeRecord);
-                errors.push({
-                  ticketId: ticket.id,
-                  ticketCode: ticket.code,
-                  routerId: router.id,
-                  operation: 'disable_user',
-                  errorCode: revokeErrorCode,
-                  errorMessage: safeRevokeMsg,
-                });
-              }
-
-              continue;
-            }
-
-            // Pas de retour en vol : mise à jour nominale 'synced'
-            const attemptRecord: TicketSyncAttemptRecord = {
-              attemptId: generateEntityId('SYNC'),
-              routerId: router.id,
-              ticketId: ticket.id,
-              operation: 'create_user',
-              attemptedAt,
-              status: 'success',
-              attemptNumber: attemptNum,
-              errorCode: null,
-              errorMessage: null,
-            };
-
-            await this.ticketRepo.update(ticket.id, {
-              syncStatus: 'synced',
-              targetRouterId: router.id,
-              provisionedRouterId: router.id,
-              lastSyncedAt: attemptedAt,
-              syncAttempts: attemptNum,
-              lastSyncError: null,
-              syncHistory: [...(freshAfterCreate.syncHistory || []), attemptRecord],
-            });
-
-            operationsExecuted.push(attemptRecord);
           } catch (createErr: any) {
             const safeMsg = this.sanitizeSyncErrorMessage(
               createErr?.message || 'Échec de création d\'utilisateur Hotspot MikroTik',
@@ -1483,7 +1466,7 @@ export class TicketService {
               targetRouterId: router.id,
               syncAttempts: attemptNum,
               lastSyncError: safeMsg,
-              syncHistory: [...(freshBefore.syncHistory || []), attemptRecord],
+              syncHistory: this.appendSyncHistory(freshBefore.syncHistory, attemptRecord),
             });
 
             operationsExecuted.push(attemptRecord);
@@ -1496,11 +1479,183 @@ export class TicketService {
               errorMessage: safeMsg,
             });
 
-            if (isConnectivityOrAuthFailure(createErr)) {
+            if (this.isConnectivityOrAuthFailure(createErr)) {
               routerConnectivityAborted = true;
               await recordRouterConnectivityFailureStatus(createErr, router.id);
               break;
             }
+            continue;
+          }
+
+          // Appel MikroTik createHotspotUser réussi
+          atLeastOneRouterCallSucceeded = true;
+          existingUsersByName.set(createdUser.name, createdUser);
+
+          // P-01 : Contrôle post-création : le ticket a-t-il été retourné PENDANT l'appel createHotspotUser ?
+          const freshAfterCreate = (await this.ticketRepo.findById(ticket.id)) || ticket;
+          if (
+            freshAfterCreate.status === 'disabled' ||
+            freshAfterCreate.syncStatus === 'pending_disable' ||
+            freshAfterCreate.syncStatus === 'disabled_on_router'
+          ) {
+            // Règle absolue P-01 : Le ticket a été retourné en vol pendant la création !
+            // Ne JAMAIS écraser avec 'synced' : révocation immédiate sur le routeur qui vient de créer le compte.
+            const revokeAttemptNum = (freshAfterCreate.syncAttempts || 0) + 1;
+            const revokeAttemptedAt = new Date();
+
+            try {
+              await client.disableHotspotUser(ticket.code);
+              const revokeRecord: TicketSyncAttemptRecord = {
+                attemptId: generateEntityId('SYNC'),
+                routerId: router.id,
+                ticketId: ticket.id,
+                operation: 'disable_user',
+                attemptedAt,
+                status: 'success',
+                attemptNumber: revokeAttemptNum,
+                errorCode: null,
+                errorMessage: null,
+              };
+
+              try {
+                await this.ticketRepo.update(ticket.id, {
+                  status: 'disabled',
+                  syncStatus: 'disabled_on_router',
+                  provisionedRouterId: router.id,
+                  targetRouterId: router.id,
+                  lastSyncedAt: revokeAttemptedAt,
+                  syncAttempts: revokeAttemptNum,
+                  lastSyncError: null,
+                  syncHistory: this.appendSyncHistory(freshAfterCreate.syncHistory, revokeRecord),
+                });
+                operationsExecuted.push(revokeRecord);
+              } catch (persistErr: any) {
+                const persistMsg = `Échec de persistance Firestore après révocation en vol : ${persistErr?.message || 'Erreur base de données'}`;
+                const failedRecord: TicketSyncAttemptRecord = {
+                  ...revokeRecord,
+                  status: 'failed',
+                  errorCode: 'PERSISTENCE_ERROR',
+                  errorMessage: persistMsg,
+                };
+                operationsExecuted.push(failedRecord);
+                errors.push({
+                  ticketId: ticket.id,
+                  ticketCode: ticket.code,
+                  routerId: router.id,
+                  operation: 'disable_user',
+                  errorCode: 'PERSISTENCE_ERROR',
+                  errorMessage: persistMsg,
+                });
+              }
+            } catch (revokeErr: any) {
+              const safeRevokeMsg = this.sanitizeSyncErrorMessage(
+                revokeErr?.message || 'Échec de révocation immédiate après retour en vol',
+                [
+                  decryptedCredentials.password,
+                  decryptedCredentials.username,
+                  router.credentialsEncrypted,
+                  ticket.password,
+                ]
+              );
+              const revokeErrorCode =
+                revokeErr?.errorCode || revokeErr?.mikrotikCode || 'MIKROTIK_SYNC_ERROR';
+
+              const revokeRecord: TicketSyncAttemptRecord = {
+                attemptId: generateEntityId('SYNC'),
+                routerId: router.id,
+                ticketId: ticket.id,
+                operation: 'disable_user',
+                attemptedAt,
+                status: 'failed',
+                attemptNumber: revokeAttemptNum,
+                errorCode: revokeErrorCode,
+                errorMessage: safeRevokeMsg,
+              };
+
+              await this.ticketRepo.update(ticket.id, {
+                status: 'disabled',
+                syncStatus: 'pending_disable',
+                provisionedRouterId: router.id,
+                targetRouterId: router.id,
+                syncAttempts: revokeAttemptNum,
+                lastSyncError: safeRevokeMsg,
+                syncHistory: this.appendSyncHistory(freshAfterCreate.syncHistory, revokeRecord),
+              });
+
+              operationsExecuted.push(revokeRecord);
+              errors.push({
+                ticketId: ticket.id,
+                ticketCode: ticket.code,
+                routerId: router.id,
+                operation: 'disable_user',
+                errorCode: revokeErrorCode,
+                errorMessage: safeRevokeMsg,
+              });
+            }
+
+            continue;
+          }
+
+          // Pas de retour en vol : persistance nominale 'synced'
+          const attemptRecord: TicketSyncAttemptRecord = {
+            attemptId: generateEntityId('SYNC'),
+            routerId: router.id,
+            ticketId: ticket.id,
+            operation: 'create_user',
+            attemptedAt,
+            status: 'success',
+            attemptNumber: attemptNum,
+            errorCode: null,
+            errorMessage: null,
+          };
+
+          // P-07 : Dissociation de l'appel MikroTik (réussi) et de l'enregistrement Firestore
+          try {
+            await this.ticketRepo.update(ticket.id, {
+              syncStatus: 'synced',
+              targetRouterId: router.id,
+              provisionedRouterId: router.id,
+              lastSyncedAt: attemptedAt,
+              syncAttempts: attemptNum,
+              lastSyncError: null,
+              syncHistory: this.appendSyncHistory(freshAfterCreate.syncHistory, attemptRecord),
+            });
+
+            operationsExecuted.push(attemptRecord);
+          } catch (persistErr: any) {
+            // P-07 : Si MikroTik a réussi mais que Firestore échoue :
+            // - qualifier l'erreur en PERSISTENCE_ERROR
+            // - ne pas marquer le ticket comme 'synced'
+            // - ne pas attribuer l'erreur au routeur (qui fonctionne correctement)
+            // - permettre une reprise ultérieure sans créer de doublon
+            const persistMsg = `Échec d'enregistrement Firestore après création MikroTik réussie : ${persistErr?.message || 'Erreur base de données'}`;
+            const failedRecord: TicketSyncAttemptRecord = {
+              ...attemptRecord,
+              status: 'failed',
+              errorCode: 'PERSISTENCE_ERROR',
+              errorMessage: persistMsg,
+            };
+
+            operationsExecuted.push(failedRecord);
+            errors.push({
+              ticketId: ticket.id,
+              ticketCode: ticket.code,
+              routerId: router.id,
+              operation: 'create_user',
+              errorCode: 'PERSISTENCE_ERROR',
+              errorMessage: persistMsg,
+            });
+
+            try {
+              await this.ticketRepo.update(ticket.id, {
+                syncStatus: 'sync_error',
+                targetRouterId: router.id,
+                provisionedRouterId: router.id,
+                syncAttempts: attemptNum,
+                lastSyncError: persistMsg,
+                syncHistory: this.appendSyncHistory(freshAfterCreate.syncHistory, failedRecord),
+              });
+            } catch (_) {}
           }
         }
       }
@@ -1633,6 +1788,10 @@ export class TicketService {
       });
     }
 
+    // P-05 : Si un routeur subit un échec réseau persistant, cesser de le solliciter
+    // pour éviter les timeouts en cascade pendant le traitement de la série de tickets
+    const failedRouters = new Set<string>();
+
     for (const ticketId of returnedTicketIds) {
       const ticket = await this.ticketRepo.findById(ticketId);
       if (!ticket || ticket.syncStatus === 'disabled_on_router') continue;
@@ -1661,6 +1820,31 @@ export class TicketService {
       }
 
       const { client: routerClient, router: activeRouter, decryptedCredentials } = targetRouterInfo;
+
+      // P-05 : Si ce routeur a déjà échoué dans la passe courante, ne pas le resolliciter
+      if (failedRouters.has(activeRouter.id)) {
+        const safeMsg = `Routeur MikroTik "${activeRouter.name}" (${activeRouter.id}) en échec persistant, tentative de révocation différée`;
+        const attemptRecord: TicketSyncAttemptRecord = {
+          attemptId: generateEntityId('SYNC'),
+          routerId: activeRouter.id,
+          ticketId: ticket.id,
+          operation: 'disable_user',
+          attemptedAt,
+          status: 'failed',
+          attemptNumber: attemptNum,
+          errorCode: 'MIKROTIK_UNREACHABLE',
+          errorMessage: safeMsg,
+        };
+
+        await this.ticketRepo.update(ticket.id, {
+          syncStatus: 'pending_disable',
+          targetRouterId: ticket.targetRouterId ?? activeRouter.id,
+          syncAttempts: attemptNum,
+          lastSyncError: safeMsg,
+          syncHistory: this.appendSyncHistory(ticket.syncHistory, attemptRecord),
+        });
+        continue;
+      }
 
       try {
         try {
@@ -1695,9 +1879,13 @@ export class TicketService {
           lastSyncedAt: attemptedAt,
           syncAttempts: attemptNum,
           lastSyncError: null,
-          syncHistory: [...(ticket.syncHistory || []), attemptRecord],
+          syncHistory: this.appendSyncHistory(ticket.syncHistory, attemptRecord),
         });
       } catch (err: any) {
+        if (this.isConnectivityOrAuthFailure(err)) {
+          failedRouters.add(activeRouter.id);
+        }
+
         const safeMsg = this.sanitizeSyncErrorMessage(
           err?.message || 'Routeur MikroTik indisponible lors de la révocation du ticket retourné',
           [
@@ -1726,7 +1914,7 @@ export class TicketService {
           targetRouterId: ticket.targetRouterId ?? activeRouter.id,
           syncAttempts: attemptNum,
           lastSyncError: safeMsg,
-          syncHistory: [...(ticket.syncHistory || []), attemptRecord],
+          syncHistory: this.appendSyncHistory(ticket.syncHistory, attemptRecord),
         });
 
         if (
@@ -1763,9 +1951,18 @@ export class TicketService {
     const allBatches = await this.batchRepo.findAll(1000);
     const eligibleBatches: TicketBatchEntity[] = [];
 
+    // P-06 : Cache local des points de vente pour factoriser les lectures utiles
+    const posCache = new Map<string, PointOfSaleEntity | null>();
+    const getPosCached = async (posId: string): Promise<PointOfSaleEntity | null> => {
+      if (posCache.has(posId)) return posCache.get(posId)!;
+      const p = await this.posRepo!.findById(posId);
+      posCache.set(posId, p);
+      return p;
+    };
+
     for (const batch of allBatches) {
       if (batch.status === 'draft' || batch.status === 'cancelled') continue;
-      const pos = await this.posRepo!.findById(batch.pointOfSaleId);
+      const pos = await getPosCached(batch.pointOfSaleId);
       if (!pos) continue;
       if ((router.zoneIds || []).includes(pos.zoneId)) {
         eligibleBatches.push(batch);

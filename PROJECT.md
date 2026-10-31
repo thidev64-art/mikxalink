@@ -1,12 +1,13 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.14 — Correction des problèmes critiques de concurrence et de révocation MikroTik (Post-Missions 04.6-D et 04.6-F1)
-**Statut :** Fiabilisation critique de la synchronisation Hotspot MikroTik contre les courses et mauvaises commutations routeurs :
-1. **P-03 (Exclusivité d'exécution) :** Verrou opérationnel dédié non-réentrant `'batch_sync'` sur `batch.id` (`uniqueLockRepo`) protégeant `synchronizeBatchTickets` contre les doubles soumissions ou courses concurrentes sur un même lot (rejet immédiat HTTP 409 `ConflictError`), libération garantie en bloc `finally`, exécution simultanée en parallèle de lots distincts pleinement préservée.
-2. **P-01 (Protection anti-course retours vs créations) :** Double contrôle d'état frais du ticket (relecture Firestore immédiatement avant et immédiatement après `createHotspotUser`) : interdiction totale pour un ticket retourné (`status: 'disabled'`, `pending_disable`) de terminer en `synced` ; si le retour intervient pendant qu'un appel réseau `createHotspotUser` est en vol, déclenchement immédiat de `disableHotspotUser` sur le routeur cible et transition en `disabled_on_router` (ou `pending_disable` avec traçabilité d'erreur si routeur tombé) avec préservation de l'historique `syncHistory`.
-3. **P-02 (Ciblage strict du routeur et cohérence multi-routeurs) :** La révocation d'un ticket cible impérativement le routeur porteur effectif du compte (`ticket.provisionedRouterId`) et ne dérive jamais vers le routeur prioritaire de la zone ; maintien strict en `pending_disable` si ce routeur est indisponible (aucun `no such item` d'un équipement tiers n'est accepté comme preuve) ; sélection adhésive (*sticky preference*) du routeur de provisionnement lors d'une reprise de synchronisation sans argument explicite pour empêcher l'éclatement d'un lot entre deux équipements ; désactivation préalable de l'ancien compte en cas de migration explicite vers un nouveau routeur cible.
-4. **Hooks déterministes de cycle de vie :** `InMemoryMikrotikSimulator` enrichi de hooks de synchronisation (`setOnBeforeCreateUserHook`, `setOnAfterCreateUserHook`, `setOnBeforeDisableUserHook`, `setOnAfterDisableUserHook`) permettant de tester les courses et révocations en vol de façon 100% déterministe (zéro délai arbitraire `setTimeout`).
-Suite complète de 27 fichiers de tests et 393 tests réussis (100% de succès).
+**Version :** 2.15 — Fiabilisation RouterOS, révocation, performances et gestion des erreurs (Post-Mission 04.6-F2)
+**Statut :** Résilience et robustesse RouterOS validées :
+1. **P-04 (Normalisation des durées RouterOS) :** Décodage et comparaison numérique en secondes des durées de validité RouterOS (`RouterOSProtocolCodec.parseRouterOSUptimeToSeconds`), reconnaissant comme strictement équivalentes les syntaxes RouterOS v6/v7 (`120m` == `2h` == `02:00:00`, `1440m` == `1d`), tout en détectant avec précision les réelles incompatibilités (`errorCode: 'MIKROTIK_USER_CONFLICT'`) et en rejetant les formats inconnus ou absents.
+2. **P-05 (Révocation effective et isolation des pannes réseau) :** `RouterOSBinaryClientAdapter.disableHotspotUser` et `removeHotspotUser` interrogent et purgent activement `/ip/hotspot/active` par `.id` pour déconnecter immédiatement les sessions actives du ticket retourné (en ignorant avec résilience toute suppression concurrente `no such item`). Dans `revokeReturnedTicketsOnRouter`, détection des pannes d'accès (`MikrotikUnreachableError`, `MikrotikTimeoutError`, `MikrotikAuthenticationError`) et arrêt immédiat des sollicitations réseau répétées sur le routeur tombé (`failedRouters.has(router.id)`) : les tickets suivants sont basculés directement en `pending_disable` avec l'erreur canonique `MIKROTIK_UNREACHABLE` sans subir de timeout en cascade, puis repris intégralement lors du retour en ligne de l'équipement.
+3. **P-06 (Performances et plafonnement de syncHistory) :** Plafonnement de l'historique embarqué `TicketEntity.syncHistory` aux 20 dernières tentatives (`.slice(-20)`) pour garantir la légèreté des documents Firestore, tout en maintenant le compteur cumulatif `syncAttempts` comme total réel inaltéré. Mise en cache locale des requêtes de points de vente (`posCache`) dans `synchronizeRouterTickets`.
+4. **P-07 (Découplage réseau vs persistance Firestore) :** Isolation stricte des appels MikroTik et de la persistance Firestore `ticketRepo.update`. En cas de succès sur RouterOS mais de défaillance réseau/Firestore sur la persistance, qualification déterministe en `PERSISTENCE_ERROR`, non-marquage en `synced` sans incrimination injustifiée du routeur (qui reste `online`), et reprise ultérieure 100% idempotente sans doublon de compte MikroTik.
+5. **P-08 (Câblage Express et protection des identifiants) :** Injection automatique par défaut des dépendances réseau (`FirestoreRouterRepository`, `FirestoreWifiZoneRepository`, `FirestorePointOfSaleRepository`, `RouterOSBinaryClientFactory`) dans `createBatchRouter()`, garantissant `ticketService.isNetworkSyncConfigured() === true` tout en conservant une instanciation à la demande sans rétention en cache mémoire des identifiants déchiffrés.
+Suite complète de 28 fichiers de tests et 409 tests réussis (100% de succès).
 **Document de référence principal pour Antigravity**
 
 ---
@@ -594,12 +595,11 @@ Suite à la **MISSION 04.6-D** (Provisionnement des tickets et synchronisation M
 
 > [!IMPORTANT]
 > **Prochaine étape du projet :**  
-> **MISSION 04.6-F2 — Améliorations secondaires de la synchronisation MikroTik (P-04 à P-08) ou 04.6-G — Webhook de connexion MikroTik et réconciliation périodique des sessions**
+> **MISSION 04.6-G — Webhook de connexion MikroTik (on-login / on-logout) et réconciliation périodique des sessions**
 >
-> *Prérequis obligatoire : Présentation et validation par l'utilisateur du rapport final de la Mission 04.6-F1.*
+> *Prérequis obligatoire : Présentation et validation par l'utilisateur du rapport final de la Mission 04.6-F2.*
 
 ### Cadre strict des prochaines étapes :
-- **Mission 04.6-F2 :** Traitement des améliorations secondaires identifiées lors de l'audit 04.6-E (nettoyage / archivage des compteurs d'essais `syncAttempts` lors d'un succès total, normalisation fine des délais d'attente MikroTik lors des balayages massifs de lots, pagination sur `synchronizeRouterTickets`).
 - **Mission 04.6-G :** Exposer l'endpoint sécurisé de notification réseau MikroTik (`on-login` / `on-logout`) et le moteur de réconciliation périodique des sessions actives via `IMikrotikClient`, reliés au socle métier `TicketService` (`recordTicketFirstLogin`, `recordTicketSessionUpdate`, `expireOrExhaustTicket`).
 - **Interdictions formelles :**
   - Ne pas connecter de routeur physique MikroTik réel.

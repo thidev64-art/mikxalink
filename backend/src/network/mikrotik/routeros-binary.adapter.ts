@@ -1,5 +1,6 @@
 import {
   IMikrotikClient,
+  IMikrotikClientFactory,
   MikrotikClientConnectionConfig,
   MikrotikConnectionTestResult,
   MikrotikSystemIdentity,
@@ -405,18 +406,58 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
     });
   }
 
+  private async disconnectUserActiveSessions(
+    transport: IRouterOSBinaryTransport,
+    username: string
+  ): Promise<void> {
+    const activeSentences = await transport.executeCommand('/ip/hotspot/active/print');
+    const activeRows = this.extractRecords(activeSentences);
+    const userSessions = activeRows.filter((r) => r.user === username);
+
+    for (const session of userSessions) {
+      const sessionId = session['.id'];
+      if (sessionId) {
+        try {
+          const removeSentences = await transport.executeCommand('/ip/hotspot/active/remove', {
+            numbers: sessionId,
+          });
+          this.extractRecords(removeSentences);
+        } catch (removeErr: any) {
+          // Si la session est déjà terminée entre-temps (no such item), ignorer proprement
+          if (
+            removeErr instanceof MikrotikCommandRejectedError &&
+            typeof removeErr.message === 'string' &&
+            removeErr.message.includes('no such item')
+          ) {
+            // Session déjà terminée
+          } else {
+            throw removeErr;
+          }
+        }
+      }
+    }
+  }
+
   async disableHotspotUser(username: string): Promise<void> {
     return this.runWithSession(async (transport) => {
+      // 1. Désactiver l'utilisateur Hotspot
       const sentences = await transport.executeCommand('/ip/hotspot/user/set', {
         numbers: username,
         disabled: 'yes',
       });
       this.extractRecords(sentences);
+
+      // 2. Déconnecter immédiatement toute session active correspondante dans /ip/hotspot/active
+      await this.disconnectUserActiveSessions(transport, username);
     });
   }
 
   async removeHotspotUser(username: string): Promise<void> {
     return this.runWithSession(async (transport) => {
+      // 1. Déconnecter d'abord toute session active correspondante
+      await this.disconnectUserActiveSessions(transport, username);
+
+      // 2. Supprimer l'utilisateur Hotspot
       const sentences = await transport.executeCommand('/ip/hotspot/user/remove', {
         numbers: username,
       });
@@ -442,6 +483,16 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         loginBy: r['login-by'] || null,
       }));
     });
+  }
+}
+
+/**
+ * Fabrique de clients MikroTik RouterOS v6/v7 pour l'environnement de production.
+ * Instancie à la demande les adaptateurs réels sans stocker d'identifiants déchiffrés en mémoire.
+ */
+export class RouterOSBinaryClientFactory implements IMikrotikClientFactory {
+  createClient(config: MikrotikClientConnectionConfig): IMikrotikClient {
+    return new RouterOSBinaryClientAdapter(config);
   }
 }
 
