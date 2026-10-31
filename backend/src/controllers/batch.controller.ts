@@ -139,6 +139,34 @@ export class BatchController {
     }
   };
 
+  listBatchTickets = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+
+      if (!this.ticketService) {
+        throw new ServiceUnavailableError('Service de consultation de tickets non configuré');
+      }
+
+      const result = await this.ticketService.listBatchTickets(
+        id,
+        {
+          page: req.query.page as any,
+          limit: req.query.limit as any,
+          status: req.query.status as any,
+        },
+        context
+      );
+
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   assignBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const context = getExecutionContext(req);

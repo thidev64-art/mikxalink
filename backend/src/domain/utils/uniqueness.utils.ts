@@ -12,7 +12,9 @@ export type UniqueLockEntityType =
   | 'vendor_phone'
   | 'vendor_user_id'
   | 'mikrotik_profile'
-  | 'returned_tickets_ref';
+  | 'returned_tickets_ref'
+  | 'refund_reference'
+  | 'ticket_first_login';
 
 /**
  * Formatage déterministe d'un identifiant de verrou d'unicité pour Firestore.

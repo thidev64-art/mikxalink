@@ -36,8 +36,10 @@ export class FirestoreUniqueLockRepository implements IUniqueLockRepository {
           'payment_reference',
           'payout_payment_id',
           'returned_tickets_ref',
+          'refund_reference',
           'sale_number',
           'batch_generation',
+          'ticket_first_login',
         ];
         if (!nonReentrantTypes.includes(entityType) && data?.entityId === entityId) {
           return true; // Déjà détenu par la même entité pour les ressources modifiables

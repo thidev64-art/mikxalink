@@ -217,3 +217,26 @@ export const generateTicketsSchema = z.object({
 }).optional();
 
 export type GenerateTicketsSchemaInput = z.infer<typeof generateTicketsSchema>;
+
+export const listBatchTicketsQuerySchema = z.object({
+  page: z.coerce
+    .number({ invalid_type_error: 'Le numéro de page doit être un entier' })
+    .int('Le numéro de page doit être un entier')
+    .min(1, 'Le numéro de page doit être supérieur ou égal à 1')
+    .optional()
+    .default(1),
+  limit: z.coerce
+    .number({ invalid_type_error: 'La limite par page doit être un entier' })
+    .int('La limite par page doit être un entier')
+    .min(1, 'La limite par page doit être d\'au moins 1')
+    .max(200, 'La limite par page ne peut pas dépasser 200 tickets')
+    .optional()
+    .default(50),
+  status: z
+    .enum(['available', 'assigned', 'sold', 'active', 'exhausted', 'expired', 'disabled'], {
+      errorMap: () => ({ message: 'Statut de ticket invalide pour le filtrage' }),
+    })
+    .optional(),
+});
+
+export type ListBatchTicketsQueryInput = z.input<typeof listBatchTicketsQuerySchema>;

@@ -11,13 +11,34 @@ export class FirestoreSaleRepository
     super('sales', customDb);
   }
 
-  async findBySaleNumber(saleNumber: string): Promise<SaleEntity | null> {
-    const sales = await this.findWhere('saleNumber', '==', saleNumber, 1);
+  async findBySaleNumber(
+    saleNumber: string,
+    tx?: admin.firestore.Transaction
+  ): Promise<SaleEntity | null> {
+    const sales = await this.findWhere('saleNumber', '==', saleNumber, 1, tx);
     return sales.length > 0 ? sales[0] : null;
   }
 
-  async findByPaymentId(paymentId: string): Promise<SaleEntity | null> {
-    const sales = await this.findWhere('paymentId', '==', paymentId, 1);
+  async findByPaymentId(
+    paymentId: string,
+    tx?: admin.firestore.Transaction
+  ): Promise<SaleEntity | null> {
+    const sales = await this.findWhere('paymentId', '==', paymentId, 1, tx);
     return sales.length > 0 ? sales[0] : null;
+  }
+
+  async findByTicketId(
+    ticketId: string,
+    tx?: admin.firestore.Transaction
+  ): Promise<SaleEntity | null> {
+    const sales = await this.findWhere('ticketId', '==', ticketId, 1, tx);
+    return sales.length > 0 ? sales[0] : null;
+  }
+
+  async findByBatchId(
+    batchId: string,
+    tx?: admin.firestore.Transaction
+  ): Promise<SaleEntity[]> {
+    return this.findWhere('batchId', '==', batchId, undefined, tx);
   }
 }

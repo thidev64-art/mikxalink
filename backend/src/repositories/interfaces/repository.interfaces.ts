@@ -61,8 +61,10 @@ export interface ITicketRepository extends IBaseRepository<TicketEntity> {
 }
 
 export interface ISaleRepository extends IBaseRepository<SaleEntity> {
-  findBySaleNumber(saleNumber: string): Promise<SaleEntity | null>;
-  findByPaymentId(paymentId: string): Promise<SaleEntity | null>;
+  findBySaleNumber(saleNumber: string, tx?: TransactionContext): Promise<SaleEntity | null>;
+  findByPaymentId(paymentId: string, tx?: TransactionContext): Promise<SaleEntity | null>;
+  findByTicketId?(ticketId: string, tx?: TransactionContext): Promise<SaleEntity | null>;
+  findByBatchId?(batchId: string, tx?: TransactionContext): Promise<SaleEntity[]>;
 }
 
 export interface IPaymentRepository extends IBaseRepository<PaymentEntity> {

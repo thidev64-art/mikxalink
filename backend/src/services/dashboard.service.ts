@@ -245,11 +245,11 @@ export class DashboardService {
       );
       totalTicketsReturned += returnedInBatch;
 
-      // Tickets utilisés (actifs, vendus, épuisés)
-      const usedInBatch =
-        (batch.ticketsSoldKnownCount || 0) +
-        (batch.ticketsActiveCount || 0) +
-        (batch.ticketsExhaustedCount || 0);
+      // Tickets utilisés (vendus connus, ou actifs + épuisés sans double comptage)
+      const usedInBatch = Math.max(
+        batch.ticketsSoldKnownCount || 0,
+        (batch.ticketsActiveCount || 0) + (batch.ticketsExhaustedCount || 0)
+      );
       totalTicketsUsed += usedInBatch;
 
       // Litiges en attente

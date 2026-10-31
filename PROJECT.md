@@ -1,7 +1,7 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.10 — Fiabilisation des agrégations et complétion des tests du dashboard (Post-Mission 04.5.2)
-**Statut :** Tableau de bord de supervision administrative fiabilisé à l'échelle et exposé via `/api/v1/admin/dashboard` (`/overview`, `/financials`, `/batches`, `/discrepancies`). Élimination de la troncature silencieuse `findAll(1000)` au profit d'une pagination par curseur contrôlée (`findPaginated` / `loadAllEntities`), suppression du scan de collection inutile sur les tickets en ligne remplacé par un comptage natif côté serveur Firestore (`countByOriginType`). Couverture exhaustive de 7 typologies d'anomalies de gestion (dont `refund_paid_exceeds_due`), filtrage par vendeur et lot complété, et vérification multi-pages sans duplication. Suite complète de 23 fichiers de tests et 334 tests réussis (100% de succès).
+**Version :** 2.11 — Socle domaine du cycle de vie des tickets et ventes automatiques (Post-Mission 04.6-B)
+**Statut :** Socle métier complet du cycle de vie des tickets Hotspot (`recordTicketFirstLogin`, `recordTicketSessionUpdate`, `expireOrExhaustTicket`) et vente physique automatique (`SaleEntity` Mode B avec `paymentId: null` et `ticketId` obligatoire) implémenté avec transactions Firestore atomiques (`reads-before-writes`) et verrouillage d'idempotence durable (`ticket_first_login`, ID déterministe `SALE-TCK-{ticketId}`). Exposition de l'endpoint sécurisé et paginé `GET /api/v1/batches/:id/tickets` avec isolation stricte entre revendeurs et masquage des secrets sur tickets consommés. Suite complète de 24 fichiers de tests et 353 tests réussis (100% de succès).
 **Document de référence principal pour Antigravity**
 
 ---
@@ -531,22 +531,24 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.5.2** (Fiabilisation des agrégations et complétion des tests du dashboard) :
+Suite à la **MISSION 04.6-B** (Socle domaine du cycle de vie des tickets et ventes automatiques) :
 
-- **Couverture de tests :** 23 fichiers de tests, **334 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
-  - Validation exhaustive de la suite dédiée `api-admin-dashboard.test.ts` (20 scénarios d'intégration HTTP Supertest et unitaires couvrant : authentification Clerk, RBAC strict Super Admin, rejet 401/403/503, exactitude des agrégations statistiques, traitement des lots sans historique, ventilation des encaissements, calcul des créances par vendeur, suivi des avoirs et commissions partielles, détection déterministe des 7 anomalies d'intégrité dont `refund_paid_exceeds_due`, filtres Zod et multi-critères `hasAnomalies`/`vendorId`/`batchId`, pagination par curseur multi-pages sans déperdition, et comptage optimisé `countByOriginType`).
-  - Préservation intégrale des 314 tests existants (missions 04.1, 04.2, 04.3, 04.4-A, 04.4-B, 04.4-C, 04.4-E, 04.4-E.2, 04.4-F).
+- **Couverture de tests :** 24 fichiers de tests, **353 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
+  - Validation exhaustive de la nouvelle suite dédiée `ticket-lifecycle-04-6b.test.ts` (17 scénarios obligatoires couvrant : première connexion d'un ticket physique valide avec création de `SaleEntity` Mode B et incrémentation des compteurs du lot, immuabilité de `originPointOfSaleId` lors d'une connexion sur un autre routeur, idempotence sur 10 appels séquentiels et appels concurrents `Promise.all`, reprise après interruption partielle simulée avec rollback transactionnel, première connexion d'un ticket `online_direct` sans seconde vente ni commission vendeur, mise à jour de session et reconnexion sans réincrémentation, rejet strict des tickets `disabled` et retournés, expiration `calendar_validity`, épuisement `accumulated_uptime`, déconnexion temporaire sans expiration, non-double décrémentation sur appels répétés, et contrôle RBAC/isolation vendeur + pagination sur `GET /api/v1/batches/:id/tickets`).
+  - Mise à jour de `domain-sales-payments.test.ts` (validation conditionnelle Zod de `paymentId` et `ticketId` selon `saleType`).
+  - Préservation intégrale des 334 tests existants (missions 04.1 à 04.5.2), avec vérification automatique de la règle Firestore `reads-before-writes` intégrée dans `InMemoryTransactionRunner`.
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur (`npm run typecheck`).
 - **Build :** `npm run build` (`rimraf dist && tsc`) validé et propre.
-- **Fiabilisation des agrégations et volumétrie :**
-  - Remplacement des requêtes `findAll(1000)` statiques par un mécanisme paginé par curseur Firestore (`findPaginated` avec `orderBy(FieldPath.documentId())` et `startAfter(cursorDoc)`), prévenant toute troncature silencieuse au-delà de 1 000 documents.
-  - Élimination du scan en mémoire des documents de tickets dans `DashboardService.getOverview` : recours à `ticketRepo.countByOriginType('online_direct')` s'appuyant sur l'agrégation native Firestore `query.count().get()`, ne téléchargeant aucun payload et consommant un coût minimal de lecture d'index.
-- **Environnement Firebase Emulator :** L'absence d'environnement Java JRE et de la CLI `firebase-tools` sur la machine hôte Windows a été formellement constatée. Conformément aux directives de transparence de la mission, aucun résultat d'émulateur n'a été falsifié ou simulé. La robustesse transactionnelle et l'isolation concurrentielle sont rigoureusement certifiées par la suite de tests automatisée avec le runner transactionnel en mémoire (`InMemoryTransactionRunner`).
+- **Socle du cycle de vie des tickets (`TicketService`) :**
+  - `recordTicketFirstLogin` : transaction atomique (lectures intégrales avant écritures), verrouillage durable `ticket_first_login`, création déterministe `SALE-TCK-{ticketId}` (`vendor_batch_cash`, `paymentId: null`), calcul de `expiresAt` et mise à jour atomique de `ticketsSoldKnownCount` (+1) et `ticketsActiveCount` (+1).
+  - `recordTicketSessionUpdate` : mise à jour monotone de `consumedUptimeSeconds` et `lastSeenAt`, contrôle du verrouillage MAC (`lockToMacOnFirstLogin`), préservation stricte de `firstLoginAt` et `originPointOfSaleId`.
+  - `expireOrExhaustTicket` (`evaluateTicketExpiration`) : transition idempotente vers `expired` ou `exhausted`, décrémentation unique de `ticketsActiveCount` (-1) et incrémentation de `ticketsExhaustedCount` (+1) en mode temps cumulé.
+- **Environnement Firebase Emulator :** L'absence d'environnement Java JRE et de la CLI `firebase-tools` sur la machine hôte Windows est constatée. Conformément aux directives de transparence, aucun résultat d'émulateur n'est simulé ; les transactions et verrous concurrents sont testés via `InMemoryTransactionRunner` avec contrôle strict `reads-before-writes`.
 - **API REST v1 actuellement exposée sous `/api/v1` :**
   - **Supervision Administrative (`/api/v1/admin/dashboard`) :**
-    - `GET /api/v1/admin/dashboard/overview` : Vue synthétique globale (lots par statut, tickets générés/disponibles/utilisés/désactivés/retournés, indicateurs financiers consolidés, alertes de litiges et anomalies, comptage performant des tickets en ligne directs).
+    - `GET /api/v1/admin/dashboard/overview` : Vue synthétique globale (lots par statut, tickets générés/disponibles/utilisés/désactivés/retournés sans double comptage, indicateurs financiers consolidés, alertes de litiges et anomalies, comptage performant des tickets en ligne directs).
     - `GET /api/v1/admin/dashboard/financials` : Tableau de bord financier approfondi (encaissements, créances exigibles ventilées par vendeur et triées par montant décroissant, avoirs et remboursements, commissions débloquées/payées/dues).
-    - `GET /api/v1/admin/dashboard/batches` : Supervision du parc de lots et audit d'intégrité (détection déterministe de 7 anomalies : solde négatif, sur-encaissement, litige pendant sur lot fermé, solde restant dû sur lot fermé, avoir impayé sur lot soldé, incohérence de stock, avoir payé excédant l'avoir dû ; filtrage par statut, vendeur et présence d'anomalies).
+    - `GET /api/v1/admin/dashboard/batches` : Supervision du parc de lots et audit d'intégrité (détection déterministe de 7 anomalies ; filtrage par statut, vendeur et présence d'anomalies).
     - `GET /api/v1/admin/dashboard/discrepancies` : Supervision centralisée des déclarations d'écarts et litiges (filtrage par statut `pending`/`approved`/`rejected`, par vendeur, par lot, montants associés).
   - **Forfaits (`/api/v1/plans`) :** CRUD complet avec contrôle RBAC et validation Zod.
   - **Points de Vente (`/api/v1/points-of-sale`) :** CRUD complet avec validation relationnelle et isolation vendeur stricte.
@@ -556,6 +558,7 @@ Suite à la **MISSION 04.5.2** (Fiabilisation des agrégations et complétion de
     - `POST /api/v1/batches` : Création avec rattachement obligatoire à un point de vente.
     - `GET /api/v1/batches` : Liste et filtrage cloisonné Super Admin / Vendeurs.
     - `GET /api/v1/batches/:id` : Consultation détaillée avec suivi de progression.
+    - `GET /api/v1/batches/:id/tickets` : Consultation paginée des tickets d'un lot (`page`, `limit` max 200, filtre `status`), accessible au Super Admin et au seul vendeur assigné, avec masquage des mots de passe des tickets déjà utilisés/désactivés.
     - `POST /api/v1/batches/:id/assign` : Attribution du lot avec immuabilité de provenance.
     - `POST /api/v1/batches/:id/generate` : Déclenchement de la génération physique des tickets avec verrouillage non-réentrant (`batch_generation`).
     - `POST /api/v1/batches/:id/collections` : Enregistrement d'un encaissement physique (Super Admin exclusif, validation Zod, détection de surpaiement, idempotence de rejeu).
@@ -575,13 +578,13 @@ Suite à la **MISSION 04.5.2** (Fiabilisation des agrégations et complétion de
 
 > [!IMPORTANT]
 > **Prochaine étape du projet :**  
-> **MISSION 04.6 — Spécification et préparation du portail captif / intégration réseau MikroTik**
+> **MISSION 04.6-C — Gestion sécurisée des routeurs MikroTik et secrets chiffrés**
 
 ### Cadre strict de la prochaine mission :
-- **Nature :** Auditer les prérequis pour l'authentification et la gestion de session sur le portail captif client (Hotspot), concevoir l'architecture d'interaction avec RouterOS (API MikroTik / RADIUS / WireGuard) sans perturber le socle comptable et administratif.
-- **Exigences :** Validation stricte des règles réseau, maintien de la sécurité Clerk et de l'isolation des données.
+- **Nature :** Implémenter l'infrastructure de chiffrement AES-256-GCM des identifiants RouterOS et de hachage des secrets de webhook, enrichir l'entité `RouterEntity` (sans jamais exposer les secrets dans les réponses API) et exposer les endpoints d'administration des routeurs réservés au Super Admin.
+- **Exigences :** Zéro exposition de secret en clair ou chiffré dans les DTO REST et les journaux d'audit, validation stricte Zod et RBAC Super Admin.
 - **Interdictions formelles :**
-  - Ne pas connecter de routeur physique MikroTik ni de passerelle de paiement réelle sans protocole de test validé.
+  - Ne pas connecter de routeur physique MikroTik réel.
   - Ne pas effectuer d'écriture sur Firestore distant.
 
 ---

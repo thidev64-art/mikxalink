@@ -13,6 +13,7 @@ import {
   FirestoreUniqueLockRepository,
   FirestoreTransactionRunner,
   FirestoreTicketRepository,
+  FirestoreSaleRepository,
 } from '../repositories/firestore';
 import {
   IPointOfSaleRepository,
@@ -32,6 +33,7 @@ import {
   batchDiscrepancyParamsSchema,
   reconcileBatchBodySchema,
   recordBatchRefundSchema,
+  listBatchTicketsQuerySchema,
 } from '../domain/schemas/batch.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
 
@@ -51,6 +53,8 @@ export const createBatchRouter = (
   const planRepo = new FirestorePlanRepository();
   const lockRepo = new FirestoreUniqueLockRepository();
   const auditRepo = new FirestoreAuditLogRepository();
+  const saleRepo = new FirestoreSaleRepository();
+  const txRunner = new FirestoreTransactionRunner();
 
   const ticketService =
     customTicketService ||
@@ -59,7 +63,10 @@ export const createBatchRouter = (
       batchRepo,
       planRepo,
       lockRepo,
-      auditRepo
+      auditRepo,
+      saleRepo,
+      txRunner,
+      vendorRepo
     );
 
   const batchService =
@@ -73,7 +80,7 @@ export const createBatchRouter = (
       new FirestoreCommissionRepository(),
       auditRepo,
       lockRepo,
-      new FirestoreTransactionRunner(),
+      txRunner,
       ticketRepo,
       ticketService
     );
@@ -110,6 +117,15 @@ export const createBatchRouter = (
     requireRole(['super_admin', 'vendor']),
     validateRequest({ params: idParamSchema }),
     controller.getBatchById
+  );
+
+  // GET /api/v1/batches/:id/tickets (Consultation paginée des tickets d'un lot - Super Admin & Vendeur assigné)
+  router.get(
+    '/:id/tickets',
+    requireAuth(),
+    requireRole(['super_admin', 'vendor']),
+    validateRequest({ params: idParamSchema, query: listBatchTicketsQuerySchema }),
+    controller.listBatchTickets
   );
 
   // POST /api/v1/batches/:id/assign (Attribution du lot - Super Admin uniquement)

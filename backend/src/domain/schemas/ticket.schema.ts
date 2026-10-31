@@ -49,5 +49,56 @@ export const recordFirstLoginSchema = z.object({
   loginTimestamp: z.date().default(() => new Date()),
 });
 
+export const recordTicketFirstLoginSchema = z
+  .object({
+    ticketId: z.string().trim().min(1).optional(),
+    ticketCode: z.string().trim().min(1).optional(),
+    routerId: z.string().trim().min(1, 'L\'identifiant du routeur est obligatoire'),
+    macAddress: z.string().trim().max(32).nullable().optional().default(null),
+    clientIp: z.string().trim().max(64).nullable().optional().default(null),
+    observedAt: z.coerce.date().optional().default(() => new Date()),
+  })
+  .refine((data) => Boolean(data.ticketId || data.ticketCode), {
+    message: 'L\'identifiant du ticket (ticketId) ou son code (ticketCode) est obligatoire',
+    path: ['ticketId'],
+  });
+
+export const recordTicketSessionUpdateSchema = z
+  .object({
+    ticketId: z.string().trim().min(1).optional(),
+    ticketCode: z.string().trim().min(1).optional(),
+    routerId: z.string().trim().min(1).nullable().optional().default(null),
+    macAddress: z.string().trim().max(32).nullable().optional().default(null),
+    consumedUptimeSeconds: z
+      .number()
+      .int('Le temps consommé en secondes doit être un entier')
+      .nonnegative('Le temps consommé ne peut pas être négatif')
+      .optional(),
+    observedAt: z.coerce.date().optional().default(() => new Date()),
+  })
+  .refine((data) => Boolean(data.ticketId || data.ticketCode), {
+    message: 'L\'identifiant du ticket (ticketId) ou son code (ticketCode) est obligatoire',
+    path: ['ticketId'],
+  });
+
+export const expireOrExhaustTicketSchema = z
+  .object({
+    ticketId: z.string().trim().min(1).optional(),
+    ticketCode: z.string().trim().min(1).optional(),
+    consumedUptimeSeconds: z
+      .number()
+      .int('Le temps consommé en secondes doit être un entier')
+      .nonnegative('Le temps consommé ne peut pas être négatif')
+      .optional(),
+    evaluatedAt: z.coerce.date().optional().default(() => new Date()),
+  })
+  .refine((data) => Boolean(data.ticketId || data.ticketCode), {
+    message: 'L\'identifiant du ticket (ticketId) ou son code (ticketCode) est obligatoire',
+    path: ['ticketId'],
+  });
+
 export type CreateTicketInput = z.infer<typeof createTicketSchema>;
 export type RecordFirstLoginInput = z.infer<typeof recordFirstLoginSchema>;
+export type RecordTicketFirstLoginInput = z.input<typeof recordTicketFirstLoginSchema>;
+export type RecordTicketSessionUpdateInput = z.input<typeof recordTicketSessionUpdateSchema>;
+export type ExpireOrExhaustTicketInput = z.input<typeof expireOrExhaustTicketSchema>;

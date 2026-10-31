@@ -44,21 +44,57 @@ describe('Domain - Sales, Payments & Idempotency (Ventes, Paiements et Idempoten
       );
     });
 
-    it('doit valider un encaissement de vente de lot physique (Mode B) avec batchId et pointOfSaleId', () => {
+    it('doit rejeter une vente directe en ligne sans paymentId', () => {
+      const invalidOnlineSale = {
+        saleNumber: 'VNT-2026-00002B',
+        saleType: 'online_direct' as const,
+        buyerType: 'client' as const,
+        ticketId: 'TKT-12345678',
+        nominalAmountXOF: 500,
+        netAmountXOF: 500,
+        paymentId: null,
+      };
+
+      expect(() => createSaleSchema.parse(invalidOnlineSale)).toThrow(
+        'Une vente directe en ligne (Mode A) doit être associée à un paymentId'
+      );
+    });
+
+    it('doit valider une vente physique automatique de lot (Mode B) avec ticketId, batchId, pointOfSaleId et paymentId null', () => {
       const vendorBatchSale = {
         saleNumber: 'VNT-2026-00003',
         saleType: 'vendor_batch_cash' as const,
-        buyerType: 'vendor' as const,
+        buyerType: 'client' as const,
         pointOfSaleId: 'POS-001',
         batchId: 'LOT-2026-0001',
-        nominalAmountXOF: 10000,
-        netAmountXOF: 8000, // Après déduction de la commission vendeuse
-        paymentId: 'PAY-2026-00003',
+        ticketId: 'TKT-99887766',
+        nominalAmountXOF: 500,
+        netAmountXOF: 500,
+        paymentId: null,
       };
 
       const parsed = createSaleSchema.parse(vendorBatchSale);
       expect(parsed.saleType).toBe('vendor_batch_cash');
       expect(parsed.batchId).toBe('LOT-2026-0001');
+      expect(parsed.ticketId).toBe('TKT-99887766');
+      expect(parsed.paymentId).toBeNull();
+    });
+
+    it('doit rejeter une vente physique automatique (Mode B) sans ticketId', () => {
+      const invalidVendorBatchSale = {
+        saleNumber: 'VNT-2026-00003B',
+        saleType: 'vendor_batch_cash' as const,
+        buyerType: 'client' as const,
+        pointOfSaleId: 'POS-001',
+        batchId: 'LOT-2026-0001',
+        nominalAmountXOF: 500,
+        netAmountXOF: 500,
+        paymentId: null,
+      };
+
+      expect(() => createSaleSchema.parse(invalidVendorBatchSale)).toThrow(
+        'Une vente physique automatique (Mode B) doit obligatoirement être associée à un ticketId'
+      );
     });
 
     it('doit rejeter un montant net supérieur au montant nominal', () => {

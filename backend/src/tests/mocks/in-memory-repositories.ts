@@ -42,12 +42,14 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
 {
   protected items = new Map<string, T>();
 
-  async findById(id: string, _tx?: any): Promise<T | null> {
+  async findById(id: string, tx?: any): Promise<T | null> {
+    tx?.recordRead?.('findById');
     const item = this.items.get(id);
     return item ? { ...item } : null;
   }
 
-  async findAll(limit?: number, _tx?: any): Promise<T[]> {
+  async findAll(limit?: number, tx?: any): Promise<T[]> {
+    tx?.recordRead?.('findAll');
     if (limit !== undefined && limit > 0) {
       return Array.from(this.items.values()).slice(0, limit);
     }
@@ -57,8 +59,9 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
   async findPaginated(options: {
     pageSize: number;
     cursor?: string;
-    _tx?: any;
+    tx?: any;
   }): Promise<PaginatedResult<T>> {
+    options.tx?.recordRead?.('findPaginated');
     const { pageSize, cursor } = options;
     const all = Array.from(this.items.values()).map((item) => ({ ...item }));
     all.sort((a, b) => a.id.localeCompare(b.id));
@@ -84,7 +87,8 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
     };
   }
 
-  async create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string, _tx?: any): Promise<T> {
+  async create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, customId?: string, tx?: any): Promise<T> {
+    tx?.recordWrite?.('create');
     const id = customId || generateEntityId('ITEM');
     const now = new Date();
     const item = {
@@ -98,7 +102,8 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
     return { ...item };
   }
 
-  async update(id: string, data: Partial<Omit<T, 'id' | 'createdAt'>>, _tx?: any, _currentSnapshot?: T): Promise<T> {
+  async update(id: string, data: Partial<Omit<T, 'id' | 'createdAt'>>, tx?: any, _currentSnapshot?: T): Promise<T> {
+    tx?.recordWrite?.('update');
     const existing = this.items.get(id);
     if (!existing) {
       throw new Error(`Document avec l'identifiant ${id} introuvable`);
@@ -114,7 +119,8 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
     return { ...updated };
   }
 
-  async delete(id: string, _tx?: any): Promise<boolean> {
+  async delete(id: string, tx?: any): Promise<boolean> {
+    tx?.recordWrite?.('delete');
     return this.items.delete(id);
   }
 
@@ -125,7 +131,7 @@ export class InMemoryBaseRepository<T extends { id: string; createdAt: Date; upd
   snapshot(): Map<string, T> {
     const snap = new Map<string, T>();
     for (const [k, v] of this.items.entries()) {
-      snap.set(k, JSON.parse(JSON.stringify(v)));
+      snap.set(k, structuredClone(v));
     }
     return snap;
   }
@@ -171,7 +177,8 @@ export class InMemoryBatchAssignmentRepository
   extends InMemoryBaseRepository<BatchAssignmentEntity>
   implements IBatchAssignmentRepository
 {
-  async findByBatchId(batchId: string, _tx?: any): Promise<BatchAssignmentEntity | null> {
+  async findByBatchId(batchId: string, tx?: any): Promise<BatchAssignmentEntity | null> {
+    tx?.recordRead?.('findByBatchId');
     const item = Array.from(this.items.values()).find((a) => a.batchId === batchId);
     return item ? { ...item } : null;
   }
@@ -185,24 +192,28 @@ export class InMemoryTicketRepository
   extends InMemoryBaseRepository<TicketEntity>
   implements ITicketRepository
 {
-  async findByCode(code: string, _tx?: any): Promise<TicketEntity | null> {
+  async findByCode(code: string, tx?: any): Promise<TicketEntity | null> {
+    tx?.recordRead?.('findByCode');
     const item = Array.from(this.items.values()).find((t) => t.code === code);
     return item ? { ...item } : null;
   }
 
-  async findByBatchId(batchId: string, limit = 1000, _tx?: any): Promise<TicketEntity[]> {
+  async findByBatchId(batchId: string, limit = 1000, tx?: any): Promise<TicketEntity[]> {
+    tx?.recordRead?.('findByBatchId');
     return Array.from(this.items.values())
       .filter((t) => t.batchId === batchId)
       .slice(0, limit);
   }
 
-  async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000, _tx?: any): Promise<TicketEntity[]> {
+  async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000, tx?: any): Promise<TicketEntity[]> {
+    tx?.recordRead?.('findByOriginPointOfSaleId');
     return Array.from(this.items.values())
       .filter((t) => t.originPointOfSaleId === pointOfSaleId)
       .slice(0, limit);
   }
 
-  async countByOriginType(originType: TicketOriginType): Promise<number> {
+  async countByOriginType(originType: TicketOriginType, tx?: any): Promise<number> {
+    tx?.recordRead?.('countByOriginType');
     return Array.from(this.items.values()).filter((t) => t.originType === originType).length;
   }
 }
@@ -211,14 +222,29 @@ export class InMemorySaleRepository
   extends InMemoryBaseRepository<SaleEntity>
   implements ISaleRepository
 {
-  async findBySaleNumber(saleNumber: string): Promise<SaleEntity | null> {
+  async findBySaleNumber(saleNumber: string, tx?: any): Promise<SaleEntity | null> {
+    tx?.recordRead?.('findBySaleNumber');
     const item = Array.from(this.items.values()).find((s) => s.saleNumber === saleNumber);
     return item ? { ...item } : null;
   }
 
-  async findByPaymentId(paymentId: string): Promise<SaleEntity | null> {
+  async findByPaymentId(paymentId: string, tx?: any): Promise<SaleEntity | null> {
+    tx?.recordRead?.('findByPaymentId');
     const item = Array.from(this.items.values()).find((s) => s.paymentId === paymentId);
     return item ? { ...item } : null;
+  }
+
+  async findByTicketId(ticketId: string, tx?: any): Promise<SaleEntity | null> {
+    tx?.recordRead?.('findByTicketId');
+    const item = Array.from(this.items.values()).find((s) => s.ticketId === ticketId);
+    return item ? { ...item } : null;
+  }
+
+  async findByBatchId(batchId: string, tx?: any): Promise<SaleEntity[]> {
+    tx?.recordRead?.('findByBatchId');
+    return Array.from(this.items.values())
+      .filter((s) => s.batchId === batchId)
+      .map((s) => ({ ...s }));
   }
 }
 
@@ -250,7 +276,8 @@ export class InMemoryCommissionRepository
     return Array.from(this.items.values()).filter((c) => c.vendorId === vendorId);
   }
 
-  async findByBatchId(batchId: string, _tx?: any): Promise<CommissionEntity | null> {
+  async findByBatchId(batchId: string, tx?: any): Promise<CommissionEntity | null> {
+    tx?.recordRead?.('findByBatchId');
     const item = Array.from(this.items.values()).find((c) => c.batchId === batchId);
     return item ? { ...item } : null;
   }
@@ -312,8 +339,9 @@ export class InMemoryAuditLogRepository implements IAuditLogRepository {
 
   async createLog(
     log: Omit<AuditLogEntity, 'id' | 'timestamp'>,
-    _tx?: any
+    tx?: any
   ): Promise<AuditLogEntity> {
+    tx?.recordWrite?.('createLog');
     const entry: AuditLogEntity = {
       ...log,
       id: generateEntityId('AUD'),
@@ -437,8 +465,9 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
     entityType: string,
     value: string,
     entityId: string,
-    _tx?: any
+    tx?: any
   ): Promise<boolean> {
+    tx?.recordRead?.(`acquireLock:get:${entityType}`);
     const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
     const existing = this.locks.get(lockKey);
     if (existing) {
@@ -446,14 +475,17 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
         'payment_reference',
         'payout_payment_id',
         'returned_tickets_ref',
+        'refund_reference',
         'sale_number',
         'batch_generation',
+        'ticket_first_login',
       ];
       if (!nonReentrantTypes.includes(entityType) && existing.entityId === entityId) {
         return true; // Déjà détenu par la même entité pour les ressources modifiables
       }
       return false;
     }
+    tx?.recordWrite?.(`acquireLock:set:${entityType}`);
     this.locks.set(lockKey, { entityId, lockedAt: new Date() });
     return true;
   }
@@ -462,15 +494,18 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
     entityType: string,
     value: string,
     entityId?: string,
-    _tx?: any
+    tx?: any
   ): Promise<void> {
     const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
     if (entityId) {
+      tx?.recordRead?.(`releaseLock:get:${entityType}`);
       const existing = this.locks.get(lockKey);
       if (existing && existing.entityId === entityId) {
+        tx?.recordWrite?.(`releaseLock:delete:${entityType}`);
         this.locks.delete(lockKey);
       }
     } else {
+      tx?.recordWrite?.(`releaseLock:delete:${entityType}`);
       this.locks.delete(lockKey);
     }
   }
@@ -478,8 +513,9 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
   async getLockOwner(
     entityType: string,
     value: string,
-    _tx?: any
+    tx?: any
   ): Promise<string | null> {
+    tx?.recordRead?.(`getLockOwner:${entityType}`);
     const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
     const lock = this.locks.get(lockKey);
     return lock ? lock.entityId : null;
@@ -512,7 +548,9 @@ export class InMemoryTransactionRunner implements ITransactionRunner {
   }
 
   register(repo: IInMemoryTransactable): void {
-    this.repos.push(repo);
+    if (!this.repos.includes(repo)) {
+      this.repos.push(repo);
+    }
   }
 
   async runTransaction<T>(updateFunction: (tx: any) => Promise<T>): Promise<T> {
@@ -520,7 +558,24 @@ export class InMemoryTransactionRunner implements ITransactionRunner {
       this.queue = this.queue.then(async () => {
         const snapshots = this.repos.map((r) => ({ repo: r, data: r.snapshot() }));
         try {
-          const tx = { isTransaction: true };
+          const ops: Array<{ type: 'read' | 'write'; op: string }> = [];
+          let hasWritten = false;
+          const tx = {
+            isTransaction: true,
+            ops,
+            recordRead(op: string) {
+              if (hasWritten) {
+                throw new Error(
+                  `Firestore transaction violation: read operation "${op}" executed after write operation`
+                );
+              }
+              ops.push({ type: 'read', op });
+            },
+            recordWrite(op: string) {
+              hasWritten = true;
+              ops.push({ type: 'write', op });
+            },
+          };
           const result = await updateFunction(tx);
           resolve(result);
         } catch (err) {

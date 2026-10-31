@@ -279,11 +279,11 @@ export interface SaleEntity extends BaseDomainEntity {
   buyerPhone: string | null;
   pointOfSaleId: string | null;
   batchId: string | null;
-  ticketId: string | null; // Si vente en ligne Mode A
+  ticketId: string | null; // Obligatoire en Mode A (online_direct) et Mode B (vendor_batch_cash par ticket)
   nominalAmountXOF: number; // Valeur faciale
   netAmountXOF: number; // Montant réellement perçu par la plateforme
   currency: Currency;
-  paymentId: string; // Référence au paiement confirmé
+  paymentId: string | null; // Obligatoire en Mode A (online_direct), nullable en Mode B (règlement tracé sur le lot)
 }
 
 // -------------------------------------------------------------
