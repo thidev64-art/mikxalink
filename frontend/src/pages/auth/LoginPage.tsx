@@ -1,7 +1,8 @@
 import React from 'react';
 import { SignIn } from '@clerk/clerk-react';
 import { isClerkConfigured, loginAsDev } from '@/hooks/useAuthUser';
-import { AlertCircle, KeyRound, ArrowRight, UserCheck, ShieldCheck } from 'lucide-react';
+import { AlertCircle, KeyRound, ArrowRight, ShieldCheck } from 'lucide-react';
+import { VendorIcon } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 
@@ -61,7 +62,7 @@ export function LoginPage(): React.JSX.Element {
               size="sm"
               onClick={() => loginAsDev('vendor')}
               className="justify-center"
-              leftIcon={<UserCheck className="h-4 w-4 text-neutral-600" />}
+              leftIcon={<VendorIcon className="h-4 w-4 text-neutral-600" />}
             >
               Démo Vendeur
             </Button>

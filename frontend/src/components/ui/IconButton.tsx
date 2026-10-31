@@ -64,11 +64,12 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         return <LoadingIcon className={cn('animate-spin', iconSizes[size])} />;
       }
       if (IconProp) {
-        if (typeof IconProp === 'function') {
-          const Comp = IconProp as React.ComponentType<{ className?: string }>;
-          return <Comp className={iconSizes[size]} />;
+        if (React.isValidElement(IconProp)) {
+          return IconProp;
         }
-        return IconProp;
+        // Pour les composants Lucide (fonctions ou objets forwardRef { $$typeof, render })
+        const Comp = IconProp as React.ComponentType<{ className?: string }>;
+        return <Comp className={iconSizes[size]} />;
       }
       return children;
     };

@@ -7,7 +7,7 @@ export interface AppUser {
   lastName: string | null;
   fullName: string;
   role: UserRole;
-  imageUrl?: string;
+  imageUrl?: string | null;
   phone?: string | null;
 }
 

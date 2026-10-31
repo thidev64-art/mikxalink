@@ -7,8 +7,8 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   size?: 'sm' | 'md' | 'lg';
   isLoading?: boolean;
   loading?: boolean;
-  leftIcon?: React.ReactNode;
-  rightIcon?: React.ReactNode;
+  leftIcon?: React.ReactNode | React.ComponentType<{ className?: string }>;
+  rightIcon?: React.ReactNode | React.ComponentType<{ className?: string }>;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
@@ -53,6 +53,20 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       lg: 'px-5 py-2.5 text-base gap-2.5',
     };
 
+    const renderSlot = (slot?: React.ReactNode | React.ComponentType<{ className?: string }>) => {
+      if (!slot) return null;
+      if (React.isValidElement(slot)) {
+        return <span className="inline-flex shrink-0">{slot}</span>;
+      }
+      // Si c'est un composant Lucide (fonction ou objet forwardRef)
+      const Comp = slot as React.ComponentType<{ className?: string }>;
+      return (
+        <span className="inline-flex shrink-0">
+          <Comp className="h-4 w-4" />
+        </span>
+      );
+    };
+
     return (
       <button
         ref={ref}
@@ -61,9 +75,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {...props}
       >
         {isSpinning && <LoadingIcon className="h-4 w-4 animate-spin shrink-0" />}
-        {!isSpinning && leftIcon && <span className="inline-flex shrink-0">{leftIcon}</span>}
-        <span>{children}</span>
-        {!isSpinning && rightIcon && <span className="inline-flex shrink-0">{rightIcon}</span>}
+        {!isSpinning && renderSlot(leftIcon)}
+        {children && <span>{children}</span>}
+        {!isSpinning && renderSlot(rightIcon)}
       </button>
     );
   }

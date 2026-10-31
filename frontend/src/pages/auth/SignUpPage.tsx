@@ -67,3 +67,4 @@ export function SignUpPage(): React.JSX.Element {
     </div>
   );
 }
+

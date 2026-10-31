@@ -39,11 +39,10 @@ export function StatCard({
 
   const renderIcon = () => {
     if (!icon) return null;
-    if (typeof icon === 'function') {
-      const Comp = icon as React.ComponentType<{ className?: string }>;
-      return <Comp className="h-5 w-5" />;
-    }
-    return icon;
+    if (React.isValidElement(icon)) return icon;
+    // Pour les composants Lucide (fonctions ou objets forwardRef { $$typeof, render })
+    const Comp = icon as React.ComponentType<{ className?: string }>;
+    return <Comp className="h-5 w-5" />;
   };
 
   // Compute trend badge text and state
