@@ -1,8 +1,11 @@
+import React from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Globe } from 'lucide-react';
+import { ArrowLeftIcon } from '@/components/icons';
+import { CheckCircle2, Globe } from 'lucide-react';
 
 export interface AdminPlaceholderPageProps {
   title: string;
@@ -16,58 +19,55 @@ export function AdminPlaceholderPage({
   subtitle,
   category,
   endpoints,
-}: AdminPlaceholderPageProps) {
+}: AdminPlaceholderPageProps): React.JSX.Element {
   return (
     <div className="space-y-6">
-      {/* Bouton retour */}
-      <div>
-        <Link to="/admin/dashboard">
-          <Button variant="ghost" size="sm" className="gap-2 text-slate-600">
-            <ArrowLeft className="h-4 w-4" />
-            <span>Retour à la vue d'ensemble</span>
-          </Button>
-        </Link>
-      </div>
-
-      {/* En-tête de page */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-5">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            {category}
-          </span>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
-            {title}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
-        </div>
-        <div>
-          <Badge variant="success" className="gap-1 px-3 py-1">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>Backend Validé & Prêt</span>
-          </Badge>
-        </div>
-      </div>
+      {/* En-tête officiel avec PageHeader */}
+      <PageHeader
+        title={title}
+        description={subtitle}
+        breadcrumbs={[
+          { label: 'Accueil', href: '/admin/dashboard' },
+          { label: category },
+          { label: title },
+        ]}
+        actions={
+          <Link to="/admin/dashboard">
+            <Button variant="outline" size="sm" leftIcon={<ArrowLeftIcon className="h-4 w-4" />}>
+              Vue d'ensemble
+            </Button>
+          </Link>
+        }
+      />
 
       {/* Contenu principal */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <Card>
+          <Card className="rounded-2xl border-tikwifi-gray-border shadow-card">
             <CardHeader>
-              <CardTitle className="text-base">Statut du Module</CardTitle>
-              <CardDescription>
-                Fondation frontend en place. L'interface dédiée et ses composants de formulaire/tableau
-                seront déployés dans la phase suivante.
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base font-bold text-neutral-900">
+                  Statut du Module
+                </CardTitle>
+                <Badge variant="yellow" size="sm">
+                  Backend Prêt & Audité
+                </Badge>
+              </div>
+              <CardDescription className="text-xs text-tikwifi-gray-text">
+                Fondation frontend en place. Les vues de formulaires, filtres avancés et actions MikroTik
+                spécifiques seront branchées selon les contrats d'API ci-contre.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-8 text-center">
-                <Globe className="h-10 w-10 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-sm font-semibold text-slate-800">
-                  Espace réservé pour les composants interactifs
+              <div className="rounded-2xl border border-dashed border-neutral-300 bg-neutral-50/70 p-10 text-center">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 mb-4">
+                  <Globe className="h-7 w-7" />
+                </div>
+                <h3 className="text-base font-bold text-neutral-900">
+                  Prêt pour l'Intégration Interface Utilisateur
                 </h3>
-                <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                  Toutes les routes API, les entités Firestore, les vérifications RBAC et la résilience réseau
-                  sont déjà opérationnelles sur le serveur.
+                <p className="text-xs text-tikwifi-gray-text mt-2 max-w-md mx-auto leading-relaxed">
+                  Toutes les routes API, les collections Firestore, les vérifications de permissions RBAC et la résilience MikroTik sont 100% opérationnelles sur le serveur Express.
                 </p>
               </div>
             </CardContent>
@@ -76,20 +76,26 @@ export function AdminPlaceholderPage({
 
         {/* Panneau latéral : Endpoints REST disponibles */}
         <div>
-          <Card>
+          <Card className="rounded-2xl border-tikwifi-gray-border shadow-card">
             <CardHeader>
-              <CardTitle className="text-sm font-semibold uppercase tracking-wider text-slate-500">
-                Contrats API REST Câblés
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Endpoints backend testés et disponibles sous <code className="text-slate-800">/api/v1</code>
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-xs font-bold uppercase tracking-wider text-neutral-400">
+                  Contrats API REST Câblés
+                </CardTitle>
+                <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Actifs
+                </span>
+              </div>
+              <CardDescription className="text-xs text-tikwifi-gray-text">
+                Endpoints backend disponibles sous <code className="text-neutral-900 font-mono">/api/v1</code>
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3 pt-2">
+            <CardContent className="space-y-2.5 pt-1">
               {endpoints.map((ep, i) => (
                 <div
                   key={i}
-                  className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono flex items-center justify-between gap-2"
+                  className="p-2.5 rounded-xl bg-neutral-50 border border-neutral-200/80 text-xs font-mono flex items-center justify-between gap-2"
                 >
                   <div className="flex items-center gap-2 truncate">
                     <span
@@ -97,15 +103,15 @@ export function AdminPlaceholderPage({
                         ep.method === 'GET'
                           ? 'bg-blue-100 text-blue-700'
                           : ep.method === 'POST'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-amber-100 text-amber-700'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-emerald-100 text-emerald-700'
                       }`}
                     >
                       {ep.method}
                     </span>
-                    <span className="text-slate-700 truncate">{ep.path}</span>
+                    <span className="text-neutral-800 truncate font-mono text-[11px]">{ep.path}</span>
                   </div>
-                  <span className="text-[10px] font-sans text-slate-400 flex-shrink-0">
+                  <span className="text-[10px] font-sans text-neutral-400 shrink-0 font-medium">
                     {ep.role}
                   </span>
                 </div>
