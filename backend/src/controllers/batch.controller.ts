@@ -207,6 +207,25 @@ export class BatchController {
     }
   };
 
+  synchronizeBatchTickets = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+
+      if (!this.ticketService) {
+        throw new ServiceUnavailableError('Service de synchronisation de tickets non configuré');
+      }
+
+      const report = await this.ticketService.synchronizeBatchTickets(id, context, req.body);
+      res.status(200).json({
+        success: true,
+        data: report,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   recordBatchCollection = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const context = getExecutionContext(req);

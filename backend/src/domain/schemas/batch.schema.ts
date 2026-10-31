@@ -214,9 +214,19 @@ export const generateTicketsSchema = z.object({
   codeLength: z.number().int('La longueur du code doit être un nombre entier').min(3, 'La longueur minimale du code est de 3 caractères').max(16, 'La longueur maximale du code est de 16 caractères').optional(),
   ticketPrefix: z.string().max(10, 'Le préfixe ne peut excéder 10 caractères').regex(/^[a-zA-Z0-9_-]*$/, 'Le préfixe ne doit contenir que des caractères alphanumériques').nullable().optional(),
   voucherMode: z.enum(['vc', 'up'], { errorMap: () => ({ message: 'Le mode doit être vc ou up' }) }).optional(),
+  targetRouterId: z.string().trim().min(1).optional(),
+  skipAutoSync: z.boolean().optional(),
 }).optional();
 
 export type GenerateTicketsSchemaInput = z.infer<typeof generateTicketsSchema>;
+
+export const synchronizeBatchTicketsSchema = z
+  .object({
+    targetRouterId: z.string().trim().min(1, 'L\'identifiant du routeur cible ne peut pas être vide').optional(),
+  })
+  .optional();
+
+export type SynchronizeBatchTicketsInput = z.infer<typeof synchronizeBatchTicketsSchema>;
 
 export const listBatchTicketsQuerySchema = z.object({
   page: z.coerce

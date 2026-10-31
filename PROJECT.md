@@ -1,7 +1,12 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.12 — Gestion sécurisée des routeurs MikroTik et abstraction RouterOS v6/v7 (Post-Mission 04.6-C)
-**Statut :** Socle sécurisé de gestion des routeurs MikroTik opérationnel : chiffrement serveur authentifié AES-256-GCM (`RouterCryptoUtil`, enveloppe versionnée `v1:<iv_hex>:<authTag_hex>:<ciphertext_hex>`, clé maîtresse 32 octets `ROUTER_CREDENTIALS_MASTER_KEY`), routes d'administration Super Admin (`/api/v1/routers`, `:id`, `test-connection`), exclusion stricte des secrets dans les DTO et journaux d'audit, contrat d'abstraction unifié `IMikrotikClient` (RouterOS v6 et v7), simulateur en mémoire (`InMemoryMikrotikSimulator`) et adaptateur binaire préparé (`RouterOSBinaryClientAdapter`) sans ouverture de connexion réseau réelle. Suite complète de 25 fichiers de tests et 365 tests réussis (100% de succès).
+**Version :** 2.14 — Correction des problèmes critiques de concurrence et de révocation MikroTik (Post-Missions 04.6-D et 04.6-F1)
+**Statut :** Fiabilisation critique de la synchronisation Hotspot MikroTik contre les courses et mauvaises commutations routeurs :
+1. **P-03 (Exclusivité d'exécution) :** Verrou opérationnel dédié non-réentrant `'batch_sync'` sur `batch.id` (`uniqueLockRepo`) protégeant `synchronizeBatchTickets` contre les doubles soumissions ou courses concurrentes sur un même lot (rejet immédiat HTTP 409 `ConflictError`), libération garantie en bloc `finally`, exécution simultanée en parallèle de lots distincts pleinement préservée.
+2. **P-01 (Protection anti-course retours vs créations) :** Double contrôle d'état frais du ticket (relecture Firestore immédiatement avant et immédiatement après `createHotspotUser`) : interdiction totale pour un ticket retourné (`status: 'disabled'`, `pending_disable`) de terminer en `synced` ; si le retour intervient pendant qu'un appel réseau `createHotspotUser` est en vol, déclenchement immédiat de `disableHotspotUser` sur le routeur cible et transition en `disabled_on_router` (ou `pending_disable` avec traçabilité d'erreur si routeur tombé) avec préservation de l'historique `syncHistory`.
+3. **P-02 (Ciblage strict du routeur et cohérence multi-routeurs) :** La révocation d'un ticket cible impérativement le routeur porteur effectif du compte (`ticket.provisionedRouterId`) et ne dérive jamais vers le routeur prioritaire de la zone ; maintien strict en `pending_disable` si ce routeur est indisponible (aucun `no such item` d'un équipement tiers n'est accepté comme preuve) ; sélection adhésive (*sticky preference*) du routeur de provisionnement lors d'une reprise de synchronisation sans argument explicite pour empêcher l'éclatement d'un lot entre deux équipements ; désactivation préalable de l'ancien compte en cas de migration explicite vers un nouveau routeur cible.
+4. **Hooks déterministes de cycle de vie :** `InMemoryMikrotikSimulator` enrichi de hooks de synchronisation (`setOnBeforeCreateUserHook`, `setOnAfterCreateUserHook`, `setOnBeforeDisableUserHook`, `setOnAfterDisableUserHook`) permettant de tester les courses et révocations en vol de façon 100% déterministe (zéro délai arbitraire `setTimeout`).
+Suite complète de 27 fichiers de tests et 393 tests réussis (100% de succès).
 **Document de référence principal pour Antigravity**
 
 ---
@@ -531,18 +536,22 @@ Aucune fonctionnalité ne doit être déclarée opérationnelle sans vérificati
 
 ## 18. État d'avancement des tests et validation
 
-Suite à la **MISSION 04.6-C** (Gestion sécurisée des routeurs et abstraction MikroTik) :
+Suite à la **MISSION 04.6-D** (Provisionnement des tickets et synchronisation MikroTik) :
 
-- **Couverture de tests :** 25 fichiers de tests, **365 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
-  - Validation exhaustive de la nouvelle suite dédiée `routers-mikrotik-04-6c.test.ts` (12 blocs couvrant les 15 scénarios obligatoires : chiffrement/déchiffrement AES-256-GCM avec IV aléatoire unique par opération, rejet des secrets/tags altérés, clé invalide, format inconnu et absence de clé en production, absence totale de secrets dans les DTO et les journaux d'audit, création/consultation/modification et rotation des identifiants routeurs, contrôle RBAC Super Admin, rejet 403 Vendeur et 401 non authentifié, validation des versions RouterOS `v6`/`v7`, test de connexion et simulation des pannes `MIKROTIK_UNREACHABLE` / `MIKROTIK_TIMEOUT` / `MIKROTIK_AUTH_ERROR`, exécution complète du contrat `IMikrotikClient` sur simulateurs v6/v7 et adaptateur binaire, et vérification par espions `net`/`tls` de l'absence totale de connexion réseau réelle).
-  - Préservation intégrale des 353 tests existants (missions 04.1 à 04.6-B).
+- **Couverture de tests :** 26 fichiers de tests, **383 tests unitaires et d'intégration réussis** (0 échec, 100% de réussite).
+  - Validation exhaustive de la nouvelle suite dédiée `ticket-provisioning-04-6d.test.ts` (18 scénarios obligatoires : provisionnement complet d'un lot sur routeur simulé, modes `vc` et `up`, création automatique du profil Hotspot, respect des limites `limitUptime`/`limitBytesTotal`/`comment` du `planSnapshot`, refus d'un routeur non associé à la zone du lot, interruption à 30 tickets sur un lot de 100, reprise après coupure et complétion des 70 restants, absence de doublons sur le routeur après reprise, détection d'un utilisateur existant incompatible en `sync_error`, retour d'un ticket invendu avec passage à `disabled_on_router`, suppression de session active lors du retour, retour lorsque le routeur est indisponible avec maintien en `pending_disable`, reprise ultérieure de `pending_disable`, priorité stricte des `pending_disable` sur les `pending_create`, relance manuelle Super Admin via `POST /api/v1/batches/:id/sync` et `synchronizeRouterTickets`, refus `403 Forbidden` pour un vendeur, et absence totale de secrets et de connexions réseau réelles).
+  - Préservation intégrale des 365 tests existants (missions 04.1 à 04.6-C).
 - **TypeScript :** `tsc --noEmit` exécuté avec 0 erreur (`npm run typecheck`).
 - **Build :** `npm run build` (`rimraf dist && tsc`) validé et propre.
-- **Sécurité des identifiants routeurs et abstraction MikroTik :**
-  - `RouterCryptoUtil` : chiffrement authentifié AES-256-GCM (IV aléatoire 96 bits, AuthTag 128 bits, format `v1:<iv_hex>:<authTag_hex>:<ciphertext_hex>`) alimenté par `ROUTER_CREDENTIALS_MASTER_KEY` (32 octets / 64 caractères hexadécimaux, obligatoire en production dans `env.ts`, zéro secret fictif en code).
-  - `IMikrotikClient` : contrat indépendant du protocole binaire RouterOS (`testConnection`, `getSystemIdentity`, `getRouterOSVersion`, `listHotspotProfiles`, `createHotspotProfile`, `updateHotspotProfile`, `listHotspotUsers`, `createHotspotUser`, `disableHotspotUser`, `removeHotspotUser`, `listActiveHotspotSessions`) et hiérarchie d'erreurs typées (`MIKROTIK_AUTH_ERROR`, `MIKROTIK_UNREACHABLE`, `MIKROTIK_TIMEOUT`, `MIKROTIK_COMMAND_REJECTED`, `MIKROTIK_INVALID_RESPONSE`, `MIKROTIK_UNSUPPORTED_VERSION`).
-  - `InMemoryMikrotikSimulator` & `RouterOSBinaryClientAdapter` : simulateur complet en mémoire pour les tests automatisés et adaptateur binaire unifié RouterOS v6/v7 (avec codec de trames et de durées RouterOS).
-  - **Limites de validation et prérequis réseau :** Conformément aux directives de la Mission 04.6-C, aucune connexion TCP/TLS réelle vers un équipement MikroTik physique n'a été déclenchée. La validation matérielle nécessitera un tunnel privé sécurisé (WireGuard VPN) et un équipement RouterOS réel lors des missions d'intégration physique ultérieures. Aucune interface d'administration RouterOS (ports 8728/8729) ne doit jamais être exposée sur Internet public.
+- **Provisionnement et synchronisation MikroTik (Mission 04.6-D) :**
+  - **Cartographie et validation relationnelle (`resolveTargetRouterForBatch`) :** Chaîne de rattachement vérifiée systématiquement : `TicketBatchEntity.pointOfSaleId -> PointOfSaleEntity.zoneId -> WifiZoneEntity <-> RouterEntity.zoneIds`. Tout routeur non associé à la zone Wi-Fi du point de vente d'origine du lot est rejeté (`400 BadRequestError`). Si plusieurs routeurs couvrent une même zone, sélection déterministe d'un routeur primaire unique (priorité au statut `online`, puis ordre dans `zone.routerIds`, puis identifiant lexicographique) afin d'éviter toute duplication de provisionnement.
+  - **Séparation stricte Statut Métier vs État Réseau (`TicketSyncStatus`) :**
+    - Statut métier (`status: TicketStatus`) : `available`, `assigned`, `sold`, `active`, `exhausted`, `expired`, `disabled`. Un ticket provisionné (`synced`) reste `available` tant qu'aucune première connexion n'a été observée.
+    - État réseau (`syncStatus: TicketSyncStatus`) : `pending_create` (initial), `synced` (confirmé par le connecteur MikroTik), `pending_disable` (retour commercial enregistré en attente de révocation routeur), `disabled_on_router` (désactivation confirmée sur le routeur), `sync_error` (erreur réseau ou conflit d'attributs).
+    - Métadonnées de traçabilité sur `TicketEntity` : `targetRouterId`, `provisionedRouterId`, `lastSyncedAt`, `syncAttempts`, `lastSyncError`, `syncHistory` (`TicketSyncAttemptRecord[]`), expurgées de tout secret ou mot de passe.
+  - **Idempotence et reprise après coupure :** Vérification préalable via `listHotspotUsers()`. Si un utilisateur portant `ticket.code` existe déjà avec le profil `mikrotikProfile`, l'état actif, les limites et le commentaire technique `tikwifi:ticket=<id>;batch=<batchId>;pos=<posId>` compatibles, le ticket est marqué `synced` sans second appel à `createHotspotUser`. En cas d'utilisateur existant incompatible (profil ou commentaire étranger), le ticket est marqué `sync_error` (`MIKROTIK_USER_CONFLICT`) sans écrasement. En cas de coupure réseau en cours de lot (ex: au 30e ticket sur 100), les tickets déjà créés restent `synced` et la relance ultérieure complète uniquement le reliquat.
+  - **Révocation hors transaction et priorité :** Lors d'un retour d'invendus (`BatchService.returnUnsoldTickets`), la transaction Firestore marque atomiquement les tickets en `status: 'disabled'` et `syncStatus: 'pending_disable'`. Hors transaction Firestore, `revokeReturnedTicketsOnRouter` désactive chaque utilisateur sur le routeur (`disableHotspotUser`) et coupe toute session active associée (`activeSessions`). Si le routeur est indisponible, le retour commercial reste acquis en base et la révocation est rejouée en priorité absolue (`pending_disable` avant `pending_create`) dès le retour en ligne du routeur.
+  - **Limites de validation :** Exclusivement testé sur le simulateur en mémoire (`InMemoryMikrotikSimulator`) ; aucune connexion réseau réelle vers un routeur MikroTik physique n'a été ouverte.
 - **Environnement Firebase Emulator :** L'absence d'environnement Java JRE et de la CLI `firebase-tools` sur la machine hôte Windows est constatée. Conformément aux directives de transparence, aucun résultat d'émulateur n'est simulé ; les transactions et verrous concurrents sont testés via `InMemoryTransactionRunner` avec contrôle strict `reads-before-writes`.
 - **API REST v1 actuellement exposée sous `/api/v1` :**
   - **Routeurs MikroTik (`/api/v1/routers`) :**
@@ -566,9 +575,10 @@ Suite à la **MISSION 04.6-C** (Gestion sécurisée des routeurs et abstraction 
     - `GET /api/v1/batches/:id` : Consultation détaillée avec suivi de progression.
     - `GET /api/v1/batches/:id/tickets` : Consultation paginée des tickets d'un lot (`page`, `limit` max 200, filtre `status`), accessible au Super Admin et au seul vendeur assigné, avec masquage des mots de passe des tickets déjà utilisés/désactivés.
     - `POST /api/v1/batches/:id/assign` : Attribution du lot avec immuabilité de provenance.
-    - `POST /api/v1/batches/:id/generate` : Déclenchement de la génération physique des tickets avec verrouillage non-réentrant (`batch_generation`).
+    - `POST /api/v1/batches/:id/generate` : Déclenchement de la génération physique des tickets avec verrouillage non-réentrant (`batch_generation`) et provisionnement MikroTik initial si un routeur est rattaché à la zone.
+    - `POST /api/v1/batches/:id/sync` : Synchronisation et réconciliation manuelle des tickets en attente (`pending_disable` en priorité, puis `pending_create` et `sync_error`) vers le routeur MikroTik de la zone (Super Admin exclusif).
     - `POST /api/v1/batches/:id/collections` : Enregistrement d'un encaissement physique (Super Admin exclusif, validation Zod, détection de surpaiement, idempotence de rejeu).
-    - `POST /api/v1/batches/:id/returns` : Restitution d'invendus avec désactivation physique des tickets (Super Admin exclusif, liste nominative `ticketIds`/`ticketCodes` max 200, vérification d'état et d'usage, recalcul déterministe de la commission et constitution d'avoir vendeur si lot prépayé).
+    - `POST /api/v1/batches/:id/returns` : Restitution d'invendus avec désactivation physique des tickets (`status: 'disabled'`, `syncStatus: 'pending_disable'`) et révocation immédiate hors transaction sur le routeur MikroTik (`disabled_on_router`).
     - `POST /api/v1/batches/:id/discrepancies` : Déclaration d'écart (Vendeur assigné ou Super Admin, statut initial `pending`, pas d'altération financière immédiate).
     - `POST /api/v1/batches/:id/discrepancies/:discrepancyId/resolve` : Arbitrage d'un écart (Super Admin exclusif, décision `approved` ou `rejected`, recalcul immédiat du solde dû si approuvé).
     - `POST /api/v1/batches/:id/reconcile` : Rapprochement et clôture comptable (Super Admin exclusif, blocage strict si écart `pending`, création transactionnelle de la commission, statut final `closed`).
@@ -584,11 +594,13 @@ Suite à la **MISSION 04.6-C** (Gestion sécurisée des routeurs et abstraction 
 
 > [!IMPORTANT]
 > **Prochaine étape du projet :**  
-> **MISSION 04.6-D — Orchestration du provisionnement des profils et tickets Hotspot (Outbox & Synchronisation)**
+> **MISSION 04.6-F2 — Améliorations secondaires de la synchronisation MikroTik (P-04 à P-08) ou 04.6-G — Webhook de connexion MikroTik et réconciliation périodique des sessions**
+>
+> *Prérequis obligatoire : Présentation et validation par l'utilisateur du rapport final de la Mission 04.6-F1.*
 
-### Cadre strict de la prochaine mission :
-- **Nature :** S'appuyer sur l'abstraction `IMikrotikClient` et le simulateur en mémoire pour orchestrer la synchronisation idempotente des profils Hotspot (`PlanEntity`) et des tickets (`TicketEntity`) vers les routeurs des zones associées, avec suivi d'état de synchronisation et reprise sur erreur.
-- **Exigences :** Idempotence stricte du provisionnement, traçabilité des états de synchronisation par routeur, tests exclusivement sur simulateur en mémoire.
+### Cadre strict des prochaines étapes :
+- **Mission 04.6-F2 :** Traitement des améliorations secondaires identifiées lors de l'audit 04.6-E (nettoyage / archivage des compteurs d'essais `syncAttempts` lors d'un succès total, normalisation fine des délais d'attente MikroTik lors des balayages massifs de lots, pagination sur `synchronizeRouterTickets`).
+- **Mission 04.6-G :** Exposer l'endpoint sécurisé de notification réseau MikroTik (`on-login` / `on-logout`) et le moteur de réconciliation périodique des sessions actives via `IMikrotikClient`, reliés au socle métier `TicketService` (`recordTicketFirstLogin`, `recordTicketSessionUpdate`, `expireOrExhaustTicket`).
 - **Interdictions formelles :**
   - Ne pas connecter de routeur physique MikroTik réel.
   - Ne pas effectuer d'écriture sur Firestore distant.

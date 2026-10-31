@@ -34,6 +34,7 @@ import {
   reconcileBatchBodySchema,
   recordBatchRefundSchema,
   listBatchTicketsQuerySchema,
+  synchronizeBatchTicketsSchema,
 } from '../domain/schemas/batch.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
 
@@ -144,6 +145,15 @@ export const createBatchRouter = (
     requireRole(['super_admin']),
     validateRequest({ params: idParamSchema, body: generateTicketsSchema }),
     controller.generateTickets
+  );
+
+  // POST /api/v1/batches/:id/sync (Synchronisation / Réconciliation réseau MikroTik - Super Admin uniquement)
+  router.post(
+    '/:id/sync',
+    requireAuth(),
+    requireRole(['super_admin']),
+    validateRequest({ params: idParamSchema, body: synchronizeBatchTicketsSchema }),
+    controller.synchronizeBatchTickets
   );
 
   // POST /api/v1/batches/:id/collections (Encaissement physique - Super Admin uniquement)

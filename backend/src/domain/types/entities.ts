@@ -243,6 +243,35 @@ export type TicketStatus =
   | 'expired'
   | 'disabled';
 
+/**
+ * État technique de synchronisation réseau sur MikroTik (Mission 04.6-D).
+ * Strictement distinct du statut métier TicketStatus :
+ * un ticket provisionné ('synced') reste 'available' tant qu'il n'a pas été connecté.
+ */
+export type TicketSyncStatus =
+  | 'pending_create'
+  | 'synced'
+  | 'pending_disable'
+  | 'disabled_on_router'
+  | 'sync_error';
+
+export type TicketSyncOperationType =
+  | 'sync_profile'
+  | 'create_user'
+  | 'disable_user';
+
+export interface TicketSyncAttemptRecord {
+  attemptId: string;
+  routerId: string;
+  ticketId: string;
+  operation: TicketSyncOperationType;
+  attemptedAt: Date;
+  status: 'success' | 'failed';
+  attemptNumber: number;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+}
+
 export interface TicketEntity extends BaseDomainEntity {
   code: string; // Identifiant de connexion unique (login)
   password: string; // Mot de passe Hotspot
@@ -255,6 +284,15 @@ export interface TicketEntity extends BaseDomainEntity {
   originPointOfSaleId: string | null; // Point de vente d'origine STRICTEMENT IMMUABLE
 
   status: TicketStatus;
+
+  // Suivi de synchronisation MikroTik (Mission 04.6-D)
+  syncStatus?: TicketSyncStatus;
+  targetRouterId?: string | null;
+  provisionedRouterId?: string | null;
+  lastSyncedAt?: Date | null;
+  syncAttempts?: number;
+  lastSyncError?: string | null;
+  syncHistory?: TicketSyncAttemptRecord[];
 
   // Suivi de consommation et expiration
   firstLoginAt: Date | null; // Première connexion observée

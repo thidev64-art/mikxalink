@@ -1289,7 +1289,9 @@ export class BatchService {
     this.requireSuperAdmin(context);
     const validated = returnUnsoldTicketsSchema.parse(input);
 
-    return this.executeTx(async (tx) => {
+    let newlyReturnedTicketIds: string[] = [];
+
+    const updatedBatch = await this.executeTx(async (tx) => {
       // 1. Lecture préalable du lot (Reads before writes)
       const batch = await this.batchRepo.findById(batchId, tx);
       if (!batch) {
@@ -1424,12 +1426,22 @@ export class BatchService {
         returnedByUserId: context.actorId,
       };
 
-      // 4. Écritures atomiques : désactivation physique des tickets dans ticketRepo
+      // 4. Écritures atomiques : désactivation physique des tickets dans ticketRepo et passage en 'pending_disable'
       if (this.ticketRepo) {
         for (const ticket of ticketsToDisable) {
-          await this.ticketRepo.update(ticket.id, { status: 'disabled' }, tx, ticket);
+          await this.ticketRepo.update(
+            ticket.id,
+            {
+              status: 'disabled',
+              syncStatus: 'pending_disable',
+            },
+            tx,
+            ticket
+          );
         }
       }
+
+      newlyReturnedTicketIds = ticketsToDisable.map((t) => t.id);
 
       // Mise à jour atomique du lot
       const updated = await this.batchRepo.update(
@@ -1474,6 +1486,23 @@ export class BatchService {
 
       return updated;
     });
+
+    // 5. Révocation réseau MikroTik HORS transaction Firestore (Mission 04.6-D)
+    // Si le routeur est indisponible, le retour commercial reste acquis et les tickets demeurent en 'pending_disable'
+    if (
+      this.ticketService &&
+      typeof this.ticketService.isNetworkSyncConfigured === 'function' &&
+      this.ticketService.isNetworkSyncConfigured() &&
+      newlyReturnedTicketIds.length > 0
+    ) {
+      await this.ticketService.revokeReturnedTicketsOnRouter(
+        updatedBatch.id,
+        newlyReturnedTicketIds,
+        context
+      );
+    }
+
+    return updatedBatch;
   }
 
   /**

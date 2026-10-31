@@ -61,6 +61,18 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
   private state: InMemoryMikrotikRouterState;
   private connectionConfig?: MikrotikClientConnectionConfig;
   private nextIdCounter = 1;
+  private failAfterUserCreations: number | null = null;
+  private failAfterUserCreationsMode: SimulatedMikrotikFailureMode = 'unreachable';
+  private userCreationsCountSinceThresholdSet = 0;
+  private onBeforeCreateUserHook?: (input: CreateMikrotikHotspotUserInput) => Promise<void> | void;
+  private onAfterCreateUserHook?: (user: MikrotikHotspotUser) => Promise<void> | void;
+  private onBeforeDisableUserHook?: (username: string) => Promise<void> | void;
+  private onAfterDisableUserHook?: (username: string) => Promise<void> | void;
+  private operationHistory: Array<{
+    operation: string;
+    target?: string;
+    timestamp: Date;
+  }> = [];
 
   constructor(
     initial?: Partial<Omit<InMemoryMikrotikRouterState, 'profiles' | 'users' | 'activeSessions'>>,
@@ -109,6 +121,64 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
 
   setFailureMode(mode: SimulatedMikrotikFailureMode): void {
     this.state.failureMode = mode;
+    if (mode === 'none') {
+      this.failAfterUserCreations = null;
+      this.userCreationsCountSinceThresholdSet = 0;
+    }
+  }
+
+  /**
+   * Simule une coupure réseau ou une erreur après N créations d'utilisateurs réussies
+   * (ex: coupure au 30e ticket sur un lot de 100).
+   */
+  setFailAfterUserCreations(
+    count: number | null,
+    failureMode: SimulatedMikrotikFailureMode = 'unreachable'
+  ): void {
+    this.failAfterUserCreations = count;
+    this.failAfterUserCreationsMode = failureMode;
+    this.userCreationsCountSinceThresholdSet = 0;
+  }
+
+  setOnBeforeCreateUserHook(
+    hook?: (input: CreateMikrotikHotspotUserInput) => Promise<void> | void
+  ): void {
+    this.onBeforeCreateUserHook = hook;
+  }
+
+  setOnAfterCreateUserHook(
+    hook?: (user: MikrotikHotspotUser) => Promise<void> | void
+  ): void {
+    this.onAfterCreateUserHook = hook;
+  }
+
+  setOnBeforeDisableUserHook(
+    hook?: (username: string) => Promise<void> | void
+  ): void {
+    this.onBeforeDisableUserHook = hook;
+  }
+
+  setOnAfterDisableUserHook(
+    hook?: (username: string) => Promise<void> | void
+  ): void {
+    this.onAfterDisableUserHook = hook;
+  }
+
+  /**
+   * Utilitaire d'inspection de test (hors interface IMikrotikClient) permettant aux tests
+   * de vérifier les attributs internes d'un utilisateur simulé (dont mode vc / up).
+   */
+  inspectSimulatedUser(username: string): (MikrotikHotspotUser & { password: string }) | undefined {
+    const u = this.state.users.get(username);
+    return u ? { ...u } : undefined;
+  }
+
+  getOperationHistory(): Array<{ operation: string; target?: string; timestamp: Date }> {
+    return [...this.operationHistory];
+  }
+
+  clearOperationHistory(): void {
+    this.operationHistory = [];
   }
 
   setExpectedCredentials(username: string, password: string): void {
@@ -294,6 +364,15 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
   }
 
   async createHotspotUser(input: CreateMikrotikHotspotUserInput): Promise<MikrotikHotspotUser> {
+    if (this.onBeforeCreateUserHook) {
+      await this.onBeforeCreateUserHook(input);
+    }
+    if (
+      this.failAfterUserCreations !== null &&
+      this.userCreationsCountSinceThresholdSet >= this.failAfterUserCreations
+    ) {
+      this.state.failureMode = this.failAfterUserCreationsMode;
+    }
     this.guardOperation('createHotspotUser');
     const name = input.name.trim();
     if (!name || !input.password) {
@@ -328,23 +407,43 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
     };
 
     this.state.users.set(name, record);
+    this.userCreationsCountSinceThresholdSet += 1;
+    this.operationHistory.push({
+      operation: 'createHotspotUser',
+      target: name,
+      timestamp: new Date(),
+    });
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { password, ...publicUser } = record;
+    if (this.onAfterCreateUserHook) {
+      await this.onAfterCreateUserHook({ ...publicUser });
+    }
     return { ...publicUser };
   }
 
   async disableHotspotUser(username: string): Promise<void> {
+    if (this.onBeforeDisableUserHook) {
+      await this.onBeforeDisableUserHook(username);
+    }
     this.guardOperation('disableHotspotUser');
     const existing = this.state.users.get(username);
     if (!existing) {
       throw new MikrotikCommandRejectedError(`no such item (${username})`);
     }
     existing.disabled = true;
+    this.operationHistory.push({
+      operation: 'disableHotspotUser',
+      target: username,
+      timestamp: new Date(),
+    });
     // Déconnecter toute session active associée à cet utilisateur
     for (const [sessId, sess] of this.state.activeSessions.entries()) {
       if (sess.user === username) {
         this.state.activeSessions.delete(sessId);
       }
+    }
+    if (this.onAfterDisableUserHook) {
+      await this.onAfterDisableUserHook(username);
     }
   }
 

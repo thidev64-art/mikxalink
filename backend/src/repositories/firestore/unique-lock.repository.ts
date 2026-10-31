@@ -39,6 +39,7 @@ export class FirestoreUniqueLockRepository implements IUniqueLockRepository {
           'refund_reference',
           'sale_number',
           'batch_generation',
+          'batch_sync',
           'ticket_first_login',
         ];
         if (!nonReentrantTypes.includes(entityType) && data?.entityId === entityId) {
