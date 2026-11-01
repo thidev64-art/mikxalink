@@ -214,3 +214,4 @@ export function VendorTicketsPage(): React.JSX.Element {
   );
 }
 export default VendorTicketsPage;
+

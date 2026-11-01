@@ -1,34 +1,38 @@
 import { apiClient } from './apiClient';
 
 export interface DashboardOverviewData {
-  batches: {
-    total: number;
-    byStatus: Record<string, number>;
+  batches?: {
+    total?: number;
+    byStatus?: Record<string, number>;
   };
-  tickets: {
-    totalGenerated: number;
-    available: number;
-    used: number;
-    disabled: number;
-    returned: number;
+  tickets?: {
+    totalGenerated?: number;
+    available?: number;
+    used?: number;
+    disabled?: number;
+    returned?: number;
   };
-  financials: {
-    totalNominalValueXOF: number;
-    totalCollectedAmountXOF: number;
-    totalDueAmountXOF: number;
-    totalRefundDueAmountXOF: number;
-    totalRefundPaidAmountXOF: number;
-    totalRefundPendingXOF: number;
-    totalCommissionsEarnedXOF: number;
-    totalCommissionsPaidXOF: number;
-    totalCommissionsPendingXOF: number;
+  financials?: {
+    totalNominalValueXOF?: number;
+    totalCollectedAmountXOF?: number;
+    totalDueAmountXOF?: number;
+    totalRefundDueAmountXOF?: number;
+    totalRefundPaidAmountXOF?: number;
+    totalRefundPendingXOF?: number;
+    totalCommissionsEarnedXOF?: number;
+    totalCommissionsPaidXOF?: number;
+    totalCommissionsPendingXOF?: number;
   };
-  vendors: {
-    total: number;
+  alerts?: {
+    pendingDiscrepanciesCount?: number;
+    batchesWithAnomaliesCount?: number;
   };
-  discrepancies: {
-    pendingCount: number;
-    batchesWithAnomalies: number;
+  discrepancies?: {
+    pendingCount?: number;
+    batchesWithAnomalies?: number;
+  };
+  vendors?: {
+    total?: number;
   };
 }
 

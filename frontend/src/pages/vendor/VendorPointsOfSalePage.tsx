@@ -129,3 +129,4 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
   );
 }
 export default VendorPointsOfSalePage;
+

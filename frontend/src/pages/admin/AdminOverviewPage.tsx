@@ -58,9 +58,9 @@ export function AdminOverviewPage(): React.JSX.Element {
 
   // Calculs dynamiques basés sur les données réelles
   const activeBatchesCount =
-    (overview?.batches.byStatus?.in_circulation || 0) +
-    (overview?.batches.byStatus?.generated || 0) +
-    (overview?.batches.byStatus?.assigned || 0);
+    (overview?.batches?.byStatus?.in_circulation || 0) +
+    (overview?.batches?.byStatus?.generated || 0) +
+    (overview?.batches?.byStatus?.assigned || 0);
 
   const activePosCount = posList.filter((p) => p.status === 'active').length;
   const activeVendorsCount = vendorList.filter((v) => v.status === 'active').length;
@@ -132,13 +132,13 @@ export function AdminOverviewPage(): React.JSX.Element {
               {loading ? (
                 <span className="text-slate-600 text-lg">Chargement...</span>
               ) : (
-                `${(overview?.financials.totalCollectedAmountXOF || 0).toLocaleString('fr-FR')} FCFA`
+                `${(overview?.financials?.totalCollectedAmountXOF || 0).toLocaleString('fr-FR')} FCFA`
               )}
             </div>
             <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2 pt-2 border-t border-slate-800">
               <span>Valeur faciale émise :</span>
               <span className="font-semibold text-slate-200">
-                {(overview?.financials.totalNominalValueXOF || 0).toLocaleString('fr-FR')} FCFA
+                {(overview?.financials?.totalNominalValueXOF || 0).toLocaleString('fr-FR')} FCFA
               </span>
             </div>
           </div>
@@ -159,7 +159,7 @@ export function AdminOverviewPage(): React.JSX.Element {
               {loading ? (
                 <span className="text-slate-400 text-lg">Chargement...</span>
               ) : (
-                `${(overview?.financials.totalDueAmountXOF || 0).toLocaleString('fr-FR')} FCFA`
+                `${(overview?.financials?.totalDueAmountXOF || 0).toLocaleString('fr-FR')} FCFA`
               )}
             </div>
             <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100">
@@ -184,13 +184,13 @@ export function AdminOverviewPage(): React.JSX.Element {
               {loading ? (
                 <span className="text-slate-400 text-lg">...</span>
               ) : (
-                overview?.tickets.available.toLocaleString('fr-FR') || 0
+                (overview?.tickets?.available ?? 0).toLocaleString('fr-FR')
               )}
             </div>
             <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100">
               <span>Total générés :</span>
               <span className="font-semibold text-slate-800">
-                {overview?.tickets.totalGenerated.toLocaleString('fr-FR') || 0}
+                {(overview?.tickets?.totalGenerated ?? 0).toLocaleString('fr-FR')}
               </span>
             </div>
           </div>
@@ -211,13 +211,13 @@ export function AdminOverviewPage(): React.JSX.Element {
               {loading ? (
                 <span className="text-slate-400 text-lg">...</span>
               ) : (
-                `${(overview?.financials.totalCommissionsPendingXOF || 0).toLocaleString('fr-FR')} FCFA`
+                `${(overview?.financials?.totalCommissionsPendingXOF || 0).toLocaleString('fr-FR')} FCFA`
               )}
             </div>
             <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100">
               <span>Payées à ce jour :</span>
               <span className="font-semibold text-slate-800">
-                {(overview?.financials.totalCommissionsPaidXOF || 0).toLocaleString('fr-FR')} FCFA
+                {(overview?.financials?.totalCommissionsPaidXOF || 0).toLocaleString('fr-FR')} FCFA
               </span>
             </div>
           </div>
@@ -232,7 +232,7 @@ export function AdminOverviewPage(): React.JSX.Element {
             <BatchIcon className="w-4 h-4 text-slate-400 group-hover:text-yellow-600" />
           </div>
           <div className="text-xl font-bold text-slate-900">
-            {activeBatchesCount} <span className="text-xs text-slate-400 font-normal">/ {overview?.batches.total || 0}</span>
+            {activeBatchesCount} <span className="text-xs text-slate-400 font-normal">/ {overview?.batches?.total || 0}</span>
           </div>
           <span className="text-[11px] text-yellow-600 font-medium">Gérer les lots →</span>
         </Link>
@@ -265,7 +265,7 @@ export function AdminOverviewPage(): React.JSX.Element {
             <WarningIcon className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-xl font-bold text-slate-900">
-            {overview?.discrepancies.pendingCount || 0} <span className="text-xs text-slate-400 font-normal">en attente</span>
+            {overview?.alerts?.pendingDiscrepanciesCount ?? overview?.discrepancies?.pendingCount ?? 0} <span className="text-xs text-slate-400 font-normal">en attente</span>
           </div>
           <span className="text-[11px] text-amber-600 font-medium">Réconciliations →</span>
         </Link>

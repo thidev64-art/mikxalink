@@ -162,3 +162,4 @@ export function VendorCommissionsPage(): React.JSX.Element {
   );
 }
 export default VendorCommissionsPage;
+

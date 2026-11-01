@@ -269,3 +269,4 @@ export function VendorBatchesPage(): React.JSX.Element {
   );
 }
 export default VendorBatchesPage;
+

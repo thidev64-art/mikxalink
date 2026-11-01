@@ -98,3 +98,4 @@ L'ensemble des 7 modules de l'Espace Vendeur ont été conçus et déployés sou
      Duration  22.29s
    ```
    **100% de réussite sur l'ensemble des 413 tests automatisés.**
+

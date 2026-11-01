@@ -7,7 +7,7 @@ export interface BatchDiscrepancyRecord {
   declaredByUserId?: string;
   declaredByRole?: string;
   declaredAt: string;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'approved' | 'rejected' | 'resolved';
   decisionNotes?: string;
   resolvedAt?: string;
 }
@@ -64,38 +64,31 @@ export interface CreateBatchPayload {
   };
 }
 
-export type TicketStatus =
-  | 'available'
-  | 'assigned'
-  | 'sold'
-  | 'active'
-  | 'exhausted'
-  | 'expired'
-  | 'disabled';
-
 export interface TicketItem {
   id: string;
-  batchId: string;
-  planId: string;
-  planName?: string;
-  pointOfSaleId: string;
-  pointOfSaleName?: string;
   code: string;
   password?: string | null;
-  status: TicketStatus;
+  planId: string;
+  planName?: string;
   priceAmountXOF?: number;
   durationMinutes?: number;
-  consumedUptimeSeconds?: number;
+  status: 'available' | 'active' | 'exhausted' | 'disabled' | 'pending_disable' | 'disabled_on_router' | 'sold' | 'expired';
+  batchId?: string;
+  originPointOfSaleId?: string;
   firstLoginAt?: string | null;
+  lastSeenAt?: string | null;
   expiresAt?: string | null;
-  remainingTimeSeconds?: number | null;
-  remainingBytes?: number | null;
+  consumedUptimeSeconds?: number;
   createdAt: string;
 }
 
 export const batchService = {
-  async listBatches(): Promise<TicketBatchItem[]> {
-    return apiClient.get<TicketBatchItem[]>('/batches');
+  async listBatches(params?: { pointOfSaleId?: string; vendorId?: string }): Promise<TicketBatchItem[]> {
+    const query = new URLSearchParams();
+    if (params?.pointOfSaleId) query.set('pointOfSaleId', params.pointOfSaleId);
+    if (params?.vendorId) query.set('vendorId', params.vendorId);
+    const qs = query.toString();
+    return apiClient.get<TicketBatchItem[]>(`/batches${qs ? `?${qs}` : ''}`);
   },
 
   async getBatchById(id: string): Promise<TicketBatchItem> {
@@ -106,25 +99,25 @@ export const batchService = {
     return apiClient.post<TicketBatchItem>('/batches', payload);
   },
 
-  async generateTickets(id: string, payload?: { codeLength?: number; skipAutoSync?: boolean }): Promise<{ batch: TicketBatchItem; generatedCount: number }> {
-    return apiClient.post<{ batch: TicketBatchItem; generatedCount: number }>(`/batches/${id}/generate`, payload);
+  async assignBatch(id: string, payload: { pointOfSaleId: string; vendorId: string; notes?: string }): Promise<{ batch: TicketBatchItem }> {
+    return apiClient.post<{ batch: TicketBatchItem }>(`/batches/${id}/assign`, payload);
   },
 
-  async assignBatch(id: string, payload: { vendorId: string; pointOfSaleId: string; notes?: string }): Promise<TicketBatchItem> {
-    return apiClient.post<TicketBatchItem>(`/batches/${id}/assign`, payload);
+  async generateTickets(id: string, options?: { codeLength?: number; ticketPrefix?: string; voucherMode?: 'vc' | 'up'; skipAutoSync?: boolean }): Promise<{ status: string; generatedCount: number }> {
+    return apiClient.post<{ status: string; generatedCount: number }>(`/batches/${id}/generate`, options || {});
   },
 
-  async getBatchTickets(id: string, params?: { page?: number; limit?: number; status?: string }): Promise<{ items: TicketItem[]; total: number; page: number; totalPages: number }> {
+  async syncBatchTickets(id: string, options?: { targetRouterId?: string }): Promise<{ syncedCount: number; status: string }> {
+    return apiClient.post<{ syncedCount: number; status: string }>(`/batches/${id}/sync`, options || {});
+  },
+
+  async listBatchTickets(id: string, params?: { page?: number; limit?: number; status?: string }): Promise<{ items: TicketItem[]; total: number; page: number; totalPages: number }> {
     const query = new URLSearchParams();
     if (params?.page) query.set('page', String(params.page));
     if (params?.limit) query.set('limit', String(params.limit));
     if (params?.status) query.set('status', params.status);
     const qs = query.toString();
     return apiClient.get<{ items: TicketItem[]; total: number; page: number; totalPages: number }>(`/batches/${id}/tickets${qs ? `?${qs}` : ''}`);
-  },
-
-  async listBatchTickets(id: string, params?: { page?: number; limit?: number; status?: string }): Promise<{ items: TicketItem[]; total: number; page: number; totalPages: number }> {
-    return this.getBatchTickets(id, params);
   },
 
   async recordCollection(id: string, payload: { collectedAmountXOF: number; paymentReference: string; paymentMethod?: string; notes?: string }): Promise<TicketBatchItem> {
@@ -146,6 +139,8 @@ export const batchService = {
       reason: string;
       justification?: string;
       notes?: string;
+      type?: 'missing_ticket' | 'damaged_ticket' | 'cash_difference' | 'theft_loss';
+      description?: string;
     }
   ): Promise<TicketBatchItem> {
     return apiClient.post<TicketBatchItem>(`/batches/${id}/discrepancies`, payload);
@@ -154,7 +149,7 @@ export const batchService = {
   async resolveDiscrepancy(
     batchId: string,
     discrepancyId: string,
-    payload: { decision: 'approved' | 'rejected'; notes?: string }
+    payload: { decision?: 'approved' | 'rejected'; action?: 'approve_loss' | 'vendor_debt' | 'reject'; resolutionNotes?: string; notes?: string }
   ): Promise<TicketBatchItem> {
     return apiClient.post<TicketBatchItem>(`/batches/${batchId}/discrepancies/${discrepancyId}/resolve`, payload);
   },

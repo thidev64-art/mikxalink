@@ -28,3 +28,4 @@ export const routerService = {
     return apiClient.post<{ success: boolean; message: string }>(`/routers/${id}/test-connection`, {});
   },
 };
+
