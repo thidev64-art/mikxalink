@@ -61,10 +61,12 @@ export const DashboardIcon = LayoutDashboard;
 export const AnalyticsIcon = BarChart3;
 export const TrendIcon = TrendingUp;
 export const PosIcon = Store;
+export const StoreIcon = Store;
 export const WifiZoneIcon = MapPin;
 export const VendorIcon = Users;
 export const PlanIcon = Receipt;
 export const BatchIcon = Layers;
+export const LayersIcon = Layers;
 export const TicketIcon = Ticket;
 export const FinanceIcon = Calculator;
 export const CommissionIcon = Percent;
@@ -80,6 +82,7 @@ export const SearchIcon = Search;
 // ACTIONS CRUD & CONTEXTUELLES
 // -------------------------------------------------------------
 export const AddIcon = Plus;
+export const PlusIcon = Plus;
 export const EditIcon = Edit;
 export const DeleteIcon = Trash2;
 export const ViewIcon = Eye;
@@ -101,6 +104,11 @@ export const ChevronDownIcon = ChevronDown;
 export const ChevronRightIcon = ChevronRight;
 export const ChevronLeftIcon = ChevronLeft;
 export const ChevronUpIcon = ChevronUp;
+export const PhoneIcon = Users;
+export const MailIcon = Receipt;
+export const LogOutIcon = ArrowLeft;
+export const ClockIcon = RefreshCw;
+export const CoinsIcon = Calculator;
 
 // -------------------------------------------------------------
 // ÉTATS DE SYSTÈME & STATUTS
@@ -109,8 +117,8 @@ export const SuccessIcon = CheckCircle2;
 export { CheckCircle2 };
 export const WarningIcon = AlertTriangle;
 export const ErrorIcon = AlertCircle;
+export const AlertCircleIcon = AlertCircle;
 export const InfoIcon = HelpCircle;
 export const LoadingIcon = Loader2;
 export const SecurityValidIcon = ShieldCheck;
 export const SecurityAlertIcon = ShieldAlert;
-

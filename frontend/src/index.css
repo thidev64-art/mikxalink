@@ -35,3 +35,33 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: #D4D4D4;
 }
+
+/* =========================================================================
+   STYLES D'IMPRESSION POUR LES COUPONS DE TICKETS WI-FI PHYSIQUES
+   ========================================================================= */
+@media print {
+  body, html, #root {
+    overflow: visible !important;
+    height: auto !important;
+    background-color: #FFFFFF !important;
+  }
+
+  /* Masquer les barres de navigation et éléments non imprimables */
+  .no-print,
+  aside,
+  header,
+  nav,
+  button,
+  .modal-backdrop {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .page-break {
+    page-break-after: always;
+  }
+}
+

@@ -1,33 +1,58 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   TicketIcon,
   RefreshIcon,
   SearchIcon,
+  ViewIcon,
 } from '@/components/icons';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Input } from '@/components/ui/Input';
+import { Modal } from '@/components/ui/Modal';
 import { batchService, TicketBatchItem, TicketItem } from '@/services/batchService';
+import { infrastructureService, PointOfSaleItem } from '@/services/infrastructureService';
+import { PrintableTicketsSheet } from '@/components/common/PrintableTicketsSheet';
 
 export function TicketsPage(): React.JSX.Element {
+  const [searchParams] = useSearchParams();
+  const urlBatchId = searchParams.get('batchId') || '';
+
   const [batches, setBatches] = useState<TicketBatchItem[]>([]);
-  const [selectedBatchId, setSelectedBatchId] = useState<string>('');
+  const [pointsOfSale, setPointsOfSale] = useState<PointOfSaleItem[]>([]);
+  const [selectedBatchId, setSelectedBatchId] = useState<string>(urlBatchId);
+  const [selectedPosFilter, setSelectedPosFilter] = useState<string>('all');
   const [tickets, setTickets] = useState<TicketItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
+  // Detail Modal & Print
+  const [selectedTicket, setSelectedTicket] = useState<TicketItem | null>(null);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const [isPrintSheetOpen, setIsPrintSheetOpen] = useState(false);
+
   const fetchBatchesAndTickets = useCallback(async () => {
     setLoading(true);
     try {
-      const batchList = await batchService.listBatches();
-      setBatches(batchList);
+      const [batchList, posList] = await Promise.all([
+        batchService.listBatches().catch(() => []),
+        infrastructureService.listPointsOfSale().catch(() => []),
+      ]);
 
-      const targetBatch = selectedBatchId ? batchList.find((b) => b.id === selectedBatchId) : batchList[0];
+      setBatches(batchList);
+      setPointsOfSale(posList);
+
+      const targetBatch = selectedBatchId
+        ? batchList.find((b) => b.id === selectedBatchId)
+        : urlBatchId
+        ? batchList.find((b) => b.id === urlBatchId)
+        : batchList[0];
+
       if (targetBatch) {
         setSelectedBatchId(targetBatch.id);
-        const res = await batchService.listBatchTickets(targetBatch.id, { limit: 100 });
+        const res = await batchService.listBatchTickets(targetBatch.id, { limit: 200 });
         setTickets(res.items || []);
       } else {
         setTickets([]);
@@ -37,7 +62,7 @@ export function TicketsPage(): React.JSX.Element {
     } finally {
       setLoading(false);
     }
-  }, [selectedBatchId]);
+  }, [selectedBatchId, urlBatchId]);
 
   useEffect(() => {
     fetchBatchesAndTickets();
@@ -47,7 +72,7 @@ export function TicketsPage(): React.JSX.Element {
     setSelectedBatchId(batchId);
     setLoading(true);
     try {
-      const res = await batchService.listBatchTickets(batchId, { limit: 100 });
+      const res = await batchService.listBatchTickets(batchId, { limit: 200 });
       setTickets(res.items || []);
     } catch {
       setTickets([]);
@@ -56,11 +81,28 @@ export function TicketsPage(): React.JSX.Element {
     }
   };
 
+  const handleOpenDetail = (ticket: TicketItem) => {
+    setSelectedTicket(ticket);
+    setIsDetailModalOpen(true);
+  };
+
+  // Filtrage des lots selon le POS sélectionné
+  const visibleBatches = batches.filter(
+    (b) => selectedPosFilter === 'all' || b.pointOfSaleId === selectedPosFilter
+  );
+
+  // Filtrage des tickets
   const filteredTickets = tickets.filter((t) => {
     const matchesStatus = statusFilter === 'all' || t.status === statusFilter;
-    const matchesCode = searchQuery === '' || t.code.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesCode =
+      searchQuery === '' ||
+      t.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (t.password && t.password.toLowerCase().includes(searchQuery.toLowerCase()));
     return matchesStatus && matchesCode;
   });
+
+  const activeBatch = batches.find((b) => b.id === selectedBatchId);
+  const activePos = pointsOfSale.find((p) => p.id === activeBatch?.pointOfSaleId);
 
   return (
     <div className="space-y-6">
@@ -72,17 +114,46 @@ export function TicketsPage(): React.JSX.Element {
             Inventaire des Tickets Physiques
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Consultation des coupons par lot, état d'activation sur routeur et sessions actives.
+            Consultation détaillée des coupons par lot, état d'activation sur routeur et sessions actives.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={fetchBatchesAndTickets} disabled={loading}>
-          <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
+        <div className="flex items-center gap-2">
+          {activeBatch && tickets.length > 0 && (
+            <Button
+              size="sm"
+              onClick={() => setIsPrintSheetOpen(true)}
+              className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+            >
+              <span>🖨️ Imprimer la Planche</span>
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={fetchBatchesAndTickets} disabled={loading}>
+            <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+            Actualiser
+          </Button>
+        </div>
       </div>
 
       {/* Selector & Filters */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-white p-3 rounded-xl border border-slate-200">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Filtrer par Point de Vente
+          </label>
+          <select
+            value={selectedPosFilter}
+            onChange={(e) => setSelectedPosFilter(e.target.value)}
+            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+          >
+            <option value="all">Tous les points de vente</option>
+            {pointsOfSale.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.location.city})
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
             Lot de tickets sélectionné
@@ -92,7 +163,7 @@ export function TicketsPage(): React.JSX.Element {
             onChange={(e) => handleSelectBatch(e.target.value)}
             className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
           >
-            {batches.map((b) => (
+            {visibleBatches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.batchNumber} — {b.planName} ({b.pointOfSaleName || b.pointOfSaleId})
               </option>
@@ -109,7 +180,7 @@ export function TicketsPage(): React.JSX.Element {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
           >
-            <option value="all">Tous les statuts</option>
+            <option value="all">Tous les statuts ({tickets.length})</option>
             <option value="available">Disponible (available)</option>
             <option value="active">En cours d'utilisation (active)</option>
             <option value="exhausted">Épuisé (exhausted)</option>
@@ -126,12 +197,33 @@ export function TicketsPage(): React.JSX.Element {
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Code coupon..."
+              placeholder="Code coupon ou passe..."
               className="pl-9 text-xs h-9"
             />
           </div>
         </div>
       </div>
+
+      {/* Synthèse du lot sélectionné */}
+      {activeBatch && (
+        <div className="p-3.5 bg-yellow-50/60 border border-yellow-200/80 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="font-bold text-slate-900">
+              Lot {activeBatch.batchNumber}
+            </span>
+            <span className="text-slate-600">
+              Forfait : <strong>{activeBatch.planName}</strong>
+            </span>
+            <span className="text-slate-600">
+              Point de Vente : <strong>{activePos?.name || activeBatch.pointOfSaleName || activeBatch.pointOfSaleId}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-3 font-semibold text-slate-800">
+            <span>{filteredTickets.length} / {tickets.length} tickets affichés</span>
+            <Badge variant="yellow" size="sm">{activeBatch.status}</Badge>
+          </div>
+        </div>
+      )}
 
       {/* Tickets Table */}
       <Card className="bg-white border border-slate-200 overflow-hidden shadow-sm">
@@ -139,25 +231,26 @@ export function TicketsPage(): React.JSX.Element {
           <table className="w-full text-left text-sm text-slate-600">
             <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-500 border-b border-slate-200">
               <tr>
-                <th className="px-4 py-3">Code Ticket / Coupon</th>
+                <th className="px-4 py-3">Code Ticket / Identifiants</th>
                 <th className="px-4 py-3">Forfait</th>
-                <th className="px-4 py-3">Durée / Valeur</th>
+                <th className="px-4 py-3">Durée / Tarif</th>
                 <th className="px-4 py-3">Statut</th>
                 <th className="px-4 py-3">Première Connexion</th>
-                <th className="px-4 py-3">Date Expiration</th>
+                <th className="px-4 py-3">Expiration</th>
+                <th className="px-4 py-3 text-right">Détails</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-10 font-sans text-slate-400">
+                  <td colSpan={7} className="text-center py-10 font-sans text-slate-400">
                     <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
                     Chargement des tickets du lot...
                   </td>
                 </tr>
               ) : filteredTickets.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-10 font-sans text-slate-400">
+                  <td colSpan={7} className="text-center py-10 font-sans text-slate-400">
                     <TicketIcon className="w-8 h-8 mx-auto mb-2 text-slate-300" />
                     Aucun ticket trouvé pour cette sélection.
                   </td>
@@ -167,7 +260,11 @@ export function TicketsPage(): React.JSX.Element {
                   <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="px-4 py-3 font-bold text-slate-900 text-sm">
                       {t.code}
-                      {t.password && <span className="text-slate-400 text-xs ml-1 font-normal">/ {t.password}</span>}
+                      {t.password && (
+                        <span className="text-slate-400 text-xs ml-1 font-normal">
+                          / {t.password}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-sans text-slate-800 font-medium">
                       {t.planName || 'Forfait Hotspot'}
@@ -196,6 +293,17 @@ export function TicketsPage(): React.JSX.Element {
                     <td className="px-4 py-3 font-sans text-slate-500">
                       {t.expiresAt ? new Date(t.expiresAt).toLocaleString('fr-FR') : '—'}
                     </td>
+                    <td className="px-4 py-3 font-sans text-right">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleOpenDetail(t)}
+                        className="text-xs text-yellow-600 hover:text-yellow-700"
+                      >
+                        <ViewIcon className="w-3.5 h-3.5 mr-1" />
+                        Fiche
+                      </Button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -203,6 +311,87 @@ export function TicketsPage(): React.JSX.Element {
           </table>
         </div>
       </Card>
+
+      {/* Modal Fiche Détaillée d'un Ticket */}
+      <Modal
+        isOpen={isDetailModalOpen}
+        onClose={() => setIsDetailModalOpen(false)}
+        title={`Détail du Ticket ${selectedTicket?.code || ''}`}
+        description="Fiche technique et historique d'activation sur les routeurs MikroTik."
+      >
+        {selectedTicket && (
+          <div className="space-y-4 pt-2 text-xs">
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-center">
+              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                Code de Connexion
+              </span>
+              <span className="font-mono text-xl font-bold text-slate-900 tracking-wider block my-1">
+                {selectedTicket.code}
+              </span>
+              {selectedTicket.password && (
+                <span className="text-xs font-mono text-slate-600">
+                  Mot de passe : <strong>{selectedTicket.password}</strong>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 bg-white border border-slate-100 rounded-lg">
+                <span className="text-slate-400 block text-[11px]">Forfait Associé</span>
+                <span className="font-semibold text-slate-800">{selectedTicket.planName}</span>
+              </div>
+              <div className="p-3 bg-white border border-slate-100 rounded-lg">
+                <span className="text-slate-400 block text-[11px]">Tarif & Durée</span>
+                <span className="font-semibold text-slate-800">
+                  {selectedTicket.priceAmountXOF} FCFA ({selectedTicket.durationMinutes} min)
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3 bg-white border border-slate-100 rounded-lg space-y-2">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Statut du ticket</span>
+                <Badge variant="yellow" size="sm">{selectedTicket.status}</Badge>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Première connexion</span>
+                <span className="font-mono text-slate-800">
+                  {selectedTicket.firstLoginAt ? new Date(selectedTicket.firstLoginAt).toLocaleString('fr-FR') : 'Jamais utilisé'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Date d'expiration</span>
+                <span className="font-mono text-slate-800">
+                  {selectedTicket.expiresAt ? new Date(selectedTicket.expiresAt).toLocaleString('fr-FR') : 'Non activé'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Temps consommé</span>
+                <span className="font-mono text-slate-800">
+                  {selectedTicket.consumedUptimeSeconds ? `${Math.round(selectedTicket.consumedUptimeSeconds / 60)} min` : '0 min'}
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end">
+              <Button variant="outline" size="sm" onClick={() => setIsDetailModalOpen(false)}>
+                Fermer
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Planche de Coupons Imprimable */}
+      {isPrintSheetOpen && activeBatch && (
+        <PrintableTicketsSheet
+          batch={activeBatch}
+          tickets={filteredTickets}
+          pointOfSaleName={activePos?.name}
+          planName={activeBatch.planName}
+          onClose={() => setIsPrintSheetOpen(false)}
+        />
+      )}
     </div>
   );
 }

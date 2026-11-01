@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/Input';
 import { batchService, TicketBatchItem, TicketItem } from '@/services/batchService';
 import { planService, PlanItem } from '@/services/planService';
 import { infrastructureService, PointOfSaleItem, VendorItem } from '@/services/infrastructureService';
+import { PrintableTicketsSheet } from '@/components/common/PrintableTicketsSheet';
 
 const statusBadgeMap: Record<string, { label: string; variant: 'default' | 'success' | 'warning' | 'error' | 'outline' }> = {
   draft: { label: 'Brouillon', variant: 'outline' },
@@ -39,8 +40,11 @@ export function BatchesPage(): React.JSX.Element {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [isTicketsDrawerOpen, setIsTicketsDrawerOpen] = useState(false);
+  const [isPrintSheetOpen, setIsPrintSheetOpen] = useState(false);
   const [selectedBatch, setSelectedBatch] = useState<TicketBatchItem | null>(null);
+  const [printBatch, setPrintBatch] = useState<TicketBatchItem | null>(null);
   const [batchTickets, setBatchTickets] = useState<TicketItem[]>([]);
+  const [printTickets, setPrintTickets] = useState<TicketItem[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -184,6 +188,24 @@ export function BatchesPage(): React.JSX.Element {
       setBatchTickets([]);
     } finally {
       setLoadingTickets(false);
+    }
+  };
+
+  // Open Printable Tickets Sheet
+  const openPrintSheet = async (batch: TicketBatchItem) => {
+    setPrintBatch(batch);
+    setActionLoading(true);
+    try {
+      const res = await batchService.listBatchTickets(batch.id, { limit: 500 });
+      setPrintTickets(res.items || []);
+      setIsPrintSheetOpen(true);
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || "Impossible de charger les coupons pour l'impression",
+      });
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -396,6 +418,18 @@ export function BatchesPage(): React.JSX.Element {
                             <ViewIcon className="w-3.5 h-3.5 mr-1" />
                             Tickets
                           </Button>
+
+                          {batch.status !== 'draft' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openPrintSheet(batch)}
+                              title="Imprimer les coupons de ce lot"
+                              className="text-xs py-1 h-8 text-yellow-800 bg-yellow-50 hover:bg-yellow-100 border-yellow-300 font-semibold"
+                            >
+                              🖨️ Imprimer
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -641,13 +675,36 @@ export function BatchesPage(): React.JSX.Element {
               ))}
             </div>
           )}
-          <div className="pt-4 flex justify-end">
-            <Button variant="outline" onClick={() => setIsTicketsDrawerOpen(false)}>
+          <div className="pt-4 flex items-center justify-between border-t border-slate-100">
+            {batchTickets.length > 0 && selectedBatch && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setIsTicketsDrawerOpen(false);
+                  openPrintSheet(selectedBatch);
+                }}
+                className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+              >
+                <span>🖨️ Imprimer la Planche ({batchTickets.length} coupons)</span>
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={() => setIsTicketsDrawerOpen(false)}>
               Fermer
             </Button>
           </div>
         </div>
       </Modal>
+
+      {/* Vue d'impression des coupons physiques */}
+      {isPrintSheetOpen && printBatch && (
+        <PrintableTicketsSheet
+          batch={printBatch}
+          tickets={printTickets}
+          pointOfSaleName={pointsOfSale.find((p) => p.id === printBatch.pointOfSaleId)?.name}
+          planName={plans.find((p) => p.id === printBatch.planId)?.name}
+          onClose={() => setIsPrintSheetOpen(false)}
+        />
+      )}
     </div>
   );
 }

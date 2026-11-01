@@ -1,392 +1,442 @@
-import React, { useState } from 'react';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { StatCard } from '@/components/ui/StatCard';
-import { Gauge } from '@/components/ui/Gauge';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { FilterBar } from '@/components/ui/FilterBar';
-import { DataTable, Column } from '@/components/ui/DataTable';
-import { Link } from 'react-router-dom';
 import {
-  FinanceIcon,
+  DashboardIcon,
   TicketIcon,
   BatchIcon,
   CommissionIcon,
   PosIcon,
-  WifiZoneIcon,
   PlanIcon,
   VendorIcon,
   RouterIcon,
+  FinanceIcon,
+  RefreshIcon,
   AddIcon,
   ArrowRightIcon,
+  WarningIcon,
 } from '@/components/icons';
-import { TrendingUp } from 'lucide-react';
-
-interface CommercialModule {
-  id: string;
-  name: string;
-  category: 'commerce' | 'network';
-  path: string;
-  description: string;
-  countLabel: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
-
-const commercialModules: CommercialModule[] = [
-  {
-    id: 'batches',
-    name: 'Lots de Tickets',
-    category: 'commerce',
-    path: '/admin/batches',
-    description: 'Gestion des lots physiques, attribution vendeurs et réconciliation financière.',
-    countLabel: '14 lots en cours',
-    icon: BatchIcon,
-  },
-  {
-    id: 'tickets',
-    name: 'Tickets Physiques',
-    category: 'commerce',
-    path: '/admin/tickets',
-    description: 'Inventaire des codes d’accès MikroTik, statut de consommation et retours.',
-    countLabel: '1 842 tickets actifs',
-    icon: TicketIcon,
-  },
-  {
-    id: 'plans',
-    name: 'Forfaits Hotspot',
-    category: 'commerce',
-    path: '/admin/plans',
-    description: 'Catalogue des forfaits (durées, limites de débit, quotas data et tarifs FCFA).',
-    countLabel: '6 forfaits actifs',
-    icon: PlanIcon,
-  },
-  {
-    id: 'points-of-sale',
-    name: 'Points de Vente',
-    category: 'network',
-    path: '/admin/points-of-sale',
-    description: 'Réseau de vente physique rattaché aux zones Wi-Fi avec isolation par vendeur.',
-    countLabel: '4 points de vente',
-    icon: PosIcon,
-  },
-  {
-    id: 'wifi-zones',
-    name: 'Zones Wi-Fi',
-    category: 'network',
-    path: '/admin/wifi-zones',
-    description: 'Couverture géographique multi-tenant reliant les routeurs aux points de vente.',
-    countLabel: '3 zones configurées',
-    icon: WifiZoneIcon,
-  },
-  {
-    id: 'vendors',
-    name: 'Équipe Vendeurs',
-    category: 'commerce',
-    path: '/admin/vendors',
-    description: 'Gestion des comptes vendeurs, affectation points de vente et taux de commission.',
-    countLabel: '4 vendeurs actifs',
-    icon: VendorIcon,
-  },
-  {
-    id: 'commissions',
-    name: 'Commissions & Trésorerie',
-    category: 'commerce',
-    path: '/admin/commissions',
-    description: 'Suivi des rétributions par lot vendu et balance des paiements.',
-    countLabel: '36 750 FCFA dus',
-    icon: CommissionIcon,
-  },
-  {
-    id: 'routers',
-    name: 'Routeurs MikroTik (Parc)',
-    category: 'network',
-    path: '/admin/routers',
-    description: 'Parc d’équipements Hotspot en service dans les différentes zones.',
-    countLabel: '8 / 9 en ligne',
-    icon: RouterIcon,
-  },
-];
+import { dashboardService, DashboardOverviewData } from '@/services/dashboardService';
+import { infrastructureService, PointOfSaleItem, VendorItem } from '@/services/infrastructureService';
+import { batchService, TicketBatchItem } from '@/services/batchService';
 
 export function AdminOverviewPage(): React.JSX.Element {
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [overview, setOverview] = useState<DashboardOverviewData | null>(null);
+  const [posList, setPosList] = useState<PointOfSaleItem[]>([]);
+  const [vendorList, setVendorList] = useState<VendorItem[]>([]);
+  const [recentBatches, setRecentBatches] = useState<TicketBatchItem[]>([]);
 
-  const filteredModules = commercialModules.filter((m) => {
-    const matchesCategory = selectedCategory === 'all' || m.category === selectedCategory;
-    const matchesSearch =
-      m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      m.description.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCategory && matchesSearch;
-  });
+  const fetchDashboardData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [overviewData, posData, vendorsData, batchesData] = await Promise.all([
+        dashboardService.getOverview().catch(() => null),
+        infrastructureService.listPointsOfSale().catch(() => []),
+        infrastructureService.listVendors().catch(() => []),
+        batchService.listBatches().catch(() => []),
+      ]);
 
-  const columns: Column<CommercialModule>[] = [
-    {
-      key: 'name',
-      header: 'Module Métier',
-      render: (m) => {
-        const Icon = m.icon;
-        return (
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-900 shrink-0">
-              <Icon className="h-5 w-5" />
-            </div>
-            <div>
-              <span className="font-bold text-neutral-900 block">{m.name}</span>
-              <span className="text-xs text-tikwifi-gray-text">{m.description}</span>
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      key: 'category',
-      header: 'Domaine',
-      render: (m) => (
-        <Badge
-          variant={m.category === 'network' ? 'black' : 'yellow'}
-          size="sm"
-        >
-          {m.category === 'network' ? 'Réseau & Parc' : 'Commercial'}
-        </Badge>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Activité Récente',
-      render: (m) => (
-        <span className="text-xs font-semibold text-neutral-700 bg-neutral-100 px-2.5 py-1 rounded-full">
-          {m.countLabel}
-        </span>
-      ),
-    },
-    {
-      key: 'action',
-      header: 'Action',
-      align: 'right',
-      render: (m) => (
-        <Link
-          to={m.path}
-          className="inline-flex items-center gap-1 text-xs font-bold text-neutral-900 hover:text-amber-600 transition-colors"
-        >
-          <span>Accéder</span>
-          <ArrowRightIcon className="h-3.5 w-3.5" />
-        </Link>
-      ),
-    },
-  ];
+      setOverview(overviewData);
+      setPosList(posData);
+      setVendorList(vendorsData);
+      setRecentBatches(batchesData.slice(0, 5));
+    } catch (err: any) {
+      setError(err?.message || 'Erreur lors du chargement des indicateurs métier');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  // Calculs dynamiques basés sur les données réelles
+  const activeBatchesCount =
+    (overview?.batches.byStatus?.in_circulation || 0) +
+    (overview?.batches.byStatus?.generated || 0) +
+    (overview?.batches.byStatus?.assigned || 0);
+
+  const activePosCount = posList.filter((p) => p.status === 'active').length;
+  const activeVendorsCount = vendorList.filter((v) => v.status === 'active').length;
 
   return (
     <div className="space-y-6">
-      {/* En-tête de page officiel pour l'administrateur opérationnel */}
-      <PageHeader
-        title="Tableau de Bord Commercial"
-        description="Supervision quotidienne des ventes de tickets Wi-Fi, des flux de trésorerie et de la distribution physique"
-        breadcrumbs={[
-          { label: 'Accueil', href: '/admin/dashboard' },
-          { label: 'Gestion Opérationnelle' },
-          { label: 'Tableau de Bord' },
-        ]}
-        actions={
+      {/* En-tête principal & Raccourcis Rapides */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+              <DashboardIcon className="w-6 h-6 text-yellow-500" />
+              Tableau de Bord Opérationnel
+            </h1>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">
+            Pilotage commercial en temps réel : ventes de tickets, distribution physique et trésorerie.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={fetchDashboardData}
+            disabled={loading}
+            className="text-xs"
+          >
+            <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+            Actualiser
+          </Button>
+
           <Link to="/admin/batches">
-            <Button
-              variant="primary"
-              size="md"
-              leftIcon={<AddIcon className="h-4 w-4" />}
-            >
-              Nouveau Lot de Tickets
+            <Button size="sm" className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs">
+              <AddIcon className="w-3.5 h-3.5 mr-1" />
+              Nouveau Lot
             </Button>
           </Link>
-        }
-      />
-
-      {/* Cartes KPI Commerciales majeures */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          title="Chiffre d'Affaires Global"
-          value="245 000 FCFA"
-          subtitle="Cumul des ventes de forfaits ce mois"
-          trend="+12.4% vs mois dernier"
-          trendDirection="up"
-          icon={FinanceIcon}
-          iconVariant="yellow"
-        />
-
-        <StatCard
-          title="Tickets Actifs en Circulation"
-          value="1 842"
-          subtitle="Tickets synchronisés et prêts à l'usage"
-          trend="+5.2% cette semaine"
-          trendDirection="up"
-          icon={TicketIcon}
-          iconVariant="black"
-        />
-
-        <StatCard
-          title="Lots en Exploitation"
-          value="14 Lots"
-          subtitle="Répartis sur 4 points de vente"
-          trend="3 en réconciliation"
-          trendDirection="neutral"
-          icon={BatchIcon}
-          iconVariant="yellow"
-        />
-
-        <StatCard
-          title="Commissions Vendeurs Dues"
-          value="36 750 FCFA"
-          subtitle="Taux moyen de rétribution : 15%"
-          trend="4 vendeurs actifs"
-          trendDirection="up"
-          icon={CommissionIcon}
-          iconVariant="black"
-        />
-      </div>
-
-      {/* Section Intermédiaire : Performance Commerciale & Répartition des Ventes */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Jauge d'Objectif Commercial Mensuel */}
-        <div className="rounded-2xl border border-tikwifi-gray-border bg-white p-6 shadow-card flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-neutral-900">Objectif Commercial</h3>
-            <Badge variant="yellow" size="sm">Ce Mois</Badge>
-          </div>
-
-          <div className="my-4 py-2 flex justify-center">
-            <Gauge
-              value={82}
-              variant="semicircle"
-              size="md"
-              label="Réalisation"
-              sublabel="245 000 FCFA sur 300 000 FCFA visés"
-              color="yellow"
-            />
-          </div>
-
-          <div className="space-y-2 pt-3 border-t border-tikwifi-gray-border text-xs text-neutral-600">
-            <div className="flex justify-between items-center">
-              <span>Lots Clôturés & Réconciliés</span>
-              <span className="font-bold text-neutral-900">11 sur 14</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span>Taux d'Écoulement Tickets</span>
-              <span className="font-bold text-emerald-600">88.5% d'activation</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Répartition des Ventes par Forfait Populaire */}
-        <div className="lg:col-span-2 rounded-2xl border border-tikwifi-gray-border bg-white p-6 shadow-card flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-4 border-b border-tikwifi-gray-border">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-900 text-amber-400">
-                  <TrendingUp className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-neutral-900">
-                    Répartition des Forfaits les Plus Vendus
-                  </h3>
-                  <p className="text-xs text-tikwifi-gray-text">
-                    Volumes de consommation par type d'accès Wi-Fi Hotspot
-                  </p>
-                </div>
-              </div>
-
-              <span className="text-xs font-bold text-neutral-900">Top 3 Forfaits</span>
-            </div>
-
-            <div className="space-y-4 mt-5">
-              {/* Forfait 1 */}
-              <div>
-                <div className="flex justify-between text-xs font-semibold mb-1">
-                  <span className="text-neutral-900">Pass Journée (24h) • 500 FCFA</span>
-                  <span className="text-neutral-900 font-bold">52% (958 tickets)</span>
-                </div>
-                <div className="h-2.5 w-full rounded-full bg-neutral-100 overflow-hidden">
-                  <div className="h-full bg-amber-400 rounded-full" style={{ width: '52%' }} />
-                </div>
-              </div>
-
-              {/* Forfait 2 */}
-              <div>
-                <div className="flex justify-between text-xs font-semibold mb-1">
-                  <span className="text-neutral-900">Pass Express (2h) • 200 FCFA</span>
-                  <span className="text-neutral-900 font-bold">31% (571 tickets)</span>
-                </div>
-                <div className="h-2.5 w-full rounded-full bg-neutral-100 overflow-hidden">
-                  <div className="h-full bg-neutral-900 rounded-full" style={{ width: '31%' }} />
-                </div>
-              </div>
-
-              {/* Forfait 3 */}
-              <div>
-                <div className="flex justify-between text-xs font-semibold mb-1">
-                  <span className="text-neutral-900">Pass Semaine (7j) • 2 500 FCFA</span>
-                  <span className="text-neutral-900 font-bold">17% (313 tickets)</span>
-                </div>
-                <div className="h-2.5 w-full rounded-full bg-neutral-100 overflow-hidden">
-                  <div className="h-full bg-neutral-400 rounded-full" style={{ width: '17%' }} />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-5 flex items-center justify-between text-xs text-neutral-500 pt-3 border-t border-neutral-100">
-            <span>Données actualisées en temps réel selon les tickets activés sur les routeurs.</span>
-            <Link to="/admin/plans" className="font-bold text-neutral-900 hover:text-amber-600 transition-colors">
-              Gérer les forfaits →
-            </Link>
-          </div>
         </div>
       </div>
 
-      {/* Modules Opérationnels TikWiFi : Table d'accès direct */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-bold text-neutral-900 uppercase tracking-wider">
-              Accès aux Opérations Commerciales & Réseau
-            </h3>
-            <p className="text-xs text-tikwifi-gray-text">
-              Sélectionnez un domaine pour créer des lots, gérer les vendeurs ou consulter les tickets
-            </p>
+      {error && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <WarningIcon className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{error}</span>
           </div>
+          <Button size="sm" variant="outline" onClick={fetchDashboardData}>
+            Réessayer
+          </Button>
+        </div>
+      )}
 
-          <FilterBar
-            searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
-            searchPlaceholder="Rechercher une opération..."
-            filters={[
-              {
-                id: 'all',
-                label: 'Tous les domaines',
-                active: selectedCategory === 'all',
-                onClick: () => setSelectedCategory('all'),
-              },
-              {
-                id: 'commerce',
-                label: 'Commercial & Vente',
-                active: selectedCategory === 'commerce',
-                onClick: () => setSelectedCategory('commerce'),
-              },
-              {
-                id: 'network',
-                label: 'Réseau & Équipements',
-                active: selectedCategory === 'network',
-                onClick: () => setSelectedCategory('network'),
-              },
-            ]}
-          />
+      {/* Rangée 1 : Indicateurs Financiers & Volume Clés (Style NexaVerse / Constructor) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Carte 1 : Chiffre d'affaires collecté (Carte Noire Forte) */}
+        <div className="bg-slate-950 text-white p-5 rounded-2xl shadow-sm border border-slate-900 flex flex-col justify-between">
+          <div className="flex items-start justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Chiffre d'Affaires Encaissé
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-slate-800 text-yellow-400 flex items-center justify-center">
+              <FinanceIcon className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-4">
+            <div className="text-2xl font-black tracking-tight text-yellow-400">
+              {loading ? (
+                <span className="text-slate-600 text-lg">Chargement...</span>
+              ) : (
+                `${(overview?.financials.totalCollectedAmountXOF || 0).toLocaleString('fr-FR')} FCFA`
+              )}
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2 pt-2 border-t border-slate-800">
+              <span>Valeur faciale émise :</span>
+              <span className="font-semibold text-slate-200">
+                {(overview?.financials.totalNominalValueXOF || 0).toLocaleString('fr-FR')} FCFA
+              </span>
+            </div>
+          </div>
         </div>
 
-        <DataTable
-          columns={columns}
-          data={filteredModules}
-          keyExtractor={(m) => m.id}
-          emptyTitle="Aucune opération trouvée"
-          emptyDescription="Modifiez vos critères de recherche pour afficher les modules correspondants."
-        />
+        {/* Carte 2 : Solde restant dû (Vendeurs) */}
+        <Card className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div className="flex items-start justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Solde Restant Dû
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-yellow-50 text-yellow-600 flex items-center justify-center">
+              <TicketIcon className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-4">
+            <div className="text-2xl font-black tracking-tight text-slate-900">
+              {loading ? (
+                <span className="text-slate-400 text-lg">Chargement...</span>
+              ) : (
+                `${(overview?.financials.totalDueAmountXOF || 0).toLocaleString('fr-FR')} FCFA`
+              )}
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100">
+              <span>En circulation chez les vendeurs</span>
+              <Badge variant="yellow" size="sm">À recouvrer</Badge>
+            </div>
+          </div>
+        </Card>
+
+        {/* Carte 3 : Tickets Disponibles */}
+        <Card className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div className="flex items-start justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Stock Tickets Disponibles
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <TicketIcon className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-4">
+            <div className="text-2xl font-black tracking-tight text-emerald-600">
+              {loading ? (
+                <span className="text-slate-400 text-lg">...</span>
+              ) : (
+                overview?.tickets.available.toLocaleString('fr-FR') || 0
+              )}
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100">
+              <span>Total générés :</span>
+              <span className="font-semibold text-slate-800">
+                {overview?.tickets.totalGenerated.toLocaleString('fr-FR') || 0}
+              </span>
+            </div>
+          </div>
+        </Card>
+
+        {/* Carte 4 : Commissions à payer */}
+        <Card className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div className="flex items-start justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Commissions à Verser
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+              <CommissionIcon className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-4">
+            <div className="text-2xl font-black tracking-tight text-slate-900">
+              {loading ? (
+                <span className="text-slate-400 text-lg">...</span>
+              ) : (
+                `${(overview?.financials.totalCommissionsPendingXOF || 0).toLocaleString('fr-FR')} FCFA`
+              )}
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100">
+              <span>Payées à ce jour :</span>
+              <span className="font-semibold text-slate-800">
+                {(overview?.financials.totalCommissionsPaidXOF || 0).toLocaleString('fr-FR')} FCFA
+              </span>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* Rangée 2 : État des Opérations Réseau & Infrastructure Commerciale */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Link to="/admin/batches" className="p-4 rounded-xl border border-slate-200 bg-white hover:border-yellow-400 transition-all shadow-sm group">
+          <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+            <span className="font-semibold">Lots en Activité</span>
+            <BatchIcon className="w-4 h-4 text-slate-400 group-hover:text-yellow-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900">
+            {activeBatchesCount} <span className="text-xs text-slate-400 font-normal">/ {overview?.batches.total || 0}</span>
+          </div>
+          <span className="text-[11px] text-yellow-600 font-medium">Gérer les lots →</span>
+        </Link>
+
+        <Link to="/admin/points-of-sale" className="p-4 rounded-xl border border-slate-200 bg-white hover:border-yellow-400 transition-all shadow-sm group">
+          <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+            <span className="font-semibold">Points de Vente</span>
+            <PosIcon className="w-4 h-4 text-slate-400 group-hover:text-yellow-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900">
+            {activePosCount} <span className="text-xs text-slate-400 font-normal">actifs</span>
+          </div>
+          <span className="text-[11px] text-slate-500 font-medium">Voir le réseau →</span>
+        </Link>
+
+        <Link to="/admin/vendors" className="p-4 rounded-xl border border-slate-200 bg-white hover:border-yellow-400 transition-all shadow-sm group">
+          <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+            <span className="font-semibold">Vendeurs Partenaires</span>
+            <VendorIcon className="w-4 h-4 text-slate-400 group-hover:text-yellow-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900">
+            {activeVendorsCount} <span className="text-xs text-slate-400 font-normal">enregistrés</span>
+          </div>
+          <span className="text-[11px] text-slate-500 font-medium">Équipe de vente →</span>
+        </Link>
+
+        <Link to="/admin/accounting" className="p-4 rounded-xl border border-slate-200 bg-white hover:border-yellow-400 transition-all shadow-sm group">
+          <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+            <span className="font-semibold">Litiges / Écarts</span>
+            <WarningIcon className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-xl font-bold text-slate-900">
+            {overview?.discrepancies.pendingCount || 0} <span className="text-xs text-slate-400 font-normal">en attente</span>
+          </div>
+          <span className="text-[11px] text-amber-600 font-medium">Réconciliations →</span>
+        </Link>
+      </div>
+
+      {/* Rangée 3 : Activité Récente des Lots Physiques */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Tableau des Derniers Lots */}
+        <div className="lg:col-span-2">
+          <Card className="p-5 bg-white border border-slate-200 shadow-sm">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Derniers Lots Générés & Distribués</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Suivi de la consommation des coupons physiques</p>
+              </div>
+              <Link to="/admin/batches" className="text-xs font-semibold text-yellow-600 hover:text-yellow-700 flex items-center gap-1">
+                Tous les lots <ArrowRightIcon className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-3">Numéro Lot</th>
+                    <th className="py-2.5 px-3">Point de Vente</th>
+                    <th className="py-2.5 px-3">Forfait</th>
+                    <th className="py-2.5 px-3">Tickets</th>
+                    <th className="py-2.5 px-3">Statut</th>
+                    <th className="py-2.5 px-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loading ? (
+                    <tr>
+                      <td colSpan={6} className="text-center py-8 text-slate-400">
+                        Chargement des lots récents...
+                      </td>
+                    </tr>
+                  ) : recentBatches.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="text-center py-8 text-slate-400">
+                        Aucun lot créé pour le moment.
+                        <div className="mt-2">
+                          <Link to="/admin/batches">
+                            <Button size="sm" variant="outline">Créer votre premier lot</Button>
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    recentBatches.map((b) => (
+                      <tr key={b.id} className="hover:bg-slate-50/60 transition-colors">
+                        <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
+                          {b.batchNumber}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700 font-medium">
+                          {b.pointOfSaleName || b.pointOfSaleId}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          {b.planName || 'Forfait standard'}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="font-semibold text-slate-800">{b.quantity}</span> tickets
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            {b.totalNominalValueXOF} FCFA
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <Badge
+                            variant={
+                              b.status === 'in_circulation' || b.status === 'generated'
+                                ? 'success'
+                                : b.status === 'closed' || b.status === 'settled'
+                                ? 'outline'
+                                : 'yellow'
+                            }
+                            size="sm"
+                          >
+                            {b.status}
+                          </Badge>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <Link to={`/admin/tickets?batchId=${b.id}`}>
+                            <button className="text-[11px] font-semibold text-yellow-600 hover:text-yellow-700 underline">
+                              Voir tickets
+                            </button>
+                          </Link>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+
+        {/* Panneau d'Actions & Accès Direct aux Modules */}
+        <div className="space-y-4">
+          <Card className="p-5 bg-white border border-slate-200 shadow-sm">
+            <h3 className="text-sm font-bold text-slate-900 mb-3">Raccourcis de Gestion Rapide</h3>
+            <div className="space-y-2">
+              <Link
+                to="/admin/batches"
+                className="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-yellow-50/60 hover:border-yellow-200 transition-all text-xs font-semibold text-slate-800"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-yellow-400 text-slate-950 flex items-center justify-center">
+                    <BatchIcon className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="block font-bold">Créer & Imprimer un Lot</span>
+                    <span className="text-[11px] text-slate-500 font-normal">Génération de coupons physiques</span>
+                  </div>
+                </div>
+                <ArrowRightIcon className="w-4 h-4 text-slate-400" />
+              </Link>
+
+              <Link
+                to="/admin/plans"
+                className="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-yellow-50/60 hover:border-yellow-200 transition-all text-xs font-semibold text-slate-800"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                    <PlanIcon className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="block font-bold">Tarifs & Forfaits Hotspot</span>
+                    <span className="text-[11px] text-slate-500 font-normal">Durées, débits et prix en FCFA</span>
+                  </div>
+                </div>
+                <ArrowRightIcon className="w-4 h-4 text-slate-400" />
+              </Link>
+
+              <Link
+                to="/admin/accounting"
+                className="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-yellow-50/60 hover:border-yellow-200 transition-all text-xs font-semibold text-slate-800"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                    <FinanceIcon className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="block font-bold">Encaisser & Clôturer</span>
+                    <span className="text-[11px] text-slate-500 font-normal">Versements vendeurs et retours</span>
+                  </div>
+                </div>
+                <ArrowRightIcon className="w-4 h-4 text-slate-400" />
+              </Link>
+
+              <Link
+                to="/admin/routers"
+                className="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-yellow-50/60 hover:border-yellow-200 transition-all text-xs font-semibold text-slate-800"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                    <RouterIcon className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="block font-bold">Parc Routeurs MikroTik</span>
+                    <span className="text-[11px] text-slate-500 font-normal">État de synchronisation réseau</span>
+                  </div>
+                </div>
+                <ArrowRightIcon className="w-4 h-4 text-slate-400" />
+              </Link>
+            </div>
+          </Card>
+        </div>
       </div>
     </div>
   );
 }
+export default AdminOverviewPage;

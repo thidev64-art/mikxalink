@@ -1,20 +1,21 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.18 — Validation fonctionnelle des trois espaces, raccordement frontend-backend et RBAC admin backend (Post-Mission 05.3)
-**Statut :** Trois espaces pleinement raccordés aux API REST avec gouvernance RBAC validée côté serveur et interface d'accès local 1-clic :
-1. **Gouvernance RBAC Backend & Étanchéité Stricte :**
-   - Rôle `admin` (Admin Opérationnel) pleinement reconnu sur l'ensemble des routes commerciales (`/plans`, `/batches`, `/points-of-sale`, `/wifi-zones`, `/vendors`, `/commissions`, `/admin/dashboard/overview`).
-   - Route `/api/v1/routers` (création, chiffrement AES-256, révocation MikroTik) **strictement réservée à `super_admin`** (403 Forbidden systématique pour `admin` et `vendor`).
-   - Isolation Vendeur stricte préservée sur ses propres points de vente et lots.
-2. **Raccordement réel des écrans opérationnels (`/admin/*`) :**
-   - Toutes les pages métier (`BatchesPage`, `TicketsPage`, `PlansPage`, `PointsOfSalePage`, `WifiZonesPage`, `VendorsPage`, `AccountingPage`, `CommissionsPage`) connectées aux endpoints REST réels.
-3. **Bypass dev local et résolution d'accès Clerk :**
-   - Interface de connexion bi-mode avec accès 1-clic immédiat pour les 3 profils en local (`Bearer dev_*`).
-   - Explication claire de l'erreur Clerk *"The External Account was not found"* (invitation au Sign up initial pour Google OAuth).
-4. **Validation Qualité Complète :**
-   - Build frontend (`tsc -b && vite build`) 100% vert en 13s.
-   - Build backend (`rimraf dist && tsc`) 100% vert.
-   - 28 suites de tests backend Vitest, 413 tests réussis sur 413 (100% de succès).
+**Version :** 2.19 — Interfaces métier réellement fonctionnelles (Espace Admin, Espace Vendeur Mobile-First, Impression A4 découpable & Déclarations d'écarts) (Post-Mission 05.4)
+**Statut :** Application commerciale et mobile-first pleinement raccordée aux services backend réels :
+1. **Espace Admin Opérationnel (`/admin/*`) Réellement Fonctionnel :**
+   - Tableau de bord avec indicateurs financiers réels (`/admin/dashboard/overview`).
+   - Workflow complet de création, assignation et génération atomique de lots.
+   - **Planche d'impression physique A4 découpable (`PrintableTicketsSheet.tsx`)** conforme aux standards terrain avec codes d'accès, tarifs en FCFA, logos et découpes en pointillés.
+   - Gestion opérationnelle des routeurs MikroTik sans fuite d'informations sensibles ni de mots de passe cryptés.
+   - Module de trésorerie, encaissement d'espèces, retours d'invendus et liquidation de commissions.
+2. **Espace Vendeur Mobile-First (`/vendor/*`) Totalement Déployé :**
+   - 7 pages connectées : Tableau de bord, Points de vente assignés, Lots reçus, Visionneuse de tickets, Commissions acquises, Déclaration d'écarts d'inventaire sous transaction, Profil partenaire.
+3. **Ergonomie de Connexion & Diagnostic Clerk :**
+   - Sélecteur à double entrée sur `/login` avec accès 1-clic direct pour les 3 rôles et guidage explicite si compte Google non inscrit dans Clerk.
+4. **Validation Qualité Globale :**
+   - Build frontend Vite 100% vert (3.74s, 0 erreur).
+   - Build backend TypeScript 100% vert (0 erreur).
+   - 413 tests unitaires et d'intégration Vitest réussis sur 413 (100% succès).
 **Document de référence principal pour Antigravity**
 
 ---

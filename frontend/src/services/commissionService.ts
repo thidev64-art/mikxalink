@@ -10,7 +10,9 @@ export interface CommissionItem {
   paidAmountXOF: number;
   remainingAmountXOF: number;
   status: 'pending' | 'partially_paid' | 'paid_out';
-  ruleSnapshot: {
+  ruleType?: string;
+  ruleValue?: number;
+  ruleSnapshot?: {
     ruleType: string;
     ruleValue: number;
     description: string;

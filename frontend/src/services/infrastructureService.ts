@@ -68,6 +68,10 @@ export const infrastructureService = {
     return apiClient.get<VendorItem[]>('/vendors');
   },
 
+  async getVendor(id: string = 'me'): Promise<VendorItem> {
+    return apiClient.get<VendorItem>(`/vendors/${id}`);
+  },
+
   async createVendor(payload: {
     userId: string;
     businessName: string;
