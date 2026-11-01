@@ -101,6 +101,7 @@ export interface IAuditLogRepository {
   createLog(log: Omit<AuditLogEntity, 'id' | 'timestamp'>, tx?: TransactionContext): Promise<AuditLogEntity>;
   findByTarget(targetEntity: string, targetId: string, limit?: number): Promise<AuditLogEntity[]>;
   findByActor(actorId: string, limit?: number): Promise<AuditLogEntity[]>;
+  findRecent(limit?: number): Promise<AuditLogEntity[]>;
 }
 
 export interface IIdempotencyRepository {

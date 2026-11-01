@@ -1,21 +1,27 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.19 — Interfaces métier réellement fonctionnelles (Espace Admin, Espace Vendeur Mobile-First, Impression A4 découpable & Déclarations d'écarts) (Post-Mission 05.4)
-**Statut :** Application commerciale et mobile-first pleinement raccordée aux services backend réels :
-1. **Espace Admin Opérationnel (`/admin/*`) Réellement Fonctionnel :**
-   - Tableau de bord avec indicateurs financiers réels (`/admin/dashboard/overview`).
-   - Workflow complet de création, assignation et génération atomique de lots.
-   - **Planche d'impression physique A4 découpable (`PrintableTicketsSheet.tsx`)** conforme aux standards terrain avec codes d'accès, tarifs en FCFA, logos et découpes en pointillés.
-   - Gestion opérationnelle des routeurs MikroTik sans fuite d'informations sensibles ni de mots de passe cryptés.
-   - Module de trésorerie, encaissement d'espèces, retours d'invendus et liquidation de commissions.
-2. **Espace Vendeur Mobile-First (`/vendor/*`) Totalement Déployé :**
-   - 7 pages connectées : Tableau de bord, Points de vente assignés, Lots reçus, Visionneuse de tickets, Commissions acquises, Déclaration d'écarts d'inventaire sous transaction, Profil partenaire.
-3. **Ergonomie de Connexion & Diagnostic Clerk :**
-   - Sélecteur à double entrée sur `/login` avec accès 1-clic direct pour les 3 rôles et guidage explicite si compte Google non inscrit dans Clerk.
-4. **Validation Qualité Globale :**
-   - Build frontend Vite 100% vert (3.74s, 0 erreur).
+**Version :** 2.20 — Corrections fonctionnelles, CRUD complet et actions opérationnelles par rôle (Post-Mission 05.5)
+**Statut :** Plateforme entièrement opérationnelle et testée de bout en bout sur les 3 profils :
+1. **Élimination des Erreurs Bloquantes & Résilience Frontend :**
+   - Correction de l'accès `pendingCount` dans `AdminOverviewPage.tsx` et intégration du composant de sécurité `ErrorBoundary.tsx`.
+   - Explication claire et guidage de connexion pour Clerk OAuth Google ("The External Account was not found") avec sélecteur 1-clic direct.
+2. **Page Commissions Fonctionnelle & Liquidation Sécurisée :**
+   - Implémentation du endpoint `GET /api/v1/commissions` dans le backend avec contrôle RBAC strict (Super Admin & Admin voient tout ou filtrent ; Vendeur isolé sur son compte).
+   - Interface `CommissionsPage.tsx` raccordée avec KPI financiers, filtrage multi-statuts et modal de versement avec référence `payoutPaymentId` obligatoire.
+3. **CRUD Vendeurs Intégral & Réconciliation des Schémas :**
+   - Schémas Zod `createVendorSchema` et `updateVendorSchema` alignés sur `{ businessName, contactName, phone, email }` avec fallback automatique `fullName` et conversion des chaînes vides `""` en `null`.
+   - Interface `VendorsPage.tsx` complète : création, édition du profil et des points de vente, activation/suspension en un clic.
+4. **Gestion Complète des Routeurs MikroTik pour l'Admin Opérationnel :**
+   - Droits accordés au rôle `admin` sur `/api/v1/routers` (création, consultation, modification, test de connectivité).
+   - Clé maîtresse `ROUTER_CREDENTIALS_MASTER_KEY` configurée pour le chiffrement symétrique AES-256-GCM.
+   - Interface `AdminRoutersPage.tsx` enrichie : formulaires d'ajout/édition de routeur et test de liaison RouterOS en temps réel.
+5. **Super Admin & Vendeur Interactifs :**
+   - Flux réel d'audit logs (`GET /api/v1/admin/dashboard/audit-logs`) et arbitrage d'incidents dans `IncidentsPage.tsx`.
+   - Déclaration d'écarts et retours de tickets physiques invendus dans `VendorBatchesPage.tsx`.
+6. **Validation Qualité Globale :**
+   - Build frontend Vite 100% vert (4.21s, 0 erreur).
    - Build backend TypeScript 100% vert (0 erreur).
-   - 413 tests unitaires et d'intégration Vitest réussis sur 413 (100% succès).
+   - 414 tests unitaires et d'intégration Vitest réussis sur 414 (100% succès).
 **Document de référence principal pour Antigravity**
 
 ---

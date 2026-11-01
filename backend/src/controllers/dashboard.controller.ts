@@ -81,4 +81,24 @@ export class DashboardController {
       next(error);
     }
   };
+  /**
+   * GET /api/v1/admin/dashboard/audit-logs
+   */
+  getAuditLogs = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const limit = parseInt(req.query.limit as string, 10) || 50;
+      const logs = await this.dashboardService.getAuditLogs(context, limit);
+      res.status(200).json({
+        success: true,
+        data: logs,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

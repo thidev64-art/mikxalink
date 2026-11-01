@@ -1,10 +1,18 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
-import { BatchIcon, TicketIcon, RefreshIcon, SearchIcon, ViewIcon, WarningIcon } from '@/components/icons';
+import { Input } from '@/components/ui/Input';
+import {
+  BatchIcon,
+  TicketIcon,
+  RefreshIcon,
+  SearchIcon,
+  ViewIcon,
+  WarningIcon,
+} from '@/components/icons';
 import { batchService, TicketBatchItem, TicketItem } from '@/services/batchService';
 
 export function VendorBatchesPage(): React.JSX.Element {
@@ -12,12 +20,21 @@ export function VendorBatchesPage(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Ticket preview drawer
   const [selectedBatch, setSelectedBatch] = useState<TicketBatchItem | null>(null);
   const [batchTickets, setBatchTickets] = useState<TicketItem[]>([]);
   const [isTicketsDrawerOpen, setIsTicketsDrawerOpen] = useState(false);
   const [loadingTickets, setLoadingTickets] = useState(false);
+
+  // Return unsold modal
+  const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
+  const [returnBatch, setReturnBatch] = useState<TicketBatchItem | null>(null);
+  const [returnTickets, setReturnTickets] = useState<TicketItem[]>([]);
+  const [selectedTicketIds, setSelectedTicketIds] = useState<string[]>([]);
+  const [returnReason, setReturnReason] = useState('Fin de période / Invendus retournés au responsable');
+  const [returnLoading, setReturnLoading] = useState(false);
 
   const fetchBatches = useCallback(async () => {
     setLoading(true);
@@ -49,18 +66,76 @@ export function VendorBatchesPage(): React.JSX.Element {
     }
   };
 
-  const filteredBatches = batches.filter((b) => {
-    const matchesStatus = statusFilter === 'all' || b.status === statusFilter;
-    const matchesSearch =
-      searchQuery === '' ||
-      b.batchNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (b.planName && b.planName.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (b.pointOfSaleName && b.pointOfSaleName.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesStatus && matchesSearch;
-  });
+  const openReturnModal = async (batch: TicketBatchItem) => {
+    setReturnBatch(batch);
+    setIsReturnModalOpen(true);
+    setReturnLoading(true);
+    try {
+      const res = await batchService.listBatchTickets(batch.id, { limit: 100 });
+      const availableOnly = (res.items || []).filter((t) => t.status === 'available');
+      setReturnTickets(availableOnly);
+      setSelectedTicketIds(availableOnly.map((t) => t.id));
+    } catch {
+      setReturnTickets([]);
+      setSelectedTicketIds([]);
+    } finally {
+      setReturnLoading(false);
+    }
+  };
+
+  const handleReturnSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returnBatch || selectedTicketIds.length === 0) {
+      setFeedback({ type: 'error', message: 'Veuillez sélectionner au moins un ticket disponible à retourner' });
+      return;
+    }
+
+    setReturnLoading(true);
+    try {
+      await batchService.returnUnsoldTickets(returnBatch.id, {
+        ticketIds: selectedTicketIds,
+        reason: returnReason.trim(),
+        returnedCount: selectedTicketIds.length,
+      });
+      setFeedback({
+        type: 'success',
+        message: `${selectedTicketIds.length} ticket(s) retourné(s) avec succès. Créance ajustée.`,
+      });
+      setIsReturnModalOpen(false);
+      fetchBatches();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.message || 'Échec de retour des tickets' });
+    } finally {
+      setReturnLoading(false);
+    }
+  };
+
+  const filteredBatches = useMemo(() => {
+    return batches.filter((b) => {
+      const matchesStatus = statusFilter === 'all' || b.status === statusFilter;
+      const matchesSearch =
+        searchQuery === '' ||
+        b.batchNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (b.planName && b.planName.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        (b.pointOfSaleName && b.pointOfSaleName.toLowerCase().includes(searchQuery.toLowerCase()));
+      return matchesStatus && matchesSearch;
+    });
+  }, [batches, statusFilter, searchQuery]);
 
   return (
     <div className="space-y-5">
+      {/* Toast Feedback */}
+      {feedback && (
+        <div
+          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between ${
+            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-red-50 text-red-900 border border-red-200'
+          }`}
+        >
+          <span>{feedback.message}</span>
+          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600">×</button>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
@@ -68,7 +143,7 @@ export function VendorBatchesPage(): React.JSX.Element {
             Mes Lots de Tickets
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Suivi des carnets de tickets physiques remis pour distribution et état des stocks.
+            Suivi des carnets de tickets physiques remis pour distribution, ventes et retours d'invendus.
           </p>
         </div>
 
@@ -103,14 +178,16 @@ export function VendorBatchesPage(): React.JSX.Element {
             className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
           >
             <option value="all">Tous les statuts ({batches.length})</option>
-            <option value="assigned">Attribué (assigned)</option>
-            <option value="in_circulation">En circulation (in_circulation)</option>
+            <option value="in_circulation">En circulation</option>
+            <option value="generated">Généré / Prêt</option>
+            <option value="assigned">Assigné</option>
             <option value="in_reconciliation">En réconciliation</option>
-            <option value="closed">Clôturé (closed)</option>
+            <option value="closed">Clôturé / Soldé</option>
           </select>
         </div>
       </div>
 
+      {/* Batches List */}
       {loading ? (
         <div className="text-center py-12 text-slate-400 text-xs">
           <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
@@ -121,21 +198,22 @@ export function VendorBatchesPage(): React.JSX.Element {
           <BatchIcon className="w-10 h-10 mx-auto mb-2 text-slate-300" />
           <p className="text-sm font-semibold text-slate-700">Aucun lot de tickets trouvé</p>
           <p className="text-xs text-slate-400 mt-1">
-            Les lots générés par l'administrateur et qui vous sont attribués apparaîtront ici.
+            Les lots assignés par l'administrateur apparaîtront ici pour distribution.
           </p>
         </div>
       ) : (
         <div className="space-y-3">
           {filteredBatches.map((batch) => {
-            const sold = batch.ticketsSoldKnownCount || (batch.ticketsActiveCount || 0) + (batch.ticketsExhaustedCount || 0);
-            const remaining = Math.max(0, batch.quantity - sold - (batch.ticketsDisabledCount || 0));
-            const percent = Math.min(100, Math.round((sold / batch.quantity) * 100));
+            const sold = batch.ticketsSoldKnownCount || 0;
+            const total = batch.quantity || 1;
+            const remaining = Math.max(0, total - sold);
+            const percent = Math.min(100, Math.round((sold / total) * 100));
 
             return (
-              <Card key={batch.id} className="p-4 sm:p-5 bg-white border border-slate-200 shadow-sm">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-100">
+              <Card key={batch.id} className="p-4 sm:p-5 bg-white border border-slate-200 shadow-sm hover:border-slate-300 transition-all">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-yellow-400 text-slate-950 flex items-center justify-center font-bold text-sm">
+                    <div className="w-10 h-10 rounded-xl bg-yellow-100 text-yellow-800 flex items-center justify-center font-bold shrink-0">
                       <BatchIcon className="w-5 h-5" />
                     </div>
                     <div>
@@ -152,7 +230,7 @@ export function VendorBatchesPage(): React.JSX.Element {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 self-start sm:self-auto">
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                     <Button
                       size="sm"
                       variant="outline"
@@ -160,8 +238,20 @@ export function VendorBatchesPage(): React.JSX.Element {
                       className="text-xs"
                     >
                       <ViewIcon className="w-3.5 h-3.5 mr-1" />
-                      Voir les tickets
+                      Voir coupons
                     </Button>
+
+                    {remaining > 0 && batch.status !== 'closed' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openReturnModal(batch)}
+                        className="text-xs text-slate-700 hover:bg-slate-100"
+                      >
+                        Retourner invendus
+                      </Button>
+                    )}
+
                     <Link to={`/vendor/discrepancies?batchId=${batch.id}`}>
                       <Button size="sm" variant="ghost" className="text-xs text-amber-700 hover:bg-amber-50">
                         <WarningIcon className="w-3.5 h-3.5 mr-1" />
@@ -186,7 +276,7 @@ export function VendorBatchesPage(): React.JSX.Element {
                   </div>
                   <div className="p-2.5 bg-slate-50 rounded-lg">
                     <span className="text-slate-400 block text-[11px]">Valeur Totale</span>
-                    <span className="font-bold text-slate-900 font-mono">{batch.totalNominalValueXOF} FCFA</span>
+                    <span className="font-bold text-slate-900 font-mono">{batch.totalNominalValueXOF.toLocaleString('fr-FR')} FCFA</span>
                   </div>
                 </div>
 
@@ -265,8 +355,98 @@ export function VendorBatchesPage(): React.JSX.Element {
           </div>
         </div>
       </Modal>
+
+      {/* Modal Retour d'Invendus */}
+      <Modal
+        isOpen={isReturnModalOpen}
+        onClose={() => setIsReturnModalOpen(false)}
+        title={`Retour d'Invendus — Lot ${returnBatch?.batchNumber || ''}`}
+        description="Identifiez les tickets physiques non commercialisés à restituer à l'administrateur."
+      >
+        <form onSubmit={handleReturnSubmit} className="space-y-4 pt-2 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Tickets disponibles à retourner ({selectedTicketIds.length} sélectionné{selectedTicketIds.length > 1 ? 's' : ''})
+            </label>
+            {returnLoading ? (
+              <div className="text-center py-6 text-slate-400">
+                <RefreshIcon className="w-5 h-5 animate-spin mx-auto mb-1 text-yellow-500" />
+                Chargement des tickets disponibles...
+              </div>
+            ) : returnTickets.length === 0 ? (
+              <p className="text-slate-400 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                Aucun ticket disponible avec le statut "available" dans ce lot.
+              </p>
+            ) : (
+              <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-lg p-2 space-y-1 bg-slate-50">
+                <div className="flex justify-between items-center pb-1.5 border-b border-slate-200 mb-1 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTicketIds(returnTickets.map((t) => t.id))}
+                    className="text-yellow-700 font-bold hover:underline"
+                  >
+                    Tout sélectionner ({returnTickets.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTicketIds([])}
+                    className="text-slate-500 hover:underline"
+                  >
+                    Tout désélectionner
+                  </button>
+                </div>
+                {returnTickets.map((t) => {
+                  const checked = selectedTicketIds.includes(t.id);
+                  return (
+                    <label key={t.id} className="flex items-center gap-2 p-1 hover:bg-white rounded cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedTicketIds([...selectedTicketIds, t.id]);
+                          } else {
+                            setSelectedTicketIds(selectedTicketIds.filter((id) => id !== t.id));
+                          }
+                        }}
+                        className="rounded text-yellow-500 focus:ring-yellow-400"
+                      />
+                      <span className="font-mono font-bold text-slate-800">{t.code}</span>
+                      <span className="text-slate-400 text-[11px]">({t.priceAmountXOF} FCFA)</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Motif du retour physique *
+            </label>
+            <Input
+              value={returnReason}
+              onChange={(e) => setReturnReason(e.target.value)}
+              placeholder="Ex: Fin de semaine, carnet non vendu"
+              required
+            />
+          </div>
+
+          <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">
+            <Button type="button" variant="outline" onClick={() => setIsReturnModalOpen(false)}>
+              Annuler
+            </Button>
+            <Button
+              type="submit"
+              disabled={returnLoading || selectedTicketIds.length === 0}
+              className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold"
+            >
+              {returnLoading ? 'Traitement...' : `Confirmer le retour (${selectedTicketIds.length})`}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
 export default VendorBatchesPage;
-

@@ -13,7 +13,7 @@ import {
   FirestoreTransactionRunner,
   FirestoreTicketRepository,
 } from '../repositories/firestore';
-import { ICommissionRepository } from '../repositories/interfaces/repository.interfaces';
+import { ICommissionRepository, IVendorRepository } from '../repositories/interfaces/repository.interfaces';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
 import { idParamSchema } from '../domain/schemas/common.schema';
@@ -21,14 +21,15 @@ import { payoutCommissionBodySchema } from '../domain/schemas/commission.schema'
 
 export const createCommissionRouter = (
   customBatchService?: BatchService,
-  customCommissionRepo?: ICommissionRepository
+  customCommissionRepo?: ICommissionRepository,
+  customVendorRepo?: IVendorRepository
 ): Router => {
   const router = Router();
 
   const commissionRepo = customCommissionRepo || new FirestoreCommissionRepository();
   const batchRepo = new FirestoreTicketBatchRepository();
   const posRepo = new FirestorePointOfSaleRepository();
-  const vendorRepo = new FirestoreVendorRepository();
+  const vendorRepo = customVendorRepo || new FirestoreVendorRepository();
   const ticketRepo = new FirestoreTicketRepository();
   const planRepo = new FirestorePlanRepository();
   const lockRepo = new FirestoreUniqueLockRepository();
@@ -49,9 +50,17 @@ export const createCommissionRouter = (
       ticketRepo
     );
 
-  const controller = new CommissionController(batchService, commissionRepo);
+  const controller = new CommissionController(batchService, commissionRepo, vendorRepo);
 
-  // POST /api/v1/commissions/:id/payout (Versement d'un acompte ou solde de commission - Super Admin uniquement)
+  // GET /api/v1/commissions (Liste des commissions - Super Admin, Admin & Vendeur cloisonné)
+  router.get(
+    '/',
+    requireAuth(),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    controller.listCommissions
+  );
+
+  // POST /api/v1/commissions/:id/payout (Versement d'un acompte ou solde de commission - Super Admin & Admin)
   router.post(
     '/:id/payout',
     requireAuth(),

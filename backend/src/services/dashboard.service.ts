@@ -3,11 +3,13 @@ import {
   ICommissionRepository,
   IVendorRepository,
   ITicketRepository,
+  IAuditLogRepository,
   PaginatedResult,
 } from '../repositories/interfaces/repository.interfaces';
 import {
   TicketBatchEntity,
   TicketBatchStatus,
+  AuditLogEntity,
 } from '../domain/types';
 import {
   DashboardOverviewResponse,
@@ -35,6 +37,7 @@ export class DashboardService {
     private commissionRepo: ICommissionRepository,
     private vendorRepo?: IVendorRepository,
     private ticketRepo?: ITicketRepository,
+    private auditLogRepo?: IAuditLogRepository,
     options?: DashboardServiceOptions
   ) {
     this.pageSize = options?.paginationPageSize ?? 500;
@@ -648,5 +651,15 @@ export class DashboardService {
       },
       items: allItems,
     };
+  }
+  /**
+   * Consultation du journal d audit temps reel pour le Super Admin & Admin.
+   */
+  async getAuditLogs(context: ExecutionContext, limit = 50): Promise<AuditLogEntity[]> {
+    this.requireSuperAdmin(context);
+    if (!this.auditLogRepo) {
+      return [];
+    }
+    return this.auditLogRepo.findRecent(limit);
   }
 }

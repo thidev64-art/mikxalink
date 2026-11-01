@@ -306,10 +306,19 @@ describe('RBAC Validation — Rôle Admin Opérationnel vs Super Admin vs Vendor
   });
 
   describe('2. Protection stricte des privilèges techniques Super Admin', () => {
-    it('REFUSE à l\'Admin Opérationnel l\'accès aux routeurs MikroTik (403 Forbidden)', async () => {
+    it('AUTORISE l\'Admin Opérationnel à gérer les routeurs MikroTik (200 OK)', async () => {
       const res = await request(app)
         .get('/api/v1/routers')
         .set('Authorization', 'Bearer admin_token');
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+    });
+
+    it('REFUSE à un vendeur l\'accès aux routeurs MikroTik (403 Forbidden)', async () => {
+      const res = await request(app)
+        .get('/api/v1/routers')
+        .set('Authorization', 'Bearer vendor_token');
 
       expect(res.status).toBe(403);
       expect(res.body.success).toBe(false);

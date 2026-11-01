@@ -6,12 +6,14 @@ import {
   FirestoreCommissionRepository,
   FirestoreVendorRepository,
   FirestoreTicketRepository,
+  FirestoreAuditLogRepository,
 } from '../repositories/firestore';
 import {
   ITicketBatchRepository,
   ICommissionRepository,
   IVendorRepository,
   ITicketRepository,
+  IAuditLogRepository,
 } from '../repositories/interfaces/repository.interfaces';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
@@ -25,7 +27,8 @@ export const createDashboardRouter = (
   customBatchRepo?: ITicketBatchRepository,
   customCommissionRepo?: ICommissionRepository,
   customVendorRepo?: IVendorRepository,
-  customTicketRepo?: ITicketRepository
+  customTicketRepo?: ITicketRepository,
+  customAuditRepo?: IAuditLogRepository
 ): Router => {
   const router = Router();
 
@@ -33,14 +36,15 @@ export const createDashboardRouter = (
   const commissionRepo = customCommissionRepo || new FirestoreCommissionRepository();
   const vendorRepo = customVendorRepo || new FirestoreVendorRepository();
   const ticketRepo = customTicketRepo || new FirestoreTicketRepository();
+  const auditRepo = customAuditRepo || new FirestoreAuditLogRepository();
 
   const dashboardService =
     customDashboardService ||
-    new DashboardService(batchRepo, commissionRepo, vendorRepo, ticketRepo);
+    new DashboardService(batchRepo, commissionRepo, vendorRepo, ticketRepo, auditRepo);
 
   const controller = new DashboardController(dashboardService);
 
-  // Tous les endpoints sont strictement réservés au Super Admin avec fail-safe Clerk
+  // Tous les endpoints sont strictement réservés au Super Admin et Admin avec fail-safe Clerk
   router.use(requireAuth());
   router.use(requireRole(['super_admin', 'admin']));
 
@@ -63,6 +67,9 @@ export const createDashboardRouter = (
     validateRequest({ query: dashboardDiscrepanciesQuerySchema }),
     controller.getDiscrepanciesSupervision
   );
+
+  // GET /api/v1/admin/dashboard/audit-logs (Journal d'audit temps réel)
+  router.get('/audit-logs', controller.getAuditLogs);
 
   return router;
 };

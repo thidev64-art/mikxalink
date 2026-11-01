@@ -56,9 +56,9 @@ export class RouterService {
   ) {}
 
   private requireSuperAdmin(context: ExecutionContext): void {
-    if (context.actorRole !== 'super_admin') {
+    if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
       throw new ForbiddenError(
-        'Seul le Super Admin est autorisé à gérer et administrer les routeurs MikroTik'
+        'Seul le Super Admin et l\'Administrateur sont autorisés à gérer et administrer les routeurs MikroTik'
       );
     }
   }

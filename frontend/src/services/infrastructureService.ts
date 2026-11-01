@@ -81,4 +81,18 @@ export const infrastructureService = {
   }): Promise<VendorItem> {
     return apiClient.post<VendorItem>('/vendors', payload);
   },
+
+  async updateVendor(
+    id: string,
+    payload: {
+      businessName?: string;
+      contactName?: string;
+      phone?: string;
+      email?: string | null;
+      pointOfSaleIds?: string[];
+      status?: 'active' | 'suspended' | 'inactive';
+    }
+  ): Promise<VendorItem> {
+    return apiClient.patch<VendorItem>(`/vendors/${id}`, payload);
+  },
 };

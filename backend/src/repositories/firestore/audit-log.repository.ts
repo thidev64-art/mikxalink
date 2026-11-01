@@ -80,4 +80,16 @@ export class FirestoreAuditLogRepository implements IAuditLogRepository {
       return { id: doc.id, ...data } as AuditLogEntity;
     });
   }
+
+  async findRecent(limit = 100): Promise<AuditLogEntity[]> {
+    const snapshot = await this.collection
+      .orderBy('timestamp', 'desc')
+      .limit(limit)
+      .get();
+
+    return snapshot.docs.map((doc) => {
+      const data = convertFirestoreTimestamps(doc.data()) as Record<string, unknown>;
+      return { id: doc.id, ...data } as AuditLogEntity;
+    });
+  }
 }

@@ -370,6 +370,13 @@ export class InMemoryAuditLogRepository implements IAuditLogRepository {
     return this.logs.filter((l) => l.actorId === actorId).slice(0, limit);
   }
 
+  async findRecent(limit = 100): Promise<AuditLogEntity[]> {
+    return this.logs
+      .slice()
+      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
+      .slice(0, limit);
+  }
+
   getAll(): AuditLogEntity[] {
     return [...this.logs];
   }

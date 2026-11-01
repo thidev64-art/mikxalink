@@ -124,7 +124,16 @@ export const batchService = {
     return apiClient.post<TicketBatchItem>(`/batches/${id}/collections`, payload);
   },
 
-  async returnUnsoldTickets(id: string, payload: { ticketIds?: string[]; returnAllUnsold?: boolean; returnReason: string }): Promise<{ returnedCount: number }> {
+  async returnUnsoldTickets(
+    id: string,
+    payload: {
+      ticketIds?: string[];
+      ticketCodes?: string[];
+      returnedCount?: number;
+      reason: string;
+      returnReference?: string | null;
+    }
+  ): Promise<{ returnedCount: number }> {
     return apiClient.post<{ returnedCount: number }>(`/batches/${id}/returns`, payload);
   },
 

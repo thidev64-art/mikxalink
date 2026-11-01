@@ -75,9 +75,17 @@ export function AccountingPage(): React.JSX.Element {
 
     setActionLoading(true);
     try {
+      const ticketsRes = await batchService.listBatchTickets(selectedBatch.id, { limit: 200 });
+      const availableTicketIds = (ticketsRes.items || []).filter((t) => t.status === 'available').map((t) => t.id);
+      if (availableTicketIds.length === 0) {
+        setFeedback({ type: 'error', message: 'Aucun ticket disponible à retourner sur ce lot' });
+        setActionLoading(false);
+        return;
+      }
       const res = await batchService.returnUnsoldTickets(selectedBatch.id, {
-        returnAllUnsold: true,
-        returnReason: returnForm.returnReason,
+        ticketIds: availableTicketIds,
+        returnedCount: availableTicketIds.length,
+        reason: returnForm.returnReason || 'Retour invendus',
       });
       setFeedback({ type: 'success', message: `${res.returnedCount} tickets invendus retournés et désactivés` });
       setIsReturnModalOpen(false);

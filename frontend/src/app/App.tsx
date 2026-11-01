@@ -2,11 +2,14 @@ import { BrowserRouter } from 'react-router-dom';
 import { ClerkProvider } from '@clerk/clerk-react';
 import { AppRoutes } from './routes';
 import { isClerkConfigured, CLERK_PUBLISHABLE_KEY } from '@/hooks/useAuthUser';
+import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 
 export function App() {
   const content = (
     <BrowserRouter>
-      <AppRoutes />
+      <ErrorBoundary>
+        <AppRoutes />
+      </ErrorBoundary>
     </BrowserRouter>
   );
 

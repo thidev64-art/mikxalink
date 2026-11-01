@@ -27,5 +27,35 @@ export const routerService = {
   async testConnection(id: string): Promise<{ success: boolean; message: string }> {
     return apiClient.post<{ success: boolean; message: string }>(`/routers/${id}/test-connection`, {});
   },
+  async createRouter(payload: {
+    name: string;
+    ipAddress: string;
+    apiPort?: number;
+    rosVersion?: 'v6' | 'v7';
+    zoneIds?: string[];
+    username?: string;
+    password?: string;
+    model?: string | null;
+    notes?: string | null;
+  }): Promise<RouterItem> {
+    return apiClient.post<RouterItem>('/routers', payload);
+  },
+  async updateRouter(
+    id: string,
+    payload: {
+      name?: string;
+      ipAddress?: string;
+      apiPort?: number;
+      rosVersion?: 'v6' | 'v7';
+      status?: 'online' | 'offline' | 'unreachable' | 'maintenance';
+      zoneIds?: string[];
+      username?: string;
+      password?: string;
+      model?: string | null;
+      notes?: string | null;
+    }
+  ): Promise<RouterItem> {
+    return apiClient.patch<RouterItem>(`/routers/${id}`, payload);
+  },
 };
 

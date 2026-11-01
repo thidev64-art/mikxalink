@@ -35,47 +35,47 @@ export const createRouterRouter = (
 
   const controller = new RouterController(routerService);
 
-  // GET /api/v1/routers (Liste paginée des routeurs - Super Admin uniquement)
+  // GET /api/v1/routers (Liste paginée des routeurs - Super Admin & Admin)
   router.get(
     '/',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ query: listRoutersQuerySchema }),
     controller.listRouters
   );
 
-  // GET /api/v1/routers/:id (Détail sécurisé d'un routeur - Super Admin uniquement)
+  // GET /api/v1/routers/:id (Détail sécurisé d'un routeur - Super Admin & Admin)
   router.get(
     '/:id',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema }),
     controller.getRouterById
   );
 
-  // POST /api/v1/routers (Création d'un routeur avec chiffrement AES-256-GCM - Super Admin uniquement)
+  // POST /api/v1/routers (Création d'un routeur avec chiffrement AES-256-GCM - Super Admin & Admin)
   router.post(
     '/',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ body: createRouterInputSchema }),
     controller.createRouter
   );
 
-  // PATCH /api/v1/routers/:id (Mise à jour d'un routeur - Super Admin uniquement)
+  // PATCH /api/v1/routers/:id (Mise à jour d'un routeur - Super Admin & Admin)
   router.patch(
     '/:id',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: updateRouterInputSchema }),
     controller.updateRouter
   );
 
-  // POST /api/v1/routers/:id/test-connection (Test de connexion via IMikrotikClient - Super Admin uniquement)
+  // POST /api/v1/routers/:id/test-connection (Test de connectivité via IMikrotikClient - Super Admin & Admin)
   router.post(
     '/:id/test-connection',
     requireAuth(),
-    requireRole(['super_admin']),
+    requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema }),
     controller.testConnection
   );
@@ -84,4 +84,3 @@ export const createRouterRouter = (
 };
 
 export const routerRoutes = createRouterRouter();
-

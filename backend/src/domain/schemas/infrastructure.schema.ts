@@ -197,17 +197,60 @@ export const updatePointOfSaleSchema = createPointOfSaleSchema.partial();
 // VENDORS
 export const vendorStatusEnum = z.enum(['active', 'suspended', 'inactive']);
 
-export const createVendorSchema = z.object({
-  userId: z.string().min(1, 'L\'identifiant Clerk est obligatoire'),
-  fullName: z.string().min(2).max(100),
+export const createVendorSchema = z
+  .object({
+    userId: z.string().min(1, 'L\'identifiant Clerk est obligatoire'),
+    fullName: z.string().min(2, 'Le nom complet doit comporter au moins 2 caractères').max(100).optional(),
+    businessName: z.string().min(1).max(100).optional(),
+    contactName: z.string().min(1).max(100).optional(),
+    phone: z
+      .string()
+      .min(8, 'Le numéro de téléphone est trop court')
+      .max(20)
+      .regex(/^\+?[0-9\s-]+$/, 'Format de numéro de téléphone invalide'),
+    email: z
+      .string()
+      .email('Format email invalide')
+      .nullable()
+      .optional()
+      .or(z.literal(''))
+      .transform((val) => (val && val.trim() !== '' ? val.trim() : null)),
+    pointOfSaleIds: z.array(z.string()).default([]),
+    status: vendorStatusEnum.default('active'),
+  })
+  .transform((data) => {
+    const resolvedFullName =
+      (data.fullName && data.fullName.trim()) ||
+      (data.contactName && data.contactName.trim()) ||
+      (data.businessName && data.businessName.trim()) ||
+      'Vendeur Partenaire';
+
+    return {
+      ...data,
+      fullName: resolvedFullName,
+      businessName: data.businessName?.trim() || resolvedFullName,
+      contactName: data.contactName?.trim() || resolvedFullName,
+      email: data.email ?? null,
+    };
+  });
+
+export const updateVendorSchema = z.object({
+  fullName: z.string().min(2).max(100).optional(),
+  businessName: z.string().min(1).max(100).optional(),
+  contactName: z.string().min(1).max(100).optional(),
   phone: z
     .string()
-    .min(8, 'Le numéro de téléphone est trop court')
+    .min(8)
     .max(20)
-    .regex(/^\+?[0-9\s-]+$/, 'Format de numéro de téléphone invalide'),
-  email: z.string().email('Format email invalide').nullable().optional(),
-  pointOfSaleIds: z.array(z.string()).default([]),
-  status: vendorStatusEnum.default('active'),
+    .regex(/^\+?[0-9\s-]+$/)
+    .optional(),
+  email: z
+    .string()
+    .email()
+    .nullable()
+    .optional()
+    .or(z.literal(''))
+    .transform((val) => (val && val.trim() !== '' ? val.trim() : null)),
+  pointOfSaleIds: z.array(z.string()).optional(),
+  status: vendorStatusEnum.optional(),
 });
-
-export const updateVendorSchema = createVendorSchema.partial();

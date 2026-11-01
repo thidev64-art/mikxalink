@@ -73,6 +73,8 @@ export type VendorStatus = 'active' | 'suspended' | 'inactive';
 export interface VendorEntity extends BaseDomainEntity {
   userId: string; // Identifiant Clerk
   fullName: string;
+  businessName?: string | null;
+  contactName?: string | null;
   phone: string;
   email: string | null;
   pointOfSaleIds: string[];
