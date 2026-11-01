@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   CommissionIcon,
   RefreshIcon,
-  SuccessIcon,
+  CheckCircle2,
 } from '@/components/icons';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -159,7 +159,7 @@ export function CommissionsPage(): React.JSX.Element {
                         </Button>
                       ) : (
                         <span className="text-xs text-emerald-600 font-semibold flex items-center justify-end gap-1">
-                          <SuccessIcon className="w-4 h-4" />
+                          <CheckCircle2 className="w-4 h-4" />
                           Intégralement payée
                         </span>
                       )}

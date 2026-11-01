@@ -137,3 +137,4 @@ Exécution complète de l'ensemble de la suite de tests backend (`npm --prefix b
    - Cliquez sur **« Super Admin »** pour vérifier l'espace d'infrastructure technique et les routeurs MikroTik.
    - Cliquez sur **« Espace Vendeur »** pour vérifier l'espace point de vente.
 3. Si vous souhaitez utiliser votre compte Google via Clerk, basculez sur l'onglet **« Compte Clerk »** et cliquez sur **« Sign up »** (ou « S'inscrire ») afin d'enregistrer votre compte Google dans Clerk pour votre première visite.
+

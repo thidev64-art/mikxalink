@@ -106,6 +106,7 @@ export const ChevronUpIcon = ChevronUp;
 // ÉTATS DE SYSTÈME & STATUTS
 // -------------------------------------------------------------
 export const SuccessIcon = CheckCircle2;
+export { CheckCircle2 };
 export const WarningIcon = AlertTriangle;
 export const ErrorIcon = AlertCircle;
 export const InfoIcon = HelpCircle;

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   FinanceIcon,
   RefreshIcon,
-  SuccessIcon,
+  CheckCircle2,
   CheckIcon,
 } from '@/components/icons';
 import { Card } from '@/components/ui/Card';
@@ -248,7 +248,7 @@ export function AccountingPage(): React.JSX.Element {
                         )}
                         {(batch.status === 'closed' || batch.status === 'settled') && (
                           <span className="text-xs text-emerald-600 font-semibold flex items-center justify-end gap-1">
-                            <SuccessIcon className="w-4 h-4" />
+                            <CheckCircle2 className="w-4 h-4" />
                             Réconcilié
                           </span>
                         )}
