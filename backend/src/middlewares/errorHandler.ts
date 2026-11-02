@@ -15,11 +15,13 @@ interface ErrorResponse {
 
 export const errorHandler = (
   err: Error,
-  _req: Request,
+  req: Request,
   res: Response<ErrorResponse>,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _next: NextFunction
 ): void => {
+  console.error(`[API Error]:`, req.method, req.originalUrl || req.path, err.message);
+
   // 1. Erreur personnalisée AppError (opérationnelle)
   if (err instanceof AppError) {
     const response: ErrorResponse = {

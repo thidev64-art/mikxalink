@@ -47,6 +47,7 @@ export function BatchesPage(): React.JSX.Element {
   const [printTickets, setPrintTickets] = useState<TicketItem[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [generatingBatchId, setGeneratingBatchId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Form states
@@ -129,6 +130,7 @@ export function BatchesPage(): React.JSX.Element {
   // Generate Tickets
   const handleGenerateTickets = async (batch: TicketBatchItem) => {
     setActionLoading(true);
+    setGeneratingBatchId(batch.id);
     try {
       await batchService.generateTickets(batch.id, {
         codeLength: 6,
@@ -140,6 +142,7 @@ export function BatchesPage(): React.JSX.Element {
       setFeedback({ type: 'error', message: err.message || 'Erreur lors de la génération des tickets' });
     } finally {
       setActionLoading(false);
+      setGeneratingBatchId(null);
     }
   };
 
@@ -346,6 +349,13 @@ export function BatchesPage(): React.JSX.Element {
               ) : (
                 filteredBatches.map((batch) => {
                   const badgeInfo = statusBadgeMap[batch.status] || { label: batch.status, variant: 'outline' };
+                  const pos = pointsOfSale.find((p) => p.id === batch.pointOfSaleId);
+                  const posDisplayName = pos ? `${pos.name} (${pos.location.city})` : (batch.pointOfSaleName || batch.pointOfSaleId);
+                  const plan = plans.find((p) => p.id === batch.planId);
+                  const planDisplayName = plan?.name || batch.planSnapshot?.planName || batch.planName || 'Forfait Wi-Fi';
+                  const vendor = vendors.find((v) => v.id === batch.assignedVendorId);
+                  const vendorDisplayName = vendor ? `${vendor.businessName || vendor.contactName}` : (batch.assignedVendorId ? 'Vendeur assigné' : null);
+                  const isGenerating = generatingBatchId === batch.id;
                   return (
                     <tr key={batch.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-4 py-3">
@@ -353,16 +363,18 @@ export function BatchesPage(): React.JSX.Element {
                         <div className="text-xs text-slate-400">ID: {batch.id.slice(-8)}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-800">{batch.planName || 'Forfait Wi-Fi'}</div>
+                        <div className="font-medium text-slate-800">{planDisplayName}</div>
                         <div className="text-xs text-slate-500">
                           {batch.quantity || batch.totalQuantity} tickets
                           {batch.ticketsGeneratedCount ? ` (${batch.ticketsGeneratedCount} générés)` : ''}
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="text-slate-800">{batch.pointOfSaleName || batch.pointOfSaleId}</div>
-                        {batch.assignedVendorId && (
-                          <div className="text-xs text-blue-600 font-medium">Vendeur assigné</div>
+                        <div className="text-slate-800 font-semibold">{posDisplayName}</div>
+                        {vendorDisplayName ? (
+                          <div className="text-xs text-blue-600 font-medium">{vendorDisplayName}</div>
+                        ) : (
+                          <div className="text-xs text-slate-400 italic">Non assigné</div>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -390,8 +402,8 @@ export function BatchesPage(): React.JSX.Element {
                               title="Générer les tickets physiques"
                               className="text-xs py-1 h-8 text-amber-700 hover:bg-amber-50"
                             >
-                              <TicketIcon className="w-3.5 h-3.5 mr-1" />
-                              Générer
+                              <TicketIcon className={`w-3.5 h-3.5 mr-1 ${isGenerating ? 'animate-spin' : ''}`} />
+                              {isGenerating ? 'Génération...' : 'Générer'}
                             </Button>
                           )}
 

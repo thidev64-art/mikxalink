@@ -17,6 +17,12 @@ export interface TicketBatchItem {
   batchNumber: string;
   planId: string;
   planName?: string;
+  planSnapshot?: {
+    planId: string;
+    planName: string;
+    priceAmountXOF: number;
+    [key: string]: any;
+  };
   pointOfSaleId: string;
   pointOfSaleName?: string;
   assignedVendorId?: string | null;
@@ -70,6 +76,12 @@ export interface TicketItem {
   password?: string | null;
   planId: string;
   planName?: string;
+  planSnapshot?: {
+    planId: string;
+    planName: string;
+    priceAmountXOF: number;
+    [key: string]: any;
+  };
   priceAmountXOF?: number;
   durationMinutes?: number;
   status: 'available' | 'active' | 'exhausted' | 'disabled' | 'pending_disable' | 'disabled_on_router' | 'sold' | 'expired';

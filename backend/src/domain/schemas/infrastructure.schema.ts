@@ -180,7 +180,11 @@ export const pointOfSaleStatusEnum = z.enum(['active', 'suspended', 'closed']);
 export const createPointOfSaleSchema = z.object({
   name: z.string().min(2).max(100),
   zoneId: z.string().min(1, 'L\'identifiant de la zone Wi-Fi est obligatoire'),
-  assignedVendorId: z.string().nullable().optional(),
+  assignedVendorId: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((val) => (val && val.trim() !== '' ? val.trim() : null)),
   location: z.object({
     address: z.string().min(1, 'L\'adresse physique est obligatoire').max(200),
     city: z.string().min(1, 'La ville est obligatoire').max(100),

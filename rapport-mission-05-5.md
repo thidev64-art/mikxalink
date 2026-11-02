@@ -107,3 +107,4 @@ Tous les problèmes identifiés dans la Mission 05.5 ont été résolus à la ra
 1. Les erreurs d'interface (écran blanc sur le dashboard et échec de connexion Clerk) sont totalement traitées et sécurisées par un ErrorBoundary.
 2. Le cycle de vie des commissions, des vendeurs et des routeurs MikroTik dispose désormais d'un CRUD complet et fonctionnel pour l'administrateur opérationnel.
 3. Les trois espaces (Super Admin, Administrateur Opérationnel, Vendeur) sont prêts pour une utilisation terrain fluide et robuste.
+
