@@ -239,7 +239,7 @@ export const listBatchTicketsQuerySchema = z.object({
     .number({ invalid_type_error: 'La limite par page doit être un entier' })
     .int('La limite par page doit être un entier')
     .min(1, 'La limite par page doit être d\'au moins 1')
-    .max(200, 'La limite par page ne peut pas dépasser 200 tickets')
+    .max(1000, 'La limite par page ne peut pas dépasser 1000 tickets')
     .optional()
     .default(50),
   status: z
