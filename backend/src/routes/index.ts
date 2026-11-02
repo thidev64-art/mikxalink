@@ -8,6 +8,8 @@ import { vendorRoutes } from './vendor.routes';
 import { commissionRoutes } from './commission.routes';
 import { dashboardRoutes } from './dashboard.routes';
 import { routerRoutes } from './router.routes';
+import { incidentRoutes } from './incident.routes';
+import { wireguardRoutes } from './wireguard.routes';
 
 const apiRouter = Router();
 
@@ -37,5 +39,11 @@ apiRouter.use('/commissions', commissionRoutes);
 
 // Supervision administrative /api/v1/admin/dashboard
 apiRouter.use('/admin/dashboard', dashboardRoutes);
+
+// Gestion des incidents /api/v1/admin/incidents
+apiRouter.use('/admin/incidents', incidentRoutes);
+
+// Module WireGuard VPN /api/v1/admin/wireguard
+apiRouter.use('/admin/wireguard', wireguardRoutes);
 
 export const v1Router = apiRouter;

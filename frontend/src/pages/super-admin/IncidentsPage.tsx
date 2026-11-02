@@ -1,61 +1,117 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
+import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
-import { CheckCircle2, WarningIcon, RefreshIcon } from '@/components/icons';
-import { batchService, BatchDiscrepancyRecord } from '@/services/batchService';
-
-interface IncidentItem {
-  batchId: string;
-  batchNumber: string;
-  discrepancy: BatchDiscrepancyRecord;
-}
+import {
+  CheckCircle2,
+  RefreshIcon,
+  AddIcon,
+} from '@/components/icons';
+import {
+  incidentService,
+  IncidentItem,
+  IncidentCategory,
+  IncidentSeverity,
+  IncidentStatus,
+} from '@/services/incidentService';
+import { useAuthUser } from '@/hooks/useAuthUser';
 
 export function IncidentsPage(): React.JSX.Element {
+  const { user } = useAuthUser();
   const [incidents, setIncidents] = useState<IncidentItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<'all' | IncidentStatus>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | IncidentCategory>('all');
+
   const [selectedIncident, setSelectedIncident] = useState<IncidentItem | null>(null);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isResolveModalOpen, setIsResolveModalOpen] = useState(false);
-  const [resolutionStatus, setResolutionStatus] = useState<'approved' | 'rejected'>('approved');
-  const [decisionNotes, setDecisionNotes] = useState('');
+
+  const [resolutionNotes, setResolutionNotes] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const [createForm, setCreateForm] = useState({
+    title: '',
+    description: '',
+    category: 'discrepancy' as IncidentCategory,
+    severity: 'medium' as IncidentSeverity,
+    source: 'manual',
+  });
 
   const fetchIncidents = useCallback(async () => {
     setLoading(true);
     try {
-      const batches = await batchService.listBatches().catch(() => []);
-      const found: IncidentItem[] = [];
-      batches.forEach((b) => {
-        if (b.discrepancyDeclarations && b.discrepancyDeclarations.length > 0) {
-          b.discrepancyDeclarations.forEach((d) => {
-            if (d.status === 'pending') {
-              found.push({
-                batchId: b.id,
-                batchNumber: b.batchNumber,
-                discrepancy: d,
-              });
-            }
-          });
-        }
+      const data = await incidentService.listIncidents({
+        status: statusFilter === 'all' ? undefined : statusFilter,
+        category: categoryFilter === 'all' ? undefined : categoryFilter,
       });
-      setIncidents(found);
+      setIncidents(data);
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.message || 'Erreur lors du chargement des incidents' });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [statusFilter, categoryFilter]);
 
   useEffect(() => {
     fetchIncidents();
   }, [fetchIncidents]);
 
-  const openResolveModal = (item: IncidentItem) => {
-    setSelectedIncident(item);
-    setResolutionStatus('approved');
-    setDecisionNotes('Écart validé après vérification d\'inventaire physique');
+  const handleCreateIncident = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createForm.title.trim() || !createForm.description.trim()) {
+      setFeedback({ type: 'error', message: 'Veuillez remplir tous les champs obligatoires' });
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      await incidentService.createIncident({
+        title: createForm.title.trim(),
+        description: createForm.description.trim(),
+        category: createForm.category,
+        severity: createForm.severity,
+        source: createForm.source,
+      });
+      setFeedback({ type: 'success', message: 'Incident enregistré dans le registre technique !' });
+      setIsCreateModalOpen(false);
+      setCreateForm({
+        title: '',
+        description: '',
+        category: 'discrepancy',
+        severity: 'medium',
+        source: 'manual',
+      });
+      fetchIncidents();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.message || "Échec de création de l'incident" });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleTakeCharge = async (incident: IncidentItem) => {
+    setActionLoading(true);
+    try {
+      const adminName = user?.fullName || user?.email || 'Administrateur';
+      await incidentService.assignIncident(incident.id, adminName);
+      setFeedback({ type: 'success', message: `Incident ${incident.id} pris en charge par ${adminName} !` });
+      fetchIncidents();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.message || 'Action impossible' });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const openResolveModal = (incident: IncidentItem) => {
+    setSelectedIncident(incident);
+    setResolutionNotes(incident.resolutionNotes || '');
     setIsResolveModalOpen(true);
   };
 
@@ -65,40 +121,93 @@ export function IncidentsPage(): React.JSX.Element {
 
     setActionLoading(true);
     try {
-      await batchService.resolveDiscrepancy(
-        selectedIncident.batchId,
-        selectedIncident.discrepancy.declarationId,
-        {
-          decision: resolutionStatus,
-          resolutionNotes: decisionNotes,
-        }
-      );
-      setFeedback({ type: 'success', message: `Incident sur le lot ${selectedIncident.batchNumber} traité avec succès !` });
+      await incidentService.updateStatus(selectedIncident.id, {
+        status: 'resolved',
+        resolutionNotes,
+      });
+      setFeedback({ type: 'success', message: `Incident ${selectedIncident.id} marqué comme résolu !` });
       setIsResolveModalOpen(false);
       fetchIncidents();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Échec de résolution de l\'incident' });
+      setFeedback({ type: 'error', message: err?.message || 'Échec de résolution' });
     } finally {
       setActionLoading(false);
     }
   };
 
+  const handleCloseIncident = async (incident: IncidentItem) => {
+    setActionLoading(true);
+    try {
+      await incidentService.closeIncident(
+        incident.id,
+        incident.resolutionNotes || 'Clôturé définitivement après vérification technique'
+      );
+      setFeedback({ type: 'success', message: `Incident ${incident.id} clôturé définitivement.` });
+      fetchIncidents();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.message || 'Échec de clôture' });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const getStatusBadge = (status: IncidentStatus) => {
+    switch (status) {
+      case 'open':
+        return <Badge variant="warning">Ouvert</Badge>;
+      case 'investigating':
+        return <Badge variant="yellow">En cours</Badge>;
+      case 'resolved':
+        return <Badge variant="success">Résolu</Badge>;
+      case 'closed':
+        return <Badge variant="outline">Clôturé</Badge>;
+      default:
+        return <Badge variant="outline">{status}</Badge>;
+    }
+  };
+
+  const getSeverityBadge = (severity: IncidentSeverity) => {
+    switch (severity) {
+      case 'critical':
+        return <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-red-100 text-red-800 border border-red-300">Critique</span>;
+      case 'high':
+        return <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800 border border-amber-300">Élevée</span>;
+      case 'medium':
+        return <span className="px-2 py-0.5 rounded text-[10px] font-medium uppercase bg-slate-100 text-slate-700">Moyenne</span>;
+      case 'low':
+        return <span className="px-2 py-0.5 rounded text-[10px] font-normal uppercase bg-slate-50 text-slate-500">Faible</span>;
+      default:
+        return <span className="text-xs text-slate-500">{severity}</span>;
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <PageHeader
-          title="Alertes & Gestion des Incidents"
-          description="Registre des anomalies réseau, litiges d'inventaire et alertes de synchronisation"
+          title="Registre des Incidents & Anomalies"
+          description="Prise en charge, arbitrage, suivi de résolution et clôture des incidents techniques et commerciaux."
           breadcrumbs={[
             { label: 'Accueil', href: '/super-admin/dashboard' },
             { label: 'Sécurité & Diagnostic' },
-            { label: 'Alertes & Incidents' },
+            { label: 'Incidents' },
           ]}
         />
-        <Button variant="outline" size="sm" onClick={fetchIncidents} disabled={loading} className="self-start sm:self-auto">
-          <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <Button variant="outline" size="sm" onClick={fetchIncidents} disabled={loading} className="text-xs">
+            <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+            Actualiser
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setIsCreateModalOpen(true)}
+            className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+          >
+            <AddIcon className="w-3.5 h-3.5 mr-1" />
+            Déclarer un Incident
+          </Button>
+        </div>
       </div>
 
       {feedback && (
@@ -112,170 +221,314 @@ export function IncidentsPage(): React.JSX.Element {
         </div>
       )}
 
-      {/* État Global */}
-      {incidents.length === 0 ? (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 shadow-card flex items-start gap-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 shrink-0">
-            <CheckCircle2 className="h-6 w-6" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-neutral-900">Aucun Incident Actif en Cours</h3>
-            <p className="mt-1 text-xs text-neutral-600 leading-relaxed">
-              L'infrastructure TikWiFi fonctionne nominalement. Aucun litige ou anomalie de lot n'est en attente de traitement. Les verrous de concurrence et la révocation des sessions actives sont 100% opérationnels.
-            </p>
-          </div>
+      {/* Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
+        <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-semibold">
+          {(['all', 'open', 'investigating', 'resolved', 'closed'] as const).map((st) => (
+            <button
+              key={st}
+              onClick={() => setStatusFilter(st)}
+              className={`px-3 py-1.5 rounded-lg transition-all ${
+                statusFilter === st
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {st === 'all'
+                ? 'Tous les statuts'
+                : st === 'open'
+                ? 'Ouverts'
+                : st === 'investigating'
+                ? 'En cours'
+                : st === 'resolved'
+                ? 'Résolus'
+                : 'Clôturés'}
+            </button>
+          ))}
         </div>
-      ) : (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-6 shadow-card space-y-4">
-          <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-200 text-amber-900 shrink-0">
-              <WarningIcon className="h-6 w-6" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-neutral-900">
-                {incidents.length} Incident{incidents.length > 1 ? 's' : ''} en Attente d'Arbitrage
-              </h3>
-              <p className="mt-1 text-xs text-neutral-600 leading-relaxed">
-                Des déclarations d'écarts de caisse ou d'inventaire tickets ont été signalées par les vendeurs et requièrent une validation administrative.
-              </p>
-            </div>
-          </div>
 
-          <div className="divide-y divide-amber-200/60 bg-white rounded-xl border border-amber-200 overflow-hidden">
-            {incidents.map((inc) => (
-              <div key={inc.discrepancy.declarationId} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900">Lot {inc.batchNumber}</span>
-                    <Badge variant="warning" size="sm">Écart {inc.discrepancy.amountXOF} FCFA</Badge>
-                  </div>
-                  <p className="text-slate-600 mt-1">
-                    Motif : <strong>{inc.discrepancy.reason}</strong>
-                  </p>
-                  <span className="text-[11px] text-slate-400 font-mono">
-                    Déclaré le {new Date(inc.discrepancy.declaredAt).toLocaleString('fr-FR')} par {inc.discrepancy.declaredByRole || 'Vendeur'}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    onClick={() => openResolveModal(inc)}
-                    className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
-                  >
-                    Arbitrer le litige
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
+        <div className="flex items-center gap-2">
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value as any)}
+            className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs bg-white text-slate-700"
+          >
+            <option value="all">Toutes les catégories</option>
+            <option value="discrepancy">Écarts & Caisse</option>
+            <option value="network">Réseau Wi-Fi</option>
+            <option value="mikrotik">MikroTik RouterOS</option>
+            <option value="vpn">WireGuard VPN</option>
+            <option value="sync">Synchronisation</option>
+            <option value="security">Sécurité</option>
+          </select>
         </div>
-      )}
-
-      {/* Historique des Correctifs */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card className="rounded-2xl border-tikwifi-gray-border shadow-card">
-          <CardHeader>
-            <CardTitle className="text-sm font-bold uppercase tracking-wider text-neutral-500">
-              Historique des Correctifs Majeurs (Audit 04.6-E)
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Vulnérabilités traitées dans les missions 04.6-F1 et 04.6-F2
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-0 text-xs text-neutral-700">
-            <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-100 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-neutral-900">P-01 & P-03 : Course critique & Verrou batch_sync</span>
-                <Badge variant="success" size="sm">Résolu (F1)</Badge>
-              </div>
-              <p className="text-[11px] text-tikwifi-gray-text">
-                Protection exclusive avec rollback immédiat en cas de désactivation pendant la synchronisation.
-              </p>
-            </div>
-
-            <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-100 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-neutral-900">P-04 : Normalisation des durées RouterOS</span>
-                <Badge variant="success" size="sm">Résolu (F2)</Badge>
-              </div>
-              <p className="text-[11px] text-tikwifi-gray-text">
-                Comparaison numérique des durées évitant les faux conflits (120m vs 2h vs 02:00:00).
-              </p>
-            </div>
-
-            <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-100 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-neutral-900">P-05 : Révocation active des sessions</span>
-                <Badge variant="success" size="sm">Résolu (F2)</Badge>
-              </div>
-              <p className="text-[11px] text-tikwifi-gray-text">
-                Suppression effective sous /ip/hotspot/active pour déconnexion immédiate des utilisateurs retournés.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-2xl border-tikwifi-gray-border shadow-card">
-          <CardHeader>
-            <CardTitle className="text-sm font-bold uppercase tracking-wider text-neutral-500">
-              Surveillance Proactive
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Métriques de surveillance continue
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-0 text-xs text-neutral-700">
-            <div className="flex justify-between py-2 border-b border-neutral-100">
-              <span>Sonde Healthcheck</span>
-              <span className="font-bold text-emerald-600">Interrogation toutes les 20s</span>
-            </div>
-            <div className="flex justify-between py-2 border-b border-neutral-100">
-              <span>Détection Déconnexion Routeurs</span>
-              <span className="font-bold text-neutral-900">Timeout 5000ms</span>
-            </div>
-            <div className="flex justify-between py-2 border-b border-neutral-100">
-              <span>Compteur Tentatives Sync</span>
-              <span className="font-bold text-neutral-900">syncAttempts tracé dans Firestore</span>
-            </div>
-            <div className="flex justify-between py-2">
-              <span>Isolement Multi-tenant</span>
-              <span className="font-bold text-emerald-600">Garanti par le backend Express</span>
-            </div>
-          </CardContent>
-        </Card>
       </div>
 
-      {/* Modal Arbitrage Litige */}
+      {/* Incidents Table */}
+      <Card className="bg-white border border-slate-200 overflow-hidden shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs text-slate-600">
+            <thead className="bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="px-4 py-3">Réf / Incident</th>
+                <th className="px-4 py-3">Catégorie</th>
+                <th className="px-4 py-3">Sévérité</th>
+                <th className="px-4 py-3">Statut</th>
+                <th className="px-4 py-3">Prise en Charge</th>
+                <th className="px-4 py-3">Date</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-10 text-slate-400">
+                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+                    Chargement des incidents...
+                  </td>
+                </tr>
+              ) : incidents.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-10 text-slate-400">
+                    <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-emerald-500" />
+                    Aucun incident correspondant aux filtres.
+                  </td>
+                </tr>
+              ) : (
+                incidents.map((incident) => (
+                  <tr key={incident.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900">{incident.title}</div>
+                      <div className="text-[10px] text-slate-400 font-mono">ID: {incident.id}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="capitalize font-semibold text-slate-700">{incident.category}</span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {getSeverityBadge(incident.severity)}
+                    </td>
+                    <td className="px-4 py-3">
+                      {getStatusBadge(incident.status)}
+                    </td>
+                    <td className="px-4 py-3">
+                      {incident.assignedTo ? (
+                        <div className="font-medium text-slate-900">{incident.assignedTo}</div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">Non assigné</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-slate-500">
+                      {new Date(incident.createdAt).toLocaleDateString('fr-FR')}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setSelectedIncident(incident);
+                            setIsDetailModalOpen(true);
+                          }}
+                          className="text-xs h-7"
+                        >
+                          Détails
+                        </Button>
+
+                        {incident.status === 'open' && (
+                          <Button
+                            size="sm"
+                            onClick={() => handleTakeCharge(incident)}
+                            disabled={actionLoading}
+                            className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs h-7"
+                          >
+                            Prendre en charge
+                          </Button>
+                        )}
+
+                        {incident.status === 'investigating' && (
+                          <Button
+                            size="sm"
+                            onClick={() => openResolveModal(incident)}
+                            disabled={actionLoading}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-7"
+                          >
+                            Résoudre
+                          </Button>
+                        )}
+
+                        {incident.status === 'resolved' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleCloseIncident(incident)}
+                            disabled={actionLoading}
+                            className="text-xs h-7 text-slate-700 hover:bg-slate-100"
+                          >
+                            Clôturer
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Modal Détails Incident */}
+      <Modal
+        isOpen={isDetailModalOpen}
+        onClose={() => setIsDetailModalOpen(false)}
+        title={selectedIncident?.title || "Détails de l'incident"}
+        description={`Identifiant : ${selectedIncident?.id || ''}`}
+      >
+        {selectedIncident && (
+          <div className="space-y-4 pt-2 text-xs">
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <div className="flex justify-between items-center">
+                <span className="font-semibold text-slate-500">Catégorie :</span>
+                <span className="font-bold text-slate-900 capitalize">{selectedIncident.category}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="font-semibold text-slate-500">Sévérité :</span>
+                {getSeverityBadge(selectedIncident.severity)}
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="font-semibold text-slate-500">Statut :</span>
+                {getStatusBadge(selectedIncident.status)}
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="font-semibold text-slate-500">Pris en charge par :</span>
+                <span className="font-medium text-slate-900">{selectedIncident.assignedTo || 'Non assigné'}</span>
+              </div>
+            </div>
+
+            <div>
+              <span className="font-bold text-slate-700 block mb-1">Description du problème :</span>
+              <p className="p-3 bg-white border border-slate-200 rounded-xl text-slate-700 leading-relaxed whitespace-pre-line">
+                {selectedIncident.description}
+              </p>
+            </div>
+
+            {selectedIncident.resolutionNotes && (
+              <div>
+                <span className="font-bold text-emerald-800 block mb-1">Notes de résolution :</span>
+                <p className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl text-emerald-950 leading-relaxed whitespace-pre-line">
+                  {selectedIncident.resolutionNotes}
+                </p>
+              </div>
+            )}
+
+            <div className="pt-4 border-t border-slate-100 flex justify-end gap-2">
+              <Button size="sm" variant="outline" onClick={() => setIsDetailModalOpen(false)}>
+                Fermer
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal Déclarer un Incident */}
+      <Modal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        title="Déclarer une Anomalie ou un Incident"
+        description="Enregistrez une anomalie réseau, litige d'inventaire ou alerte de sécurité."
+      >
+        <form onSubmit={handleCreateIncident} className="space-y-4 pt-2">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Titre de l'incident *
+            </label>
+            <Input
+              value={createForm.title}
+              onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
+              placeholder="Ex: Panne de liaison Hotspot Zone Est"
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Catégorie *
+              </label>
+              <select
+                value={createForm.category}
+                onChange={(e) => setCreateForm({ ...createForm, category: e.target.value as any })}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+              >
+                <option value="discrepancy">Écarts & Caisse</option>
+                <option value="network">Réseau Wi-Fi</option>
+                <option value="mikrotik">MikroTik RouterOS</option>
+                <option value="vpn">WireGuard VPN</option>
+                <option value="sync">Synchronisation</option>
+                <option value="security">Sécurité</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Sévérité *
+              </label>
+              <select
+                value={createForm.severity}
+                onChange={(e) => setCreateForm({ ...createForm, severity: e.target.value as any })}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+              >
+                <option value="low">Faible</option>
+                <option value="medium">Moyenne</option>
+                <option value="high">Élevée</option>
+                <option value="critical">Critique</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Description détaillée des faits *
+            </label>
+            <textarea
+              rows={4}
+              value={createForm.description}
+              onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+              placeholder="Décrivez les symptômes, routeurs ou lots concernés..."
+              className="w-full p-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400"
+              required
+            />
+          </div>
+
+          <div className="pt-4 flex justify-end gap-2 border-t border-slate-100">
+            <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
+              Annuler
+            </Button>
+            <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+              {actionLoading ? 'Enregistrement...' : "Créer l'incident"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Résoudre Incident */}
       <Modal
         isOpen={isResolveModalOpen}
         onClose={() => setIsResolveModalOpen(false)}
-        title="Arbitrage d'Écart de Caisse / Inventaire"
-        description={`Statuez sur l'anomalie déclarée pour le lot ${selectedIncident?.batchNumber || ''}.`}
+        title="Résolution de l'incident"
+        description={`Saisissez les conclusions et correctifs apportés à ${selectedIncident?.id || ''}.`}
       >
         <form onSubmit={handleResolve} className="space-y-4 pt-2">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Décision Administrative *
+              Notes de Résolution / Action Corrective *
             </label>
-            <select
-              value={resolutionStatus}
-              onChange={(e) => setResolutionStatus(e.target.value as 'approved' | 'rejected')}
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
-            >
-              <option value="approved">Approuver l'écart (Déduction / Perte acceptée)</option>
-              <option value="rejected">Rejeter l'écart (Maintien de la créance vendeur)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Motif de l'Arbitrage / Notes *
-            </label>
-            <Input
-              value={decisionNotes}
-              onChange={(e) => setDecisionNotes(e.target.value)}
-              placeholder="Ex: Justificatif ticket défectueux vérifié"
+            <textarea
+              rows={4}
+              value={resolutionNotes}
+              onChange={(e) => setResolutionNotes(e.target.value)}
+              placeholder="Ex: Routeur redémarré à distance et tables DHCP réinitialisées."
+              className="w-full p-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400"
               required
             />
           </div>
@@ -284,8 +537,8 @@ export function IncidentsPage(): React.JSX.Element {
             <Button type="button" variant="outline" onClick={() => setIsResolveModalOpen(false)}>
               Annuler
             </Button>
-            <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
-              {actionLoading ? 'Enregistrement...' : 'Valider l\'arbitrage'}
+            <Button type="submit" disabled={actionLoading} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+              {actionLoading ? 'Enregistrement...' : 'Marquer comme Résolu'}
             </Button>
           </div>
         </form>
@@ -293,4 +546,5 @@ export function IncidentsPage(): React.JSX.Element {
     </div>
   );
 }
+
 export default IncidentsPage;

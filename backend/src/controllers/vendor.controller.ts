@@ -99,4 +99,73 @@ export class VendorController {
       next(error);
     }
   };
+
+  inviteVendor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const vendor = await this.vendorService.inviteVendor(id, context);
+      res.status(200).json({
+        success: true,
+        data: vendor,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  verifyInvitation = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const token = req.query.token as string;
+      const result = await this.vendorService.verifyInvitation(token);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  acceptInvitation = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const { token } = req.body;
+      const vendor = await this.vendorService.acceptInvitation(token, context);
+      res.status(200).json({
+        success: true,
+        data: vendor,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  revokeInvitation = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const vendor = await this.vendorService.revokeInvitation(id, context);
+      res.status(200).json({
+        success: true,
+        data: vendor,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateStatus = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const vendor = await this.vendorService.updateStatus(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: vendor,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

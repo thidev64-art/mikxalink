@@ -69,9 +69,17 @@ export interface PointOfSaleEntity extends BaseDomainEntity {
 // 4. VENDEURS (vendors)
 // -------------------------------------------------------------
 export type VendorStatus = 'active' | 'suspended' | 'inactive';
+export type VendorActivationStatus = 'pending_activation' | 'active' | 'suspended';
+
+export interface VendorInvitation {
+  token: string;
+  expiresAt: string;
+  sentAt: string;
+  usedAt: string | null;
+}
 
 export interface VendorEntity extends BaseDomainEntity {
-  userId: string; // Identifiant Clerk
+  userId: string | null; // Identifiant Clerk (null avant activation)
   fullName: string;
   businessName?: string | null;
   contactName?: string | null;
@@ -79,6 +87,8 @@ export interface VendorEntity extends BaseDomainEntity {
   email: string | null;
   pointOfSaleIds: string[];
   status: VendorStatus;
+  activationStatus: VendorActivationStatus;
+  invitation?: VendorInvitation | null;
 }
 
 // -------------------------------------------------------------

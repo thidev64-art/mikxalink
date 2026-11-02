@@ -7,12 +7,14 @@ import { VendorLayout } from '@/layouts/VendorLayout';
 import { AuthLayout } from '@/layouts/AuthLayout';
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { SignUpPage } from '@/pages/auth/SignUpPage';
+import { AcceptInvitationPage } from '@/pages/auth/AcceptInvitationPage';
 import { SuperAdminOverviewPage } from '@/pages/super-admin/SuperAdminOverviewPage';
 import { ApiEndpointsPage } from '@/pages/super-admin/ApiEndpointsPage';
 import { ServicesInfrastructurePage } from '@/pages/super-admin/ServicesInfrastructurePage';
 import { SecurityAuditsPage } from '@/pages/super-admin/SecurityAuditsPage';
 import { LogsDiagnosticsPage } from '@/pages/super-admin/LogsDiagnosticsPage';
 import { IncidentsPage } from '@/pages/super-admin/IncidentsPage';
+import { WireguardPage } from '@/pages/super-admin/WireguardPage';
 import { SystemSettingsPage } from '@/pages/super-admin/SystemSettingsPage';
 import { AdminOverviewPage } from '@/pages/admin/AdminOverviewPage';
 import { BatchesPage } from '@/pages/admin/BatchesPage';
@@ -47,6 +49,7 @@ export function AppRoutes(): React.JSX.Element {
       <Route path="/" element={<RootRedirect />} />
 
       {/* Espace Authentification */}
+      <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
       <Route element={<AuthLayout />}>
         <Route path="/login/*" element={<LoginPage />} />
         <Route path="/login" element={<LoginPage />} />
@@ -75,6 +78,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="security" element={<SecurityAuditsPage />} />
         <Route path="logs" element={<LogsDiagnosticsPage />} />
         <Route path="incidents" element={<IncidentsPage />} />
+        <Route path="wireguard" element={<WireguardPage />} />
         <Route path="settings" element={<SystemSettingsPage />} />
       </Route>
 

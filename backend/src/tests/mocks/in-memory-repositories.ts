@@ -14,6 +14,7 @@ import {
   IAuditLogRepository,
   IIdempotencyRepository,
   IUniqueLockRepository,
+  IIncidentRepository,
   ITransactionRunner,
   PaginatedResult,
 } from '../../repositories/interfaces/repository.interfaces';
@@ -32,6 +33,9 @@ import {
   AuditLogEntity,
   IdempotencyKeyEntity,
   TicketOriginType,
+  IncidentEntity,
+  IncidentStatus,
+  IncidentCategory,
 } from '../../domain/types';
 import { generateEntityId } from '../../domain/utils/id-generator';
 import { sanitizeForAudit } from '../../domain/utils/security.utils';
@@ -332,6 +336,20 @@ export class InMemoryVendorRepository
     const item = Array.from(this.items.values()).find((v) => v.phone === phone);
     return item ? { ...item } : null;
   }
+
+  async findByEmail(email: string): Promise<VendorEntity | null> {
+    const item = Array.from(this.items.values()).find(
+      (v) => v.email?.toLowerCase() === email.toLowerCase()
+    );
+    return item ? { ...item } : null;
+  }
+
+  async findByInvitationToken(token: string): Promise<VendorEntity | null> {
+    const item = Array.from(this.items.values()).find(
+      (v) => v.invitation && v.invitation.token === token
+    );
+    return item ? { ...item } : null;
+  }
 }
 
 export class InMemoryAuditLogRepository implements IAuditLogRepository {
@@ -594,5 +612,18 @@ export class InMemoryTransactionRunner implements ITransactionRunner {
         }
       });
     });
+  }
+}
+
+export class InMemoryIncidentRepository
+  extends InMemoryBaseRepository<IncidentEntity>
+  implements IIncidentRepository
+{
+  async findByStatus(status: IncidentStatus): Promise<IncidentEntity[]> {
+    return Array.from(this.items.values()).filter((i) => i.status === status);
+  }
+
+  async findByCategory(category: IncidentCategory): Promise<IncidentEntity[]> {
+    return Array.from(this.items.values()).filter((i) => i.category === category);
   }
 }

@@ -200,10 +200,18 @@ export const updatePointOfSaleSchema = createPointOfSaleSchema.partial();
 
 // VENDORS
 export const vendorStatusEnum = z.enum(['active', 'suspended', 'inactive']);
+export const vendorActivationStatusEnum = z.enum(['pending_activation', 'active', 'suspended']);
+
+export const vendorInvitationSchema = z.object({
+  token: z.string().min(16),
+  expiresAt: z.string(),
+  sentAt: z.string(),
+  usedAt: z.string().nullable().optional().default(null),
+});
 
 export const createVendorSchema = z
   .object({
-    userId: z.string().min(1, 'L\'identifiant Clerk est obligatoire'),
+    userId: z.string().nullable().optional().default(null),
     fullName: z.string().min(2, 'Le nom complet doit comporter au moins 2 caractères').max(100).optional(),
     businessName: z.string().min(1).max(100).optional(),
     contactName: z.string().min(1).max(100).optional(),
@@ -213,7 +221,7 @@ export const createVendorSchema = z
       .max(20)
       .regex(/^\+?[0-9\s-]+$/, 'Format de numéro de téléphone invalide'),
     email: z
-      .string()
+      .string({ required_error: "L'adresse email est requise pour envoyer l'invitation" })
       .email('Format email invalide')
       .nullable()
       .optional()
@@ -221,6 +229,7 @@ export const createVendorSchema = z
       .transform((val) => (val && val.trim() !== '' ? val.trim() : null)),
     pointOfSaleIds: z.array(z.string()).default([]),
     status: vendorStatusEnum.default('active'),
+    activationStatus: vendorActivationStatusEnum.default('pending_activation'),
   })
   .transform((data) => {
     const resolvedFullName =
@@ -235,6 +244,8 @@ export const createVendorSchema = z
       businessName: data.businessName?.trim() || resolvedFullName,
       contactName: data.contactName?.trim() || resolvedFullName,
       email: data.email ?? null,
+      userId: data.userId ?? null,
+      activationStatus: data.activationStatus ?? (data.userId ? 'active' : 'pending_activation'),
     };
   });
 
@@ -257,4 +268,18 @@ export const updateVendorSchema = z.object({
     .transform((val) => (val && val.trim() !== '' ? val.trim() : null)),
   pointOfSaleIds: z.array(z.string()).optional(),
   status: vendorStatusEnum.optional(),
+  activationStatus: vendorActivationStatusEnum.optional(),
+});
+
+export const acceptVendorInvitationSchema = z.object({
+  token: z.string().min(16, "Le jeton d'invitation est invalide"),
+});
+
+export const verifyInvitationQuerySchema = z.object({
+  token: z.string().min(16, "Le jeton d'invitation est invalide"),
+});
+
+export const updateVendorStatusSchema = z.object({
+  status: vendorStatusEnum.optional(),
+  activationStatus: vendorActivationStatusEnum.optional(),
 });

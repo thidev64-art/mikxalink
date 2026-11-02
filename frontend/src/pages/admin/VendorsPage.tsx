@@ -6,13 +6,17 @@ import {
   SearchIcon,
   EditIcon,
   PosIcon,
-    } from '@/components/icons';
+} from '@/components/icons';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
-import { infrastructureService, VendorItem, PointOfSaleItem } from '@/services/infrastructureService';
+import {
+  infrastructureService,
+  VendorItem,
+  PointOfSaleItem,
+} from '@/services/infrastructureService';
 
 export function VendorsPage(): React.JSX.Element {
   const [vendors, setVendors] = useState<VendorItem[]>([]);
@@ -22,8 +26,10 @@ export function VendorsPage(): React.JSX.Element {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [selectedVendor, setSelectedVendor] = useState<VendorItem | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const [createForm, setCreateForm] = useState({
@@ -40,6 +46,7 @@ export function VendorsPage(): React.JSX.Element {
     phone: '',
     email: '',
     status: 'active' as 'active' | 'suspended',
+    activationStatus: 'active' as 'pending_activation' | 'active' | 'suspended',
     pointOfSaleIds: [] as string[],
   });
 
@@ -72,18 +79,27 @@ export function VendorsPage(): React.JSX.Element {
 
     setActionLoading(true);
     try {
-      const vendorUserId = createForm.userId.trim() || `usr_${Date.now()}`;
-      await infrastructureService.createVendor({
+      const created = await infrastructureService.createVendor({
         businessName: createForm.businessName.trim(),
         contactName: createForm.contactName.trim(),
         phone: createForm.phone.trim(),
-        email: createForm.email.trim() || undefined,
-        userId: vendorUserId,
+        email: createForm.email.trim() || null,
+        userId: createForm.userId.trim() || null,
       });
-      setFeedback({ type: 'success', message: `Vendeur "${createForm.businessName}" enregistré avec succès !` });
+
+      setFeedback({
+        type: 'success',
+        message: `Fiche vendeur "${created.businessName}" créée ! Vous pouvez lui transmettre son lien d'activation.`,
+      });
       setIsCreateModalOpen(false);
       setCreateForm({ businessName: '', contactName: '', phone: '', email: '', userId: '' });
-      fetchData();
+      await fetchData();
+
+      // Si le vendeur a une invitation générée, ouvrir directement la modale d'invitation
+      if (created.invitation?.token) {
+        setSelectedVendor(created);
+        setIsInviteModalOpen(true);
+      }
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Échec de création du vendeur' });
     } finally {
@@ -98,10 +114,55 @@ export function VendorsPage(): React.JSX.Element {
       contactName: v.contactName || '',
       phone: v.phone || '',
       email: v.email || '',
-      status: v.status === 'suspended' ? 'suspended' : 'active',
+      status: (v.status as 'active' | 'suspended') || 'active',
+      activationStatus: (v.activationStatus as any) || 'pending_activation',
       pointOfSaleIds: v.pointOfSaleIds || [],
     });
     setIsEditModalOpen(true);
+  };
+
+  const openInviteModal = (v: VendorItem) => {
+    setSelectedVendor(v);
+    setCopied(false);
+    setIsInviteModalOpen(true);
+  };
+
+  const handleSendOrResendInvite = async () => {
+    if (!selectedVendor) return;
+    setActionLoading(true);
+    try {
+      const updated = await infrastructureService.inviteVendor(selectedVendor.id);
+      setSelectedVendor(updated);
+      setFeedback({ type: 'success', message: 'Nouvelle invitation générée avec succès !' });
+      fetchData();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message || "Échec de génération de l'invitation" });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleRevokeInvite = async () => {
+    if (!selectedVendor) return;
+    setActionLoading(true);
+    try {
+      const updated = await infrastructureService.revokeVendorInvitation(selectedVendor.id);
+      setSelectedVendor(updated);
+      setFeedback({ type: 'success', message: "L'invitation a été révoquée." });
+      fetchData();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message || "Échec de révocation de l'invitation" });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleCopyInviteLink = () => {
+    if (!selectedVendor?.invitation?.token) return;
+    const url = `${window.location.origin}/accept-invitation?token=${selectedVendor.invitation.token}`;
+    navigator.clipboard.writeText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 3000);
   };
 
   const handleUpdateVendor = async (e: React.FormEvent) => {
@@ -118,53 +179,64 @@ export function VendorsPage(): React.JSX.Element {
         status: editForm.status,
         pointOfSaleIds: editForm.pointOfSaleIds,
       });
-      setFeedback({ type: 'success', message: `Profil vendeur "${editForm.businessName}" mis à jour avec succès !` });
+
+      // Synchroniser également le statut d'activation si modifié
+      if (editForm.activationStatus !== selectedVendor.activationStatus) {
+        await infrastructureService.updateVendorStatus(selectedVendor.id, {
+          activationStatus: editForm.activationStatus,
+        });
+      }
+
+      setFeedback({ type: 'success', message: `Profil de "${editForm.businessName}" mis à jour !` });
       setIsEditModalOpen(false);
       fetchData();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Échec de mise à jour du vendeur' });
+      setFeedback({ type: 'error', message: err.message || 'Échec de mise à jour' });
     } finally {
       setActionLoading(false);
     }
   };
 
   const toggleVendorStatus = async (vendor: VendorItem) => {
-    const nextStatus = vendor.status === 'active' ? 'suspended' : 'active';
+    const newStatus = vendor.status === 'active' ? 'suspended' : 'active';
     setActionLoading(true);
     try {
-      await infrastructureService.updateVendor(vendor.id, { status: nextStatus });
+      await infrastructureService.updateVendorStatus(vendor.id, {
+        status: newStatus,
+        activationStatus: newStatus === 'suspended' ? 'suspended' : vendor.activationStatus,
+      });
       setFeedback({
         type: 'success',
-        message: `Vendeur "${vendor.businessName}" ${nextStatus === 'active' ? 'réactivé' : 'suspendu'} avec succès !`,
+        message: `Vendeur "${vendor.businessName}" ${newStatus === 'active' ? 'réactivé' : 'suspendu'} avec succès !`,
       });
       fetchData();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Échec du changement de statut' });
+      setFeedback({ type: 'error', message: err.message || 'Action impossible' });
     } finally {
       setActionLoading(false);
     }
   };
+
+  const posMap = useMemo(() => {
+    const map = new Map<string, string>();
+    posList.forEach((pos) => map.set(pos.id, pos.name));
+    return map;
+  }, [posList]);
 
   const filteredVendors = useMemo(() => {
     return vendors.filter((v) => {
       const matchesStatus = statusFilter === 'all' || v.status === statusFilter;
       const q = searchQuery.toLowerCase();
       const matchesSearch =
-        searchQuery === '' ||
+        !q ||
         v.businessName.toLowerCase().includes(q) ||
         v.contactName.toLowerCase().includes(q) ||
         v.phone.includes(q) ||
-        (v.email && v.email.toLowerCase().includes(q));
+        (v.email && v.email.toLowerCase().includes(q)) ||
+        (v.userId && v.userId.toLowerCase().includes(q));
       return matchesStatus && matchesSearch;
     });
   }, [vendors, statusFilter, searchQuery]);
-
-  // Lookup map for Point of Sale names
-  const posMap = useMemo(() => {
-    const map = new Map<string, string>();
-    posList.forEach((p) => map.set(p.id, p.name));
-    return map;
-  }, [posList]);
 
   return (
     <div className="space-y-6">
@@ -172,34 +244,41 @@ export function VendorsPage(): React.JSX.Element {
       {feedback && (
         <div
           className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
-            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
+            feedback.type === 'success'
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-red-50 text-red-800 border border-red-200'
           }`}
         >
           <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">
-            ×
+          <button onClick={() => setFeedback(null)} className="text-xs font-bold underline ml-4">
+            Fermer
           </button>
         </div>
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
             <VendorIcon className="w-6 h-6 text-yellow-500" />
-            Réseau des Vendeurs Partenaires
+            Équipe de Vente & Partenaires
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Gestion complète des distributeurs : coordonnées, statuts, points de vente rattachés et droits de commercialisation.
+          <p className="text-xs text-slate-500 mt-1">
+            Gestion des fiches vendeurs, invitations sécurisées, liaisons de compte Clerk et affectations de points de vente.
           </p>
         </div>
+
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchData} disabled={loading}>
-            <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+          <Button variant="outline" size="sm" onClick={fetchData} disabled={loading} className="text-xs">
+            <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             Actualiser
           </Button>
-          <Button size="sm" onClick={() => setIsCreateModalOpen(true)} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
-            <AddIcon className="w-4 h-4 mr-1.5" />
+          <Button
+            size="sm"
+            onClick={() => setIsCreateModalOpen(true)}
+            className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+          >
+            <AddIcon className="w-3.5 h-3.5 mr-1.5" />
             Nouveau Vendeur
           </Button>
         </div>
@@ -254,28 +333,29 @@ export function VendorsPage(): React.JSX.Element {
       {/* Vendors Table */}
       <Card className="bg-white border border-slate-200 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-500 border-b border-slate-200">
+          <table className="w-full text-left text-xs text-slate-600">
+            <thead className="bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 border-b border-slate-200">
               <tr>
-                <th className="px-4 py-3">Établissement / Raison Sociale</th>
+                <th className="px-4 py-3">Établissement / Vendeur</th>
                 <th className="px-4 py-3">Responsable Contact</th>
                 <th className="px-4 py-3">Téléphone</th>
-                <th className="px-4 py-3">Points de Vente Rattachés</th>
-                <th className="px-4 py-3">Statut</th>
+                <th className="px-4 py-3">Points de Vente</th>
+                <th className="px-4 py-3">Statut Métier</th>
+                <th className="px-4 py-3">Compte Utilisateur</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-10 text-slate-400">
+                  <td colSpan={7} className="text-center py-10 text-slate-400">
                     <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
                     Chargement des vendeurs...
                   </td>
                 </tr>
               ) : filteredVendors.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-10 text-slate-400">
+                  <td colSpan={7} className="text-center py-10 text-slate-400">
                     <VendorIcon className="w-8 h-8 mx-auto mb-2 text-slate-300" />
                     Aucun vendeur correspondant trouvé.
                   </td>
@@ -286,24 +366,27 @@ export function VendorsPage(): React.JSX.Element {
                     .map((id) => posMap.get(id) || id)
                     .filter(Boolean);
 
+                  const isPendingActivation =
+                    vendor.activationStatus === 'pending_activation' || (!vendor.userId && vendor.invitation);
+                  const isAccountActive =
+                    vendor.activationStatus === 'active' && Boolean(vendor.userId);
+
                   return (
                     <tr key={vendor.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-900">{vendor.businessName}</div>
-                        <div className="text-xs text-slate-400 font-mono">ID: {vendor.id.slice(-8)}</div>
+                        <div className="font-bold text-slate-900">{vendor.businessName}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">ID: {vendor.id}</div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="text-slate-800 font-medium">{vendor.contactName}</div>
                         {vendor.email && (
-                          <div className="text-xs text-slate-400">
+                          <div className="text-[11px] text-slate-400">
                             {vendor.email}
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="text-slate-700 font-medium font-mono">
-                          {vendor.phone}
-                        </div>
+                      <td className="px-4 py-3 font-mono text-slate-700">
+                        {vendor.phone}
                       </td>
                       <td className="px-4 py-3">
                         {assignedPosNames.length > 0 ? (
@@ -311,7 +394,7 @@ export function VendorsPage(): React.JSX.Element {
                             {assignedPosNames.map((name, idx) => (
                               <span
                                 key={idx}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-medium"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium"
                               >
                                 <PosIcon className="w-3 h-3 text-slate-400" />
                                 {name}
@@ -319,7 +402,7 @@ export function VendorsPage(): React.JSX.Element {
                             ))}
                           </div>
                         ) : (
-                          <span className="text-xs text-slate-400 italic">Aucun POS lié</span>
+                          <span className="text-[11px] text-slate-400 italic">Aucun POS lié</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -327,23 +410,59 @@ export function VendorsPage(): React.JSX.Element {
                           {vendor.status === 'active' ? 'Actif' : 'Suspendu'}
                         </Badge>
                       </td>
+                      <td className="px-4 py-3">
+                        <div className="space-y-1">
+                          {isAccountActive ? (
+                            <Badge variant="success" size="sm">
+                              Compte Lié
+                            </Badge>
+                          ) : isPendingActivation ? (
+                            <Badge variant="yellow" size="sm">
+                              En attente d'activation
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" size="sm">
+                              Non lié
+                            </Badge>
+                          )}
+                          {vendor.userId ? (
+                            <div className="text-[10px] text-slate-400 font-mono truncate max-w-[120px]" title={vendor.userId}>
+                              {vendor.userId}
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-amber-600 font-semibold">
+                              Invitation disponible
+                            </div>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => openEditModal(vendor)}
-                            className="text-xs h-8"
+                            onClick={() => openInviteModal(vendor)}
+                            className="text-xs h-7 text-yellow-700 border-yellow-300 hover:bg-yellow-50"
                           >
-                            <EditIcon className="w-3.5 h-3.5 mr-1" />
+                            <span>Invitation</span>
+                          </Button>
+
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openEditModal(vendor)}
+                            className="text-xs h-7"
+                          >
+                            <EditIcon className="w-3 h-3 mr-1" />
                             Modifier
                           </Button>
+
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => toggleVendorStatus(vendor)}
                             disabled={actionLoading}
-                            className={`text-xs h-8 ${
+                            className={`text-xs h-7 ${
                               vendor.status === 'active'
                                 ? 'text-amber-700 hover:bg-amber-50 border-amber-200'
                                 : 'text-emerald-700 hover:bg-emerald-50 border-emerald-200'
@@ -362,12 +481,96 @@ export function VendorsPage(): React.JSX.Element {
         </div>
       </Card>
 
+      {/* Modal Inviter Vendeur */}
+      <Modal
+        isOpen={isInviteModalOpen}
+        onClose={() => setIsInviteModalOpen(false)}
+        title="Liaison & Invitation du Vendeur"
+        description={`Transmettez le lien sécurisé pour permettre à ${selectedVendor?.fullName || selectedVendor?.contactName} d'activer son compte.`}
+      >
+        {selectedVendor && (
+          <div className="space-y-4 pt-2">
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
+              <div className="font-bold text-slate-900">{selectedVendor.businessName}</div>
+              <div className="text-slate-600">Contact : {selectedVendor.contactName} ({selectedVendor.phone})</div>
+              {selectedVendor.email && (
+                <div className="text-slate-500 font-mono">Email : {selectedVendor.email}</div>
+              )}
+              <div className="text-slate-500 font-mono">
+                Statut : <strong className="text-slate-800">{selectedVendor.activationStatus || 'En attente'}</strong>
+              </div>
+            </div>
+
+            {selectedVendor.invitation?.token ? (
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Lien d'activation sécurisé (à usage unique)
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    readOnly
+                    value={`${window.location.origin}/accept-invitation?token=${selectedVendor.invitation.token}`}
+                    className="text-xs font-mono bg-slate-50"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={handleCopyInviteLink}
+                    className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold shrink-0 text-xs"
+                  >
+                    {copied ? 'Copié !' : 'Copier'}
+                  </Button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Ce lien permet au vendeur de créer son compte ou de se connecter pour lier sa fiche vendeur. Expire le{' '}
+                  <strong>{new Date(selectedVendor.invitation.expiresAt).toLocaleDateString('fr-FR')}</strong>.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                Aucune invitation active. Cliquez sur le bouton ci-dessous pour générer un nouveau lien.
+              </div>
+            )}
+
+            <div className="pt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleSendOrResendInvite}
+                  disabled={actionLoading}
+                  className="text-xs"
+                >
+                  <RefreshIcon className={`w-3.5 h-3.5 mr-1 ${actionLoading ? 'animate-spin' : ''}`} />
+                  Régénérer une invitation
+                </Button>
+
+                {selectedVendor.invitation?.token && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleRevokeInvite}
+                    disabled={actionLoading}
+                    className="text-xs text-red-600 hover:bg-red-50 border-red-200"
+                  >
+                    Révoquer
+                  </Button>
+                )}
+              </div>
+
+              <Button size="sm" variant="outline" onClick={() => setIsInviteModalOpen(false)}>
+                Fermer
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* Modal Créer Vendeur */}
       <Modal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         title="Enregistrer un Nouveau Vendeur"
-        description="Créez un profil revendeur pour l'attribution de lots et le calcul des commissions."
+        description="Créez un profil revendeur. Un lien d'invitation sécurisé sera automatiquement généré."
       >
         <form onSubmit={handleCreateVendor} className="space-y-4 pt-2">
           <div>
@@ -409,7 +612,7 @@ export function VendorsPage(): React.JSX.Element {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Adresse Email (Optionnel)
+              Adresse Email (Recommandée pour l'invitation)
             </label>
             <Input
               type="email"
@@ -421,12 +624,12 @@ export function VendorsPage(): React.JSX.Element {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Identifiant Utilisateur Clerk / Local (Optionnel)
+              Identifiant Utilisateur Clerk existant (Optionnel)
             </label>
             <Input
               value={createForm.userId}
               onChange={(e) => setCreateForm({ ...createForm, userId: e.target.value })}
-              placeholder="Laisser vide pour génération automatique"
+              placeholder="Laisser vide pour envoyer un lien d'activation"
             />
           </div>
 
@@ -435,7 +638,7 @@ export function VendorsPage(): React.JSX.Element {
               Annuler
             </Button>
             <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
-              {actionLoading ? 'Enregistrement...' : 'Enregistrer le vendeur'}
+              {actionLoading ? 'Enregistrement...' : 'Enregistrer et Générer l\'invitation'}
             </Button>
           </div>
         </form>
@@ -556,4 +759,5 @@ export function VendorsPage(): React.JSX.Element {
     </div>
   );
 }
+
 export default VendorsPage;

@@ -13,6 +13,9 @@ import {
   AuditLogEntity,
   IdempotencyKeyEntity,
   TicketOriginType,
+  IncidentEntity,
+  IncidentStatus,
+  IncidentCategory,
 } from '../../domain/types';
 
 export type TransactionContext = any;
@@ -95,6 +98,8 @@ export interface IWifiZoneRepository extends IBaseRepository<WifiZoneEntity> {
 export interface IVendorRepository extends IBaseRepository<VendorEntity> {
   findByUserId(userId: string): Promise<VendorEntity | null>;
   findByPhone(phone: string): Promise<VendorEntity | null>;
+  findByEmail(email: string): Promise<VendorEntity | null>;
+  findByInvitationToken(token: string): Promise<VendorEntity | null>;
 }
 
 export interface IAuditLogRepository {
@@ -115,4 +120,9 @@ export interface IUniqueLockRepository {
   acquireLock(entityType: string, value: string, entityId: string, tx?: TransactionContext): Promise<boolean>;
   releaseLock(entityType: string, value: string, entityId?: string, tx?: TransactionContext): Promise<void>;
   getLockOwner(entityType: string, value: string, tx?: TransactionContext): Promise<string | null>;
+}
+
+export interface IIncidentRepository extends IBaseRepository<IncidentEntity> {
+  findByStatus(status: IncidentStatus): Promise<IncidentEntity[]>;
+  findByCategory(category: IncidentCategory): Promise<IncidentEntity[]>;
 }

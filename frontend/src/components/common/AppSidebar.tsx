@@ -55,6 +55,7 @@ const superAdminSections: NavSection[] = [
       { name: 'Santé & Diagnostic', href: '/super-admin/dashboard', icon: DashboardIcon },
       { name: 'API & Endpoints', href: '/super-admin/api-endpoints', icon: Server },
       { name: 'Services & Dépendances', href: '/super-admin/services', icon: Database },
+      { name: 'WireGuard VPN', href: '/super-admin/wireguard', icon: RouterIcon },
     ],
   },
   {

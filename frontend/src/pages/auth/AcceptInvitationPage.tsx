@@ -1,0 +1,224 @@
+import React, { useState, useEffect } from 'react';
+import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
+import {
+  CheckCircle2,
+  WarningIcon,
+  RefreshIcon,
+  ArrowRightIcon,
+} from '@/components/icons';
+import {
+  infrastructureService,
+  VerifyInvitationResponse,
+} from '@/services/infrastructureService';
+import { useAuthUser } from '@/hooks/useAuthUser';
+
+export function AcceptInvitationPage(): React.JSX.Element {
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get('token') || '';
+  const navigate = useNavigate();
+  const { isSignedIn, user } = useAuthUser();
+
+  const [loading, setLoading] = useState(true);
+  const [verifying, setVerifying] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [verification, setVerification] = useState<VerifyInvitationResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    if (!token) {
+      setError("Aucun jeton d'invitation fourni dans l'URL.");
+      setLoading(false);
+      return;
+    }
+
+    const checkToken = async () => {
+      setVerifying(true);
+      setError(null);
+      try {
+        const res = await infrastructureService.verifyInvitation(token);
+        setVerification(res);
+        if (!res.valid) {
+          if (res.reason === 'already_used') {
+            setError('Cette invitation a déjà été utilisée pour activer un compte vendeur.');
+          } else if (res.reason === 'expired') {
+            setError('Cette invitation a expiré. Veuillez contacter votre administrateur pour recevoir un nouveau lien.');
+          } else if (res.reason === 'suspended') {
+            setError('Ce compte vendeur est actuellement suspendu. Veuillez contacter votre administrateur.');
+          } else {
+            setError("Le jeton d'invitation est invalide ou a été révoqué.");
+          }
+        }
+      } catch (err: any) {
+        setError(err?.message || "Impossible de vérifier l'invitation.");
+      } finally {
+        setVerifying(false);
+        setLoading(false);
+      }
+    };
+
+    checkToken();
+  }, [token]);
+
+  const handleAccept = async () => {
+    if (!token) return;
+    setAccepting(true);
+    setError(null);
+    try {
+      await infrastructureService.acceptInvitation(token);
+      setSuccess(true);
+      setTimeout(() => {
+        navigate('/vendor/dashboard');
+      }, 2000);
+    } catch (err: any) {
+      setError(err?.message || "Échec de l'activation du compte.");
+    } finally {
+      setAccepting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
+        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-yellow-400 text-slate-950 font-black text-2xl shadow-lg mb-4">
+          TW
+        </div>
+        <h2 className="text-2xl font-black tracking-tight text-white">
+          Invitation Partenaire Vendeur
+        </h2>
+        <p className="mt-1 text-xs text-slate-400">
+          Rejoignez le réseau TikWiFi et commencez à distribuer des tickets Wi-Fi Hotspot.
+        </p>
+      </div>
+
+      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
+        <Card className="p-6 sm:p-8 bg-white border border-slate-200 shadow-xl rounded-2xl space-y-6">
+          {loading || verifying ? (
+            <div className="text-center py-8 space-y-3">
+              <RefreshIcon className="w-8 h-8 text-yellow-500 animate-spin mx-auto" />
+              <p className="text-xs text-slate-500 font-medium">Vérification de votre invitation sécurisée...</p>
+            </div>
+          ) : error ? (
+            <div className="space-y-4">
+              <div className="w-12 h-12 rounded-xl bg-red-50 text-red-600 flex items-center justify-center mx-auto">
+                <WarningIcon className="w-6 h-6" />
+              </div>
+              <div className="text-center">
+                <h3 className="text-sm font-bold text-slate-900">Invitation non valide</h3>
+                <p className="text-xs text-slate-600 mt-1">{error}</p>
+              </div>
+              <div className="pt-2 text-center">
+                <Link to="/login">
+                  <Button variant="outline" size="sm" className="w-full text-xs">
+                    Retourner à la page de connexion
+                  </Button>
+                </Link>
+              </div>
+            </div>
+          ) : success ? (
+            <div className="text-center py-4 space-y-3">
+              <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900">Compte activé avec succès !</h3>
+              <p className="text-xs text-slate-500">
+                Votre profil vendeur est désormais relié à votre compte. Redirection vers votre tableau de bord...
+              </p>
+            </div>
+          ) : (
+            verification?.vendor && (
+              <div className="space-y-6">
+                <div className="p-4 rounded-xl bg-yellow-50/80 border border-yellow-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-bold text-yellow-800 tracking-wider">
+                      Fiche Vendeur Assignée
+                    </span>
+                    <Badge variant="yellow" size="sm">Prêt à activer</Badge>
+                  </div>
+                  <div className="text-sm font-bold text-slate-900">
+                    {verification.vendor.fullName}
+                  </div>
+                  {verification.vendor.businessName && (
+                    <div className="text-xs text-slate-600 font-medium">
+                      Point / Commerce : {verification.vendor.businessName}
+                    </div>
+                  )}
+                  {verification.vendor.email && (
+                    <div className="text-xs text-slate-500 font-mono">
+                      Email : {verification.vendor.email}
+                    </div>
+                  )}
+                  <div className="text-xs text-slate-500 font-mono">
+                    Tél : {verification.vendor.phone}
+                  </div>
+                </div>
+
+                {isSignedIn ? (
+                  <div className="space-y-3">
+                    <div className="text-xs text-slate-600 text-center">
+                      Vous êtes connecté en tant que <strong className="text-slate-900">{user?.email || user?.fullName}</strong>.
+                    </div>
+                    <Button
+                      onClick={handleAccept}
+                      disabled={accepting}
+                      className="w-full bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-sm py-2.5 shadow-sm flex items-center justify-center gap-2"
+                    >
+                      {accepting ? (
+                        <>
+                          <RefreshIcon className="w-4 h-4 animate-spin" />
+                          <span>Liaison du compte en cours...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Lier mon compte et continuer</span>
+                          <ArrowRightIcon className="w-4 h-4" />
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <p className="text-xs text-slate-600 text-center leading-relaxed">
+                      Pour finaliser l'activation et accéder à vos lots de tickets Wi-Fi, veuillez vous connecter ou créer votre compte avec l'adresse email associée.
+                    </p>
+                    <div className="space-y-2">
+                      <Link to={`/sign-up?redirect_url=${encodeURIComponent(`/accept-invitation?token=${token}`)}`}>
+                        <Button className="w-full bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs">
+                          Créer mon compte vendeur
+                        </Button>
+                      </Link>
+                      <Link to={`/login?redirect_url=${encodeURIComponent(`/accept-invitation?token=${token}`)}`}>
+                        <Button variant="outline" className="w-full text-xs">
+                          J'ai déjà un compte : Se connecter
+                        </Button>
+                      </Link>
+                    </div>
+
+                    {/* Raccourci environnement de développement local */}
+                    {import.meta.env.DEV && (
+                      <div className="pt-3 border-t border-slate-100 text-center">
+                        <button
+                          type="button"
+                          onClick={handleAccept}
+                          disabled={accepting}
+                          className="text-[11px] text-yellow-700 hover:text-yellow-800 underline font-semibold"
+                        >
+                          ⚡ Tester l'activation immédiate en mode développement local
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export default AcceptInvitationPage;

@@ -40,4 +40,14 @@ export class FirestoreVendorRepository
     const vendors = await this.findWhere('phone', '==', phone, 1);
     return vendors.length > 0 ? vendors[0] : null;
   }
+
+  async findByEmail(email: string): Promise<VendorEntity | null> {
+    const vendors = await this.findWhere('email', '==', email, 1);
+    return vendors.length > 0 ? vendors[0] : null;
+  }
+
+  async findByInvitationToken(token: string): Promise<VendorEntity | null> {
+    const vendors = await this.findWhere('invitation.token', '==', token, 1);
+    return vendors.length > 0 ? vendors[0] : null;
+  }
 }

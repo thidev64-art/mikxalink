@@ -26,17 +26,40 @@ export interface PointOfSaleItem {
   updatedAt: string;
 }
 
+export interface VendorInvitationRecord {
+  token: string;
+  expiresAt: string;
+  sentAt: string;
+  usedAt?: string | null;
+}
+
 export interface VendorItem {
   id: string;
-  userId: string;
+  userId?: string | null;
   businessName: string;
   contactName: string;
+  fullName?: string;
   phone: string;
   email?: string | null;
   pointOfSaleIds?: string[];
   status: 'active' | 'suspended' | 'inactive';
+  activationStatus?: 'pending_activation' | 'active' | 'suspended';
+  invitation?: VendorInvitationRecord | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface VerifyInvitationResponse {
+  valid: boolean;
+  reason?: 'not_found' | 'already_used' | 'expired' | 'suspended';
+  vendor?: {
+    id: string;
+    fullName: string;
+    businessName: string | null;
+    email: string | null;
+    phone: string;
+  };
+  expiresAt?: string;
 }
 
 export const infrastructureService = {
@@ -73,13 +96,38 @@ export const infrastructureService = {
   },
 
   async createVendor(payload: {
-    userId: string;
+    userId?: string | null;
+    fullName?: string;
     businessName: string;
     contactName: string;
     phone: string;
-    email?: string;
+    email?: string | null;
+    pointOfSaleIds?: string[];
   }): Promise<VendorItem> {
     return apiClient.post<VendorItem>('/vendors', payload);
+  },
+
+  async inviteVendor(id: string): Promise<VendorItem> {
+    return apiClient.post<VendorItem>(`/vendors/${id}/invite`);
+  },
+
+  async revokeVendorInvitation(id: string): Promise<VendorItem> {
+    return apiClient.post<VendorItem>(`/vendors/${id}/revoke-invitation`);
+  },
+
+  async updateVendorStatus(
+    id: string,
+    payload: { status?: 'active' | 'suspended' | 'inactive'; activationStatus?: 'pending_activation' | 'active' | 'suspended' }
+  ): Promise<VendorItem> {
+    return apiClient.patch<VendorItem>(`/vendors/${id}/status`, payload);
+  },
+
+  async verifyInvitation(token: string): Promise<VerifyInvitationResponse> {
+    return apiClient.get<VerifyInvitationResponse>(`/vendors/invitations/verify?token=${encodeURIComponent(token)}`);
+  },
+
+  async acceptInvitation(token: string): Promise<VendorItem> {
+    return apiClient.post<VendorItem>('/vendors/invitations/accept', { token });
   },
 
   async updateVendor(

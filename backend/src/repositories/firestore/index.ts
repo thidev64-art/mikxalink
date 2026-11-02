@@ -12,4 +12,5 @@ export * from './commission.repository';
 export * from './audit-log.repository';
 export * from './idempotency.repository';
 export * from './unique-lock.repository';
+export * from './incident.repository';
 export * from './transaction-runner';
