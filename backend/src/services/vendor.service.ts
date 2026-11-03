@@ -17,7 +17,7 @@ import { generateEntityId } from '../domain/utils/id-generator';
 
 export interface VerifyInvitationResult {
   valid: boolean;
-  reason?: 'not_found' | 'already_used' | 'expired' | 'suspended';
+  reason?: 'not_found' | 'already_used' | 'expired' | 'suspended' | 'revoked';
   vendor?: {
     id: string;
     fullName: string;
@@ -223,6 +223,10 @@ export class VendorService {
       return { valid: false, reason: 'not_found' };
     }
 
+    if (vendor.invitation.revokedAt) {
+      return { valid: false, reason: 'revoked' };
+    }
+
     if (vendor.invitation.usedAt) {
       return { valid: false, reason: 'already_used' };
     }
@@ -259,6 +263,9 @@ export class VendorService {
 
     const verify = await this.verifyInvitation(token);
     if (!verify.valid || !verify.vendor) {
+      if (verify.reason === 'revoked') {
+        throw new ForbiddenError('Cette invitation a été révoquée par l\'administrateur.');
+      }
       if (verify.reason === 'already_used') {
         throw new ConflictError('Cette invitation a déjà été utilisée pour activer un compte');
       }
@@ -274,6 +281,21 @@ export class VendorService {
     const vendor = await this.vendorRepo.findById(verify.vendor.id);
     if (!vendor) {
       throw new NotFoundError('Profil vendeur introuvable');
+    }
+
+    // Sécurité supplémentaire : vérification du statut actif du vendeur
+    if (vendor.status === 'suspended') {
+      throw new ForbiddenError('Ce compte vendeur est suspendu. Veuillez contacter l\'administrateur.');
+    }
+
+    // Vérification de concordance de l'email : si un email a été enregistré sur la fiche vendeur,
+    // l'utilisateur connecté via Clerk doit obligatoirement posséder ce même email.
+    if (vendor.email && context.actorEmail) {
+      if (vendor.email.toLowerCase().trim() !== context.actorEmail.toLowerCase().trim()) {
+        throw new ForbiddenError(
+          `L'adresse e-mail de votre compte (${context.actorEmail}) ne correspond pas à l'adresse e-mail invitée (${vendor.email})`
+        );
+      }
     }
 
     // Vérifier si cet utilisateur Clerk est déjà associé à un autre compte vendeur
@@ -341,7 +363,7 @@ export class VendorService {
 
     const updatedInvitation = {
       ...vendor.invitation,
-      usedAt: new Date().toISOString(), // Invalide l'invitation
+      revokedAt: new Date().toISOString(),
     };
 
     const updated = await this.vendorRepo.update(vendorId, {
@@ -357,7 +379,7 @@ export class VendorService {
       targetId: vendorId,
       changes: {
         after: {
-          revokedAt: updatedInvitation.usedAt,
+          revokedAt: updatedInvitation.revokedAt,
         },
       },
       ipAddress: context.ipAddress ?? null,

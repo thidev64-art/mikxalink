@@ -76,6 +76,7 @@ export interface VendorInvitation {
   expiresAt: string;
   sentAt: string;
   usedAt: string | null;
+  revokedAt?: string | null;
 }
 
 export interface VendorEntity extends BaseDomainEntity {

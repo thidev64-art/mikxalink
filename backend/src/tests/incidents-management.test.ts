@@ -132,3 +132,4 @@ describe('MISSION 05.6 — Gestion Administrative des Incidents', () => {
     expect(res.status).toBe(403);
   });
 });
+

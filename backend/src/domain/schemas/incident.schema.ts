@@ -40,3 +40,4 @@ export const listIncidentsQuerySchema = z.object({
   severity: incidentSeverityEnum.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
+

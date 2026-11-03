@@ -9,8 +9,8 @@ export const getExecutionContext = (req: Request): ExecutionContext => {
   return {
     actorId: req.authenticatedUser?.userId || 'anonymous',
     actorRole: (req.authenticatedUser?.role as UserRole) || 'client',
+    actorEmail: req.authenticatedUser?.email || (req.authenticatedUser?.claims?.email as string) || null,
     ipAddress: req.ip || (req.socket?.remoteAddress as string) || null,
     userAgent: req.get('user-agent') || null,
   };
 };
-

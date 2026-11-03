@@ -53,3 +53,4 @@ export interface WireguardVpnLog {
   message: string;
   details?: Record<string, unknown>;
 }
+

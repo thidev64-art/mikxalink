@@ -19,3 +19,4 @@ export class FirestoreIncidentRepository
     return this.findWhere('category', '==', category, 100);
   }
 }
+

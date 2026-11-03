@@ -75,3 +75,4 @@ export const createWireguardRouter = (
 };
 
 export const wireguardRoutes = createWireguardRouter();
+

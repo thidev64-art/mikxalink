@@ -207,6 +207,7 @@ export const vendorInvitationSchema = z.object({
   expiresAt: z.string(),
   sentAt: z.string(),
   usedAt: z.string().nullable().optional().default(null),
+  revokedAt: z.string().nullable().optional().default(null),
 });
 
 export const createVendorSchema = z

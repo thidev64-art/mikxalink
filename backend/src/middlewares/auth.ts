@@ -10,6 +10,7 @@ export interface AuthenticatedUser {
   userId: string;
   sessionId: string;
   role: UserRole;
+  email?: string | null;
   claims: Record<string, unknown>;
 }
 
@@ -34,13 +35,17 @@ export const requireAuth = () => {
     if (process.env.NODE_ENV !== 'production') {
       const authHeader = req.headers['authorization'];
       if (authHeader && authHeader.startsWith('Bearer dev_')) {
-        const requestedRole = authHeader.replace('Bearer dev_', '').trim() as UserRole;
-        if (['super_admin', 'admin', 'vendor', 'client'].includes(requestedRole)) {
+        const raw = authHeader.replace('Bearer dev_', '').trim();
+        const [requestedRole, customEmail] = raw.split(':');
+        if (['super_admin', 'admin', 'vendor', 'client'].includes(requestedRole as UserRole)) {
+          const role = requestedRole as UserRole;
+          const email = customEmail || (req.headers['x-actor-email'] as string) || null;
           req.authenticatedUser = {
-            userId: `usr_dev_${requestedRole}`,
-            sessionId: `sess_dev_${requestedRole}`,
-            role: requestedRole,
-            claims: { role: requestedRole },
+            userId: `usr_dev_${role}`,
+            sessionId: `sess_dev_${role}`,
+            role,
+            email,
+            claims: { role, ...(email ? { email } : {}) },
           };
           return next();
         }
@@ -82,10 +87,18 @@ export const requireAuth = () => {
           ((claims.metadata as Record<string, unknown>)?.role as UserRole) ||
           'client';
 
+        const email =
+          (claims.email as string) ||
+          (claims.email_address as string) ||
+          (claims.primary_email as string) ||
+          ((claims.email_addresses as Array<{ email_address: string }>)?.[0]?.email_address) ||
+          null;
+
         req.authenticatedUser = {
           userId: auth.userId,
           sessionId: auth.sessionId || '',
           role,
+          email,
           claims,
         };
 

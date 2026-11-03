@@ -1,26 +1,25 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.21 — Liaison des comptes vendeurs, fonctionnalités Super Admin et préparation opérationnelle de WireGuard (Post-Mission 05.6)
-**Statut :** Plateforme entièrement opérationnelle et testée de bout en bout sur les 3 profils :
-1. **Liaison & Activation Sécurisée des Comptes Vendeurs :**
-   - Dissociation stricte entre la fiche métier Firestore (`VendorEntity`) et le compte utilisateur Clerk (`clerkUserId`).
-   - Système de jeton d'invitation cryptographique à usage unique (64 car. hex) avec expiration 7 jours et traçabilité.
-   - Page publique de vérification et d'acceptation `/accept-invitation?token=...` reliant automatiquement le compte connecté au profil vendeur.
-   - Gestion administrative enrichie sur `VendorsPage.tsx` : génération et copie du lien en 1-clic, régénération, révocation, suspension et affichage du statut d'activation (`pending_activation`, `active`, `suspended`).
-2. **Gestion Complète des Incidents & Arbitrage :**
-   - Registre d'incidents unifié dans le backend (`/api/v1/admin/incidents`) couvrant : écarts de caisse, litiges tickets, pannes réseau, anomalies MikroTik, alertes VPN et synchronisation.
-   - Cycle de vie complet : `open` -> `investigating` (prise en charge par un administrateur) -> `resolved` (avec notes techniques) -> `closed` (clôture définitive).
-   - Journalisation d'audit automatique dans Firestore pour chaque changement d'état.
-3. **Module d'Administration WireGuard VPN :**
-   - Architecture VPN complète (`/api/v1/admin/wireguard`) avec détection honnête du statut hôte (`not_configured` ou `unavailable` sur Windows/développement local, jamais de faux tunnel "connecté").
-   - Cryptographie X25519 standard générée côté serveur (Curve25519 32 octets) et allocation dynamique d'adresses IP sur le sous-réseau VPN (`10.8.0.0/24`).
-   - Génération de configurations clientes `.conf` pour routeurs distants MikroTik (interface, pair, keepalive, clés sécurisées).
-   - Console Super Admin dédiée `/super-admin/wireguard` avec gestion des pairs, activation/désactivation, révocation et journal d'activité VPN.
+**Version :** 2.22 — Audit fonctionnel de bout en bout et validation stricte des rôles TikWiFi (Post-Mission 05.7)
+**Statut :** Plateforme entièrement opérationnelle et auditée de bout en bout sur les 3 profils (Vendeur, Admin Opérationnel, Super Admin) :
+1. **Validation E2E du Parcours Vendeur & Sécurité Clerk :**
+   - Parcours complet en 10 étapes validé par tests d'intégration automatisés : création, association POS, invitation, vérification publique, liaison Clerk atomique et accès tableau de bord.
+   - Validation stricte de concordance d'email : rejet immédiat (403 Forbidden) en cas de discordance entre l'email invité et le compte Clerk authentifié.
+   - Validation de tous les cas limites : jeton expiré (> 7 jours), jeton révoqué, jeton déjà consommé (409 Conflict), compte suspendu et jeton inconnu.
+   - Isolation multi-tenant stricte : interdiction de consulter les tickets d'un autre vendeur, de falsifier le paramètre `vendorId` ou de déclarer un écart sur un lot tiers.
+2. **Audit des Interfaces & Élimination des Points de Friction :**
+   - Correction définitive de l'erreur d'affichage `pendingCount` sur le tableau de bord opérationnel (`AdminOverviewPage.tsx`) et encapsulation sous `ErrorBoundary`.
+   - Augmentation du plafond de pagination (`limit=1000`) sur la consultation et l'impression des tickets par lot (`PrintableTicketsSheet`) éliminant l'erreur 400 Bad Request.
+   - Routage propre des demandes de retour de tickets invendus vendeur vers le mécanisme de déclaration d'écart (`POST /discrepancies`), évitant le rejet 403 Forbidden de l'action de clôture directe réservée à l'administrateur.
+3. **Audit de Sécurité WireGuard & Registre des Incidents :**
+   - Vérification de non-fuite des clés privées X25519 : les secrets ne sont jamais stockés dans l'entité pair ni exposés dans les listings d'API.
+   - Statut honnête du service VPN (`unavailable` hors hôtes Linux, aucun faux état "connecté").
+   - Cycle complet du registre des incidents (`open` -> `investigating` -> `resolved` -> `closed`) avec traçabilité d'audit.
 4. **Validation Qualité Globale :**
    - Build frontend Vite 100% vert (`tsc -b && vite build` terminé avec succès).
    - Build backend TypeScript 100% vert (`tsc` avec zéro erreur).
-   - 431 tests unitaires et d'intégration Vitest réussis sur 431 (100% succès sur 31 suites de tests).
-   - Serveurs locaux en cours d'exécution sur `http://localhost:3000` (frontend) et `http://localhost:5000` (backend).
+   - 445 tests unitaires et d'intégration Vitest réussis sur 445 (100% succès sur 33 suites de tests, dont 11 nouveaux tests d'audit E2E).
+   - Serveurs locaux actifs sur `http://localhost:3000` (frontend) et `http://localhost:5000` (backend).
 **Document de référence principal pour Antigravity**
 
 ---

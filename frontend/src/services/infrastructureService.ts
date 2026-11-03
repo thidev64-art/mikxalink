@@ -51,7 +51,7 @@ export interface VendorItem {
 
 export interface VerifyInvitationResponse {
   valid: boolean;
-  reason?: 'not_found' | 'already_used' | 'expired' | 'suspended';
+  reason?: 'not_found' | 'already_used' | 'expired' | 'suspended' | 'revoked';
   vendor?: {
     id: string;
     fullName: string;

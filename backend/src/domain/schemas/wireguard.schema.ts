@@ -45,3 +45,4 @@ export const updateWireguardPeerStatusSchema = z.object({
 export type WireguardServerConfigInput = z.infer<typeof wireguardServerConfigInputSchema>;
 export type CreateWireguardPeerInput = z.infer<typeof createWireguardPeerInputSchema>;
 export type UpdateWireguardPeerStatusInput = z.infer<typeof updateWireguardPeerStatusSchema>;
+

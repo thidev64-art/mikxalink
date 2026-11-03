@@ -119,3 +119,4 @@ export const wireguardService = {
     return apiClient.get<WireguardVpnLog[]>(`/admin/wireguard/logs?limit=${limit}`);
   },
 };
+

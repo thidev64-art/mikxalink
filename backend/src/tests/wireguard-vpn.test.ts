@@ -145,3 +145,4 @@ describe('MISSION 05.6 — Module d\'Administration WireGuard VPN', () => {
     expect(Array.isArray(res.body.data)).toBe(true);
   });
 });
+

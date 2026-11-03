@@ -185,10 +185,15 @@ export function BatchesPage(): React.JSX.Element {
     setIsTicketsDrawerOpen(true);
     setLoadingTickets(true);
     try {
-      const res = await batchService.listBatchTickets(batch.id, { limit: 100 });
+      const fetchLimit = Math.min(Math.max(batch.quantity || 100, 50), 1000);
+      const res = await batchService.listBatchTickets(batch.id, { limit: fetchLimit });
       setBatchTickets(res.items || []);
-    } catch {
+    } catch (err: any) {
       setBatchTickets([]);
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Erreur lors du chargement des tickets du lot',
+      });
     } finally {
       setLoadingTickets(false);
     }
@@ -199,7 +204,8 @@ export function BatchesPage(): React.JSX.Element {
     setPrintBatch(batch);
     setActionLoading(true);
     try {
-      const res = await batchService.listBatchTickets(batch.id, { limit: 500 });
+      const fetchLimit = Math.min(Math.max(batch.quantity || 50, 50), 1000);
+      const res = await batchService.listBatchTickets(batch.id, { limit: fetchLimit });
       setPrintTickets(res.items || []);
       setIsPrintSheetOpen(true);
     } catch (err: any) {

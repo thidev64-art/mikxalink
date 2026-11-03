@@ -75,3 +75,4 @@ export const incidentService = {
     return apiClient.post<IncidentItem>(`/admin/incidents/${id}/close`, { resolutionNotes });
   },
 };
+

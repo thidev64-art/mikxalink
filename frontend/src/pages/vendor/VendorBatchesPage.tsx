@@ -92,19 +92,25 @@ export function VendorBatchesPage(): React.JSX.Element {
 
     setReturnLoading(true);
     try {
-      await batchService.returnUnsoldTickets(returnBatch.id, {
-        ticketIds: selectedTicketIds,
-        reason: returnReason.trim(),
-        returnedCount: selectedTicketIds.length,
+      const unitPrice = returnBatch.quantity > 0 ? Math.round(returnBatch.totalNominalValueXOF / returnBatch.quantity) : 100;
+      const dueAmount = returnBatch.dueAmountXOF ?? returnBatch.totalNominalValueXOF ?? 5000;
+      const returnAmount = Math.max(Math.min(selectedTicketIds.length * unitPrice, dueAmount), 1);
+      const userReason = returnReason.trim() || 'Retour tickets invendus';
+
+      await batchService.declareDiscrepancy(returnBatch.id, {
+        amountXOF: returnAmount,
+        reason: `Demande de retour : ${selectedTicketIds.length} ticket(s) invendu(s) (${userReason})`,
+        justification: `Identifiants tickets : ${selectedTicketIds.slice(0, 5).join(', ')}${selectedTicketIds.length > 5 ? ` (+${selectedTicketIds.length - 5} autres)` : ''}`,
       });
+
       setFeedback({
         type: 'success',
-        message: `${selectedTicketIds.length} ticket(s) retourné(s) avec succès. Créance ajustée.`,
+        message: `Demande de retour enregistrée (${selectedTicketIds.length} ticket(s), valeur ${returnAmount.toLocaleString('fr-FR')} FCFA). En attente de validation par l'administrateur.`,
       });
       setIsReturnModalOpen(false);
       fetchBatches();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Échec de retour des tickets' });
+      setFeedback({ type: 'error', message: err?.message || 'Échec de transmission de la demande de retour' });
     } finally {
       setReturnLoading(false);
     }

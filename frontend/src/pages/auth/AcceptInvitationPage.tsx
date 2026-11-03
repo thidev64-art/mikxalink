@@ -46,10 +46,12 @@ export function AcceptInvitationPage(): React.JSX.Element {
             setError('Cette invitation a déjà été utilisée pour activer un compte vendeur.');
           } else if (res.reason === 'expired') {
             setError('Cette invitation a expiré. Veuillez contacter votre administrateur pour recevoir un nouveau lien.');
+          } else if (res.reason === 'revoked') {
+            setError('Cette invitation a été révoquée par votre administrateur.');
           } else if (res.reason === 'suspended') {
             setError('Ce compte vendeur est actuellement suspendu. Veuillez contacter votre administrateur.');
           } else {
-            setError("Le jeton d'invitation est invalide ou a été révoqué.");
+            setError("Le jeton d'invitation est invalide.");
           }
         }
       } catch (err: any) {
