@@ -3,7 +3,7 @@
 **Version :** 2.25 — Configuration des Comptes Fondateurs et des Rôles Administrateurs (Post-Mission 05.9b)
 **Statut :** Plateforme entièrement opérationnelle avec configuration backend stricte des comptes fondateurs permanents et authentification Clerk réelle :
 1. **Comptes Fondateurs Permanents Définis Exclusivement Côté Backend :**
-   - **Super Admin :** `t29077864@gmail.com` (attribué via `SUPER_ADMIN_EMAILS`, accès complet système, audit, wireguard, configuration).
+   - **Super Admin :** `thidev64@gmail.com` (attribué via `SUPER_ADMIN_EMAILS`, accès complet système, audit, wireguard, configuration).
    - **Admin Opérateur :** `passbay42@gmail.com` (attribué via `ADMIN_EMAILS`, gestion opérationnelle complète : vendeurs, points de vente, lots, forfaits, encaissements, réconciliation, retraits).
    - **Séparation Stricte et Disjointe :** Les listes d'emails sont mutuellement exclusives ; l'Admin Opérateur ne peut en aucun cas recevoir le rôle Super Admin ni accéder aux routes réservées `/super-admin/*` (rejet strict HTTP 403 Forbidden).
    - **Vérification Obligatoire de l'Email :** Aucun rôle privilégié n'est accordé si l'adresse e-mail n'a pas le statut vérifié (`isEmailVerified === true`).

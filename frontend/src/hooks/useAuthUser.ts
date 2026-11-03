@@ -11,6 +11,10 @@ export const isClerkConfigured = Boolean(
   !CLERK_PUBLISHABLE_KEY.includes('pk_test_...')
 );
 
+// Adresses officielles des comptes administrateurs TikWiFi
+export const SUPER_ADMIN_EMAILS = ['thidev64@gmail.com', 'superadmin@tikwifi.local'];
+export const ADMIN_EMAILS = ['passbay42@gmail.com', 'admin@tikwifi.local'];
+
 /**
  * Hook centralisant les informations d'authentification Clerk réelles,
  * la persistance de session et la validation du rôle RBAC avec le backend TikWiFi.
@@ -37,33 +41,41 @@ export function useAuthUser(): AuthContextState {
   const { signOut } = useClerk();
 
   const [backendProfile, setBackendProfile] = useState<UserProfileData | null>(null);
-  const [isVerifyingBackend, setIsVerifyingBackend] = useState(false);
+  const [hasVerifiedBackend, setHasVerifiedBackend] = useState(false);
 
-  // Synchronisation du token provider Clerk avec le client API REST
+  // Synchronisation du token provider Clerk avec le client API REST et consolidation backend
   useEffect(() => {
+    let isMounted = true;
     if (isSignedIn) {
       apiClient.setTokenProvider(async () => {
         return getToken();
       });
 
-      // Interrogation du backend pour consolidation autoritaire du rôle et des données vendeur
-      setIsVerifyingBackend(true);
+      // Interrogation autoritaire du backend pour consolidation du profil et rôle
       authService
         .getMe()
         .then((profile) => {
-          setBackendProfile(profile);
+          if (isMounted) {
+            setBackendProfile(profile);
+            setHasVerifiedBackend(true);
+          }
         })
         .catch((err) => {
           // eslint-disable-next-line no-console
           console.warn('[useAuthUser] Vérification backend /auth/me en attente ou échouée:', err?.message);
-        })
-        .finally(() => {
-          setIsVerifyingBackend(false);
+          if (isMounted) {
+            setHasVerifiedBackend(true);
+          }
         });
     } else {
       apiClient.setTokenProvider(async () => null);
       setBackendProfile(null);
+      setHasVerifiedBackend(false);
     }
+
+    return () => {
+      isMounted = false;
+    };
   }, [isSignedIn, getToken]);
 
   // Résolution sécurisée du rôle utilisateur (Défaut strict : 'client')
@@ -75,7 +87,20 @@ export function useAuthUser(): AuthContextState {
       return backendProfile.role;
     }
 
-    // Priorité 2 : Les métadonnées Clerk publiques
+    const normalizedEmail = user.primaryEmailAddress?.emailAddress?.trim().toLowerCase() || null;
+    const isEmailVerified = user.primaryEmailAddress?.verification?.status === 'verified';
+
+    // Priorité 2 : Comptes fondateurs reconnus par adresse e-mail vérifiée
+    if (normalizedEmail && isEmailVerified) {
+      if (SUPER_ADMIN_EMAILS.includes(normalizedEmail)) {
+        return 'super_admin';
+      }
+      if (ADMIN_EMAILS.includes(normalizedEmail) && !SUPER_ADMIN_EMAILS.includes(normalizedEmail)) {
+        return 'admin';
+      }
+    }
+
+    // Priorité 3 : Les métadonnées Clerk publiques
     const metadataRole = (user.publicMetadata?.role as string) || (user.unsafeMetadata?.role as string);
     if (metadataRole === 'super_admin') return 'super_admin';
     if (metadataRole === 'admin') return 'admin';
@@ -108,8 +133,12 @@ export function useAuthUser(): AuthContextState {
     };
   }, [isSignedIn, user, effectiveRole, backendProfile]);
 
-  // L'état est chargé quand Clerk est initialisé et que la vérification backend a répondu
-  const isLoaded = isUserLoaded && isAuthLoaded && (!isSignedIn || !isVerifyingBackend);
+  // L'état est chargé quand Clerk est initialisé ET que :
+  // - l'utilisateur n'est pas connecté, OU
+  // - un rôle privilégié est déjà identifié (email fondateur ou metadata), OU
+  // - la consolidation backend /auth/me a répondu.
+  const isRoleResolved = effectiveRole !== 'client';
+  const isLoaded = isUserLoaded && isAuthLoaded && (!isSignedIn || isRoleResolved || hasVerifiedBackend);
 
   const handleSignOut = useCallback(async () => {
     try {

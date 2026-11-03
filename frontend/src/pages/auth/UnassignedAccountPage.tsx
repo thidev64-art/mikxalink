@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -12,10 +12,23 @@ import {
 } from '@/components/icons';
 
 export function UnassignedAccountPage(): React.JSX.Element {
-  const { user, signOut } = useAuthUser();
+  const { user, role, isSignedIn, isLoaded, signOut } = useAuthUser();
   const navigate = useNavigate();
   const [invitationToken, setInvitationToken] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+
+  // Redirection automatique immédiate si le compte possède ou acquiert un rôle opérationnel
+  useEffect(() => {
+    if (isLoaded && isSignedIn && role) {
+      if (role === 'super_admin') {
+        navigate('/super-admin/dashboard', { replace: true });
+      } else if (role === 'admin') {
+        navigate('/admin/dashboard', { replace: true });
+      } else if (role === 'vendor') {
+        navigate('/vendor/dashboard', { replace: true });
+      }
+    }
+  }, [isLoaded, isSignedIn, role, navigate]);
 
   const handleValidateInvitation = (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,3 +147,4 @@ export function UnassignedAccountPage(): React.JSX.Element {
 }
 
 export default UnassignedAccountPage;
+

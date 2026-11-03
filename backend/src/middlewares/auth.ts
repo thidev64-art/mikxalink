@@ -56,7 +56,7 @@ function getSafeClerkClient() {
  * - Si Clerk n'est pas configuré : renvoie 503 Service Unavailable (aucun faux succès).
  * - Si le jeton est absent ou invalide : renvoie 401 Unauthorized.
  * - Résolution dynamique du rôle avec contrôle strict d'email vérifié :
- *   1. SUPER_ADMIN_EMAILS (t29077864@gmail.com) -> super_admin
+ *   1. SUPER_ADMIN_EMAILS (thidev64@gmail.com) -> super_admin
  *   2. ADMIN_EMAILS (passbay42@gmail.com) -> admin
  *   3. Fiche Vendeur active Firestore -> vendor
  *   4. Tout autre utilisateur -> strictement client (aucun privilège administratif par défaut).
@@ -128,8 +128,8 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
         let isEmailVerified = claims.email_verified !== false;
 
         // Si l'e-mail n'est pas présent dans le jeton JWT (cas par défaut de Clerk sans template personnalisé),
-        // on interroge l'API Clerk Backend uniquement pour les véritables utilisateurs Clerk non-dev.
-        if (!email && !claims.role && !auth.userId.startsWith('usr_')) {
+        // on interroge l'API Clerk Backend pour les véritables utilisateurs Clerk afin d'obtenir l'e-mail vérifié.
+        if (!email && !auth.userId.startsWith('usr_')) {
           const cached = identityCache.get(auth.userId);
           const now = Date.now();
 

@@ -16,3 +16,4 @@ export const createAuthRouter = (customVendorRepo?: IVendorRepository): Router =
 };
 
 export const authRoutes = createAuthRouter();
+

@@ -34,7 +34,7 @@ const envSchema = z.object({
   SUPER_ADMIN_EMAILS: z
     .string()
     .optional()
-    .default('t29077864@gmail.com,superadmin@tikwifi.local'),
+    .default('thidev64@gmail.com,superadmin@tikwifi.local'),
 
   // Liste des adresses e-mail bénéficiant du rôle admin opérateur
   ADMIN_EMAILS: z

@@ -30,3 +30,4 @@ export const authService = {
     return apiClient.get<UserProfileData>('/auth/me');
   },
 };
+

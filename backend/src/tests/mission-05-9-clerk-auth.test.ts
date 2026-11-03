@@ -163,10 +163,10 @@ describe('MISSION 05.9 — Configuration des Comptes Fondateurs et des Rôles Ad
     });
   });
 
-  describe('2. Compte SUPER ADMIN permanent : t29077864@gmail.com', () => {
-    it('Reconnaît t29077864@gmail.com avec le rôle "super_admin" et accès complet', async () => {
+  describe('2. Compte SUPER ADMIN permanent : thidev64@gmail.com', () => {
+    it('Reconnaît thidev64@gmail.com avec le rôle "super_admin" et accès complet', async () => {
       mockSessionUserId = 'user_clerk_founder_superadmin';
-      mockSessionEmail = 't29077864@gmail.com';
+      mockSessionEmail = 'thidev64@gmail.com';
       mockSessionClaims = { email_verified: true };
 
       const res = await request(app)
@@ -175,7 +175,7 @@ describe('MISSION 05.9 — Configuration des Comptes Fondateurs et des Rôles Ad
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(res.body.data.email).toBe('t29077864@gmail.com');
+      expect(res.body.data.email).toBe('thidev64@gmail.com');
       expect(res.body.data.role).toBe('super_admin');
       expect(res.body.data.isSuperAdmin).toBe(true);
       expect(res.body.data.isAdmin).toBe(true);
@@ -196,7 +196,7 @@ describe('MISSION 05.9 — Configuration des Comptes Fondateurs et des Rôles Ad
 
     it('Normalise correctement l\'adresse e-mail (insensible à la casse et aux espaces)', async () => {
       mockSessionUserId = 'user_clerk_founder_case';
-      mockSessionEmail = '  T29077864@GMAIL.COM  ';
+      mockSessionEmail = '  THIDEV64@GMAIL.COM  ';
       mockSessionClaims = { email_verified: true };
 
       const res = await request(app)
@@ -204,13 +204,13 @@ describe('MISSION 05.9 — Configuration des Comptes Fondateurs et des Rôles Ad
         .set('Authorization', 'Bearer mock_token');
 
       expect(res.status).toBe(200);
-      expect(res.body.data.email).toBe('t29077864@gmail.com');
+      expect(res.body.data.email).toBe('thidev64@gmail.com');
       expect(res.body.data.role).toBe('super_admin');
     });
 
     it('Refuse le rôle super_admin si l\'adresse e-mail n\'est pas vérifiée dans Clerk', async () => {
       mockSessionUserId = 'user_clerk_unverified';
-      mockSessionEmail = 't29077864@gmail.com';
+      mockSessionEmail = 'thidev64@gmail.com';
       mockSessionClaims = { email_verified: false }; // Non vérifié
 
       const res = await request(app)
@@ -267,10 +267,10 @@ describe('MISSION 05.9 — Configuration des Comptes Fondateurs et des Rôles Ad
       expect(superRes.body.error.code).toBe('FORBIDDEN');
     });
 
-    it('Garantit que passbay42@gmail.com et t29077864@gmail.com ne reçoivent JAMAIS le même rôle', async () => {
+    it('Garantit que passbay42@gmail.com et thidev64@gmail.com ne reçoivent JAMAIS le même rôle', async () => {
       // Test Super Admin
       mockSessionUserId = 'user_sa';
-      mockSessionEmail = 't29077864@gmail.com';
+      mockSessionEmail = 'thidev64@gmail.com';
       mockSessionClaims = { email_verified: true };
       const resSa = await request(app).get('/api/v1/auth/me').set('Authorization', 'Bearer mock_token');
 

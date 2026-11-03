@@ -119,3 +119,4 @@ Duration    64.09s
 ### D. Disponibilité des Serveurs Locaux
 - **Backend API :** `http://localhost:5000/api/v1/health` &rarr; `status: ok` (HTTP 200)
 - **Frontend Web :** `http://localhost:3000` &rarr; Prêt et connecté au backend
+
