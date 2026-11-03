@@ -8,3 +8,5 @@ export * from './commission.schema';
 export * from './audit-log.schema';
 export * from './dashboard.schema';
 export * from './common.schema';
+export * from './incident.schema';
+export * from './withdrawal.schema';

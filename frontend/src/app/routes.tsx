@@ -26,7 +26,13 @@ import { VendorsPage } from '@/pages/admin/VendorsPage';
 import { AccountingPage } from '@/pages/admin/AccountingPage';
 import { CommissionsPage } from '@/pages/admin/CommissionsPage';
 import { AdminRoutersPage } from '@/pages/admin/AdminRoutersPage';
-import { AdminPlaceholderPage } from '@/pages/admin/AdminPlaceholderPage';
+import { VendorDashboardPage } from '@/pages/vendor/VendorDashboardPage';
+import { VendorPointsOfSalePage } from '@/pages/vendor/VendorPointsOfSalePage';
+import { VendorBatchesPage } from '@/pages/vendor/VendorBatchesPage';
+import { VendorTicketsPage } from '@/pages/vendor/VendorTicketsPage';
+import { VendorCommissionsPage } from '@/pages/vendor/VendorCommissionsPage';
+import { VendorDiscrepanciesPage } from '@/pages/vendor/VendorDiscrepanciesPage';
+import { VendorProfilePage } from '@/pages/vendor/VendorProfilePage';
 import { UnauthorizedPage } from '@/pages/common/UnauthorizedPage';
 import { NotFoundPage } from '@/pages/common/NotFoundPage';
 import { useAuthUser } from '@/hooks/useAuthUser';
@@ -130,104 +136,20 @@ export function AppRoutes(): React.JSX.Element {
       <Route
         path="/vendor"
         element={
-          <ProtectedRoute allowedRoles={['super_admin', 'vendor']}>
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'vendor']}>
             <VendorLayout />
           </ProtectedRoute>
         }
       >
         <Route index element={<Navigate to="/vendor/dashboard" replace />} />
-        <Route
-          path="dashboard"
-          element={
-            <AdminPlaceholderPage
-              category="Espace Vendeur"
-              title="Tableau de Bord Personnel"
-              subtitle="Suivi de vos ventes quotidiennes, lots en cours et commissions acquises."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/batches?vendorId=me', role: 'Vendor' },
-                { method: 'GET', path: '/api/v1/commissions', role: 'Vendor' },
-              ]}
-            />
-          }
-        />
-        <Route
-          path="points-of-sale"
-          element={
-            <AdminPlaceholderPage
-              category="Espace Vendeur"
-              title="Mes Points de Vente Assignés"
-              subtitle="Points de vente physique où vous êtes autorisé à distribuer des tickets."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/points-of-sale', role: 'Vendor' },
-              ]}
-            />
-          }
-        />
-        <Route
-          path="batches"
-          element={
-            <AdminPlaceholderPage
-              category="Espace Vendeur"
-              title="Mes Lots de Tickets"
-              subtitle="Lots physiques qui vous ont été remis et stock de tickets restants."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/batches', role: 'Vendor' },
-              ]}
-            />
-          }
-        />
-        <Route
-          path="tickets"
-          element={
-            <AdminPlaceholderPage
-              category="Espace Vendeur"
-              title="Mes Tickets en Vente"
-              subtitle="Consultation des codes tickets actifs rattachés à vos lots."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/tickets', role: 'Vendor' },
-              ]}
-            />
-          }
-        />
-        <Route
-          path="commissions"
-          element={
-            <AdminPlaceholderPage
-              category="Espace Vendeur"
-              title="Mes Commissions"
-              subtitle="Historique de vos rémunérations par lot et montants en attente de paiement."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/commissions', role: 'Vendor' },
-              ]}
-            />
-          }
-        />
-        <Route
-          path="discrepancies"
-          element={
-            <AdminPlaceholderPage
-              category="Espace Vendeur"
-              title="Déclarer un Écart d'Inventaire"
-              subtitle="Signalement d'un ticket perdu, endommagé ou d'un écart de caisse."
-              endpoints={[
-                { method: 'POST', path: '/api/v1/batches/:id/discrepancies', role: 'Vendor' },
-              ]}
-            />
-          }
-        />
-        <Route
-          path="profile"
-          element={
-            <AdminPlaceholderPage
-              category="Espace Vendeur"
-              title="Mon Profil Vendeur"
-              subtitle="Informations de votre compte, taux de commission et coordonnées."
-              endpoints={[
-                { method: 'GET', path: '/api/v1/vendors', role: 'Vendor' },
-              ]}
-            />
-          }
-        />
+        <Route path="dashboard" element={<VendorDashboardPage />} />
+        <Route path="points-of-sale" element={<VendorPointsOfSalePage />} />
+        <Route path="point-of-sale" element={<VendorPointsOfSalePage />} />
+        <Route path="batches" element={<VendorBatchesPage />} />
+        <Route path="tickets" element={<VendorTicketsPage />} />
+        <Route path="commissions" element={<VendorCommissionsPage />} />
+        <Route path="discrepancies" element={<VendorDiscrepanciesPage />} />
+        <Route path="profile" element={<VendorProfilePage />} />
       </Route>
 
       {/* Page 404 Route Inconnue */}

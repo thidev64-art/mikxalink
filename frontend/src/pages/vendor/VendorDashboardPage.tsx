@@ -1,94 +1,138 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { Modal } from '@/components/ui/Modal';
+import { Input } from '@/components/ui/Input';
 import {
   DashboardIcon,
   TicketIcon,
-  BatchIcon,
   CommissionIcon,
+  PosIcon,
   RefreshIcon,
   ArrowRightIcon,
   WarningIcon,
 } from '@/components/icons';
-import { batchService, TicketBatchItem } from '@/services/batchService';
-import { infrastructureService, PointOfSaleItem } from '@/services/infrastructureService';
-import { commissionService, CommissionItem } from '@/services/commissionService';
-import { useAuthUser } from '@/hooks/useAuthUser';
+import { vendorService, VendorDashboardData } from '@/services/vendorService';
 
 export function VendorDashboardPage(): React.JSX.Element {
-  const { user } = useAuthUser();
-  const [batches, setBatches] = useState<TicketBatchItem[]>([]);
-  const [pointsOfSale, setPointsOfSale] = useState<PointOfSaleItem[]>([]);
-  const [commissions, setCommissions] = useState<CommissionItem[]>([]);
+  const navigate = useNavigate();
+  const [data, setData] = useState<VendorDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchVendorData = useCallback(async () => {
+  // Modal Demande de Retrait rapide
+  const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
+  const [withdrawLoading, setWithdrawLoading] = useState(false);
+  const [withdrawFeedback, setWithdrawFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [withdrawForm, setWithdrawForm] = useState({
+    amountXOF: '',
+    operator: 'mtn_momo' as 'mtn_momo' | 'moov_money' | 'celtiis_cash' | 'wave',
+    beneficiaryPhone: '',
+    beneficiaryName: '',
+    notes: '',
+  });
+
+  const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [fetchedBatches, fetchedPos, fetchedCommissions] = await Promise.all([
-        batchService.listBatches().catch(() => []),
-        infrastructureService.listPointsOfSale().catch(() => []),
-        commissionService.listCommissions().catch(() => []),
-      ]);
-
-      setBatches(fetchedBatches);
-      setPointsOfSale(fetchedPos);
-      setCommissions(fetchedCommissions);
+      const res = await vendorService.getDashboard();
+      setData(res);
+      // Préremplir le formulaire de retrait avec le nom du vendeur
+      if (res.vendor) {
+        setWithdrawForm((prev) => ({
+          ...prev,
+          beneficiaryName: prev.beneficiaryName || res.vendor.fullName || '',
+          beneficiaryPhone: prev.beneficiaryPhone || res.vendor.phone || '',
+        }));
+      }
     } catch (err: any) {
-      setError(err?.message || 'Erreur lors du chargement des données vendeur');
+      setError(err?.message || 'Erreur lors du chargement de votre espace vendeur');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchVendorData();
-  }, [fetchVendorData]);
+    fetchData();
+  }, [fetchData]);
 
-  // Calculs en temps réel
-  const totalStockTickets = batches.reduce((sum, b) => {
-    const sold = b.ticketsSoldKnownCount || (b.ticketsActiveCount || 0) + (b.ticketsExhaustedCount || 0);
-    const disabled = b.ticketsDisabledCount || 0;
-    const available = Math.max(0, b.quantity - sold - disabled);
-    return sum + (b.status !== 'closed' && b.status !== 'settled' ? available : 0);
-  }, 0);
+  const handleWithdrawSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(withdrawForm.amountXOF);
+    if (!amount || amount <= 0) {
+      setWithdrawFeedback({ type: 'error', message: 'Veuillez saisir un montant valide' });
+      return;
+    }
 
-  const totalSoldTickets = batches.reduce((sum, b) => {
-    const sold = b.ticketsSoldKnownCount || (b.ticketsActiveCount || 0) + (b.ticketsExhaustedCount || 0);
-    return sum + sold;
-  }, 0);
+    if (data && amount > data.commissionsAvailableXOF) {
+      setWithdrawFeedback({
+        type: 'error',
+        message: `Montant supérieur au solde disponible (${data.commissionsAvailableXOF.toLocaleString('fr-FR')} FCFA)`,
+      });
+      return;
+    }
 
-  const totalCommissionsEarned = commissions.reduce((sum, c) => sum + (c.amountXOF || 0), 0);
-  const totalCommissionsRemaining = commissions.reduce((sum, c) => sum + (c.remainingAmountXOF || 0), 0);
-  const totalCommissionsPaid = commissions.reduce((sum, c) => sum + (c.paidAmountXOF || 0), 0);
+    setWithdrawLoading(true);
+    setWithdrawFeedback(null);
+    try {
+      await vendorService.requestWithdrawal({
+        amountXOF: amount,
+        operator: withdrawForm.operator,
+        beneficiaryPhone: withdrawForm.beneficiaryPhone,
+        beneficiaryName: withdrawForm.beneficiaryName,
+        notes: withdrawForm.notes || undefined,
+      });
+
+      setWithdrawFeedback({
+        type: 'success',
+        message: 'Votre demande de retrait a été enregistrée avec succès.',
+      });
+      setTimeout(() => {
+        setIsWithdrawModalOpen(false);
+        setWithdrawFeedback(null);
+        fetchData();
+      }, 1500);
+    } catch (err: any) {
+      setWithdrawFeedback({
+        type: 'error',
+        message: err?.message || 'Échec de la demande de retrait',
+      });
+    } finally {
+      setWithdrawLoading(false);
+    }
+  };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6 max-w-6xl mx-auto">
       {/* En-tête Mobile-First */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-              <DashboardIcon className="w-5 h-5 sm:w-6 sm:h-6 text-yellow-500" />
+              <DashboardIcon className="w-6 h-6 text-yellow-500" />
               Espace Vendeur
             </h1>
+            {data?.vendor?.status && (
+              <Badge variant={data.vendor.status === 'active' ? 'success' : 'warning'} size="sm">
+                {data.vendor.status === 'active' ? 'Compte Actif' : 'Suspendu'}
+              </Badge>
+            )}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Bienvenue, <strong>{user?.fullName || 'Vendeur Partenaire'}</strong>. Suivez vos ventes et coupons disponibles.
+          <p className="text-xs text-slate-500 mt-1">
+            Bienvenue, <span className="font-semibold text-slate-800">{data?.vendor?.fullName || 'Partenaire'}</span> ! Gérez vos ventes de tickets et vos gains Wi-Fi.
           </p>
         </div>
 
         <Button
           variant="outline"
           size="sm"
-          onClick={fetchVendorData}
+          onClick={fetchData}
           disabled={loading}
-          className="text-xs self-start sm:self-auto"
+          className="self-start sm:self-auto text-xs"
         >
           <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
           Actualiser
@@ -96,213 +140,356 @@ export function VendorDashboardPage(): React.JSX.Element {
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <WarningIcon className="w-4 h-4 text-amber-600 shrink-0" />
             <span>{error}</span>
           </div>
-          <Button size="sm" variant="outline" onClick={fetchVendorData}>
+          <Button size="sm" variant="outline" onClick={fetchData}>
             Réessayer
           </Button>
         </div>
       )}
 
-      {/* Cartes d'indicateurs clés Vendeur */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* Carte 1 : Stock disponible en rayon */}
-        <div className="bg-slate-950 text-white p-5 rounded-2xl shadow-sm border border-slate-900 flex flex-col justify-between">
-          <div className="flex items-start justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Tickets en Rayon
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-slate-800 text-yellow-400 flex items-center justify-center">
-              <TicketIcon className="w-4 h-4" />
-            </div>
+      {/* 4 BOUTONS D'ACTIONS RAPIDES (Grandes tuiles tactiles) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <button
+          onClick={() => navigate('/vendor/tickets?action=sell')}
+          className="flex flex-col items-center justify-center p-4 rounded-2xl bg-yellow-400 hover:bg-yellow-500 active:scale-95 transition-all shadow-sm text-slate-950 font-bold text-center group"
+        >
+          <div className="w-10 h-10 rounded-xl bg-slate-950 text-yellow-400 flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
+            <TicketIcon className="w-5 h-5" />
           </div>
-          <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-black text-yellow-400 tracking-tight">
-              {loading ? '...' : totalStockTickets.toLocaleString('fr-FR')}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-1">
-              Coupons physiques prêts à être remis
-            </div>
-          </div>
-        </div>
+          <span className="text-sm">Vendre un Ticket</span>
+          <span className="text-[10px] text-slate-800 font-normal">Fournir un code client</span>
+        </button>
 
-        {/* Carte 2 : Tickets activés / vendus */}
-        <Card className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div className="flex items-start justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Ventes Confirmées
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <TicketIcon className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-black text-emerald-600 tracking-tight">
-              {loading ? '...' : totalSoldTickets.toLocaleString('fr-FR')}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1">
-              Activés par première connexion client
-            </div>
-          </div>
-        </Card>
-
-        {/* Carte 3 : Solde Commissions à percevoir */}
-        <Card className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div className="flex items-start justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Commissions à Percevoir
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-yellow-50 text-yellow-600 flex items-center justify-center">
-              <CommissionIcon className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              {loading ? '...' : `${totalCommissionsRemaining.toLocaleString('fr-FR')} FCFA`}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1">
-              Gains cumulés : {totalCommissionsEarned.toLocaleString('fr-FR')} FCFA
-            </div>
-          </div>
-        </Card>
-
-        {/* Carte 4 : Commissions déjà payées */}
-        <Card className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div className="flex items-start justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Commissions Déjà Reçues
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <CommissionIcon className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              {loading ? '...' : `${totalCommissionsPaid.toLocaleString('fr-FR')} FCFA`}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1">
-              {pointsOfSale.length} point{pointsOfSale.length > 1 ? 's' : ''} de vente rattaché{pointsOfSale.length > 1 ? 's' : ''}
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* Raccourcis d'action Mobile */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Link
           to="/vendor/tickets"
-          className="p-4 rounded-xl border border-slate-200 bg-white hover:border-yellow-400 hover:shadow-sm transition-all flex items-center justify-between"
+          className="flex flex-col items-center justify-center p-4 rounded-2xl bg-white border border-slate-200 hover:border-yellow-400 hover:shadow-sm active:scale-95 transition-all text-center group"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-yellow-400 text-slate-950 flex items-center justify-center font-bold">
-              <TicketIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="font-bold text-sm text-slate-900 block">Consulter mes Tickets</span>
-              <span className="text-xs text-slate-500">Vérifier un code coupon client</span>
-            </div>
+          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center mb-2 group-hover:bg-yellow-50 group-hover:text-yellow-600 transition-colors">
+            <TicketIcon className="w-5 h-5" />
           </div>
-          <ArrowRightIcon className="w-4 h-4 text-slate-400" />
+          <span className="text-sm font-bold text-slate-900">Mes Tickets</span>
+          <span className="text-[10px] text-slate-500">
+            {data ? `${data.ticketsAvailableCount} disponibles` : 'Inventaire'}
+          </span>
         </Link>
 
         <Link
-          to="/vendor/batches"
-          className="p-4 rounded-xl border border-slate-200 bg-white hover:border-yellow-400 hover:shadow-sm transition-all flex items-center justify-between"
+          to="/vendor/commissions"
+          className="flex flex-col items-center justify-center p-4 rounded-2xl bg-white border border-slate-200 hover:border-yellow-400 hover:shadow-sm active:scale-95 transition-all text-center group"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center font-bold">
-              <BatchIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="font-bold text-sm text-slate-900 block">Mes Lots Attribués</span>
-              <span className="text-xs text-slate-500">Suivre les stocks et remises</span>
-            </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
+            <CommissionIcon className="w-5 h-5" />
           </div>
-          <ArrowRightIcon className="w-4 h-4 text-slate-400" />
+          <span className="text-sm font-bold text-slate-900">Mes Commissions</span>
+          <span className="text-[10px] text-slate-500">Historique des gains</span>
         </Link>
 
-        <Link
-          to="/vendor/discrepancies"
-          className="p-4 rounded-xl border border-slate-200 bg-white hover:border-amber-400 hover:shadow-sm transition-all flex items-center justify-between"
+        <button
+          onClick={() => setIsWithdrawModalOpen(true)}
+          className="flex flex-col items-center justify-center p-4 rounded-2xl bg-slate-950 hover:bg-slate-900 active:scale-95 transition-all shadow-sm text-white font-bold text-center group"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
-              <WarningIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="font-bold text-sm text-slate-900 block">Signaler un Incident</span>
-              <span className="text-xs text-slate-500">Coupon perdu ou abîmé</span>
-            </div>
+          <div className="w-10 h-10 rounded-xl bg-yellow-400 text-slate-950 flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
+            <CommissionIcon className="w-5 h-5" />
           </div>
-          <ArrowRightIcon className="w-4 h-4 text-slate-400" />
-        </Link>
+          <span className="text-sm text-yellow-400">Demander un Retrait</span>
+          <span className="text-[10px] text-slate-400 font-normal">Mobile Money direct</span>
+        </button>
       </div>
 
-      {/* Tableau des lots en cours */}
-      <Card className="p-4 sm:p-5 bg-white border border-slate-200 shadow-sm">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Mes Lots en Cours de Vente</h3>
-            <p className="text-xs text-slate-500">Progression des ventes par carnet de tickets</p>
+      {/* RANGÉE KPI FINANCIERS & COMMERCIAUX */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {/* CARTE 1 : Solde commissions disponibles */}
+        <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-950 to-slate-900 text-white shadow-sm flex flex-col justify-between">
+          <div className="flex items-start justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Solde Commissions Disponibles
+            </span>
+            <Badge variant="yellow" size="sm">Prêt à retirer</Badge>
           </div>
-          <Link to="/vendor/batches" className="text-xs font-semibold text-yellow-600 hover:text-yellow-700">
-            Voir tous →
-          </Link>
+          <div className="my-4">
+            <div className="text-3xl font-black text-yellow-400">
+              {loading ? '...' : `${(data?.commissionsAvailableXOF || 0).toLocaleString('fr-FR')} FCFA`}
+            </div>
+            <p className="text-xs text-slate-400 mt-1">
+              Gains débloqués sur les tickets Wi-Fi consommés.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            onClick={() => setIsWithdrawModalOpen(true)}
+            className="w-full bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+          >
+            Retirer mes commissions
+          </Button>
         </div>
 
-        {loading ? (
-          <div className="text-center py-8 text-slate-400 text-xs">
-            <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
-            Chargement de vos lots...
+        {/* CARTE 2 : En attente & Gains du jour */}
+        <Card className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-start justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Gains du Jour
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <CommissionIcon className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl font-black text-emerald-600 mt-2">
+              {loading ? '...' : `${(data?.todayEarningsXOF || 0).toLocaleString('fr-FR')} FCFA`}
+            </div>
           </div>
-        ) : batches.length === 0 ? (
-          <div className="text-center py-8 text-slate-400 text-xs">
-            <BatchIcon className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-            Aucun lot ne vous est attribué pour l'instant.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {batches.slice(0, 5).map((batch) => {
-              const sold = batch.ticketsSoldKnownCount || (batch.ticketsActiveCount || 0) + (batch.ticketsExhaustedCount || 0);
-              const percent = Math.min(100, Math.round((sold / batch.quantity) * 100));
 
-              return (
-                <div key={batch.id} className="p-3 rounded-xl border border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-slate-900">
-                        {batch.batchNumber}
-                      </span>
-                      <Badge variant="yellow" size="sm">{batch.planName || 'Forfait'}</Badge>
-                      <Badge variant="outline" size="sm">{batch.status}</Badge>
+          <div className="pt-3 border-t border-slate-100 mt-3 space-y-1.5 text-xs text-slate-600">
+            <div className="flex justify-between items-center">
+              <span>Retraits en cours :</span>
+              <span className="font-semibold text-slate-900">
+                {(data?.commissionsPendingXOF || 0).toLocaleString('fr-FR')} FCFA
+              </span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span>Total perçu à ce jour :</span>
+              <span className="font-semibold text-slate-900">
+                {(data?.commissionsPaidXOF || 0).toLocaleString('fr-FR')} FCFA
+              </span>
+            </div>
+          </div>
+        </Card>
+
+        {/* CARTE 3 : Stock & Volume Tickets */}
+        <Card className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-start justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Stock Tickets Wi-Fi
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-yellow-50 text-yellow-600 flex items-center justify-center">
+                <TicketIcon className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl font-black text-slate-900 mt-2">
+              {loading ? '...' : (data?.ticketsAvailableCount ?? 0).toLocaleString('fr-FR')}
+              <span className="text-xs font-normal text-slate-500 ml-1.5">disponibles</span>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 mt-3 space-y-1.5 text-xs text-slate-600">
+            <div className="flex justify-between items-center">
+              <span>Consommés / Vendus :</span>
+              <span className="font-semibold text-emerald-600">
+                {(data?.ticketsSoldKnownCount ?? 0).toLocaleString('fr-FR')}
+              </span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span>Sessions actives en cours :</span>
+              <span className="font-semibold text-blue-600">
+                {(data?.ticketsActiveCount ?? 0).toLocaleString('fr-FR')}
+              </span>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* RANGÉE ACTIVITÉS RÉCENTES & RAPPEL POINT DE VENTE */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Historique d'activité récente */}
+        <div className="lg:col-span-2">
+          <Card className="p-5 bg-white border border-slate-200 shadow-sm">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Activité Récente</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Commissions générées et demandes de retrait</p>
+              </div>
+              <Link to="/vendor/commissions" className="text-xs font-semibold text-yellow-600 hover:text-yellow-700 flex items-center gap-1">
+                Historique complet <ArrowRightIcon className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            {loading ? (
+              <div className="py-8 text-center text-xs text-slate-400">Chargement de l'activité...</div>
+            ) : !data?.recentActivities || data.recentActivities.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                Aucune activité enregistrée pour le moment. Commencez à distribuer des tickets pour cumuler des commissions !
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {data.recentActivities.map((act) => (
+                  <div key={act.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                        act.type === 'commission_earned' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'
+                      }`}>
+                        <CommissionIcon className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">{act.title}</div>
+                        <div className="text-[11px] text-slate-500">{act.description}</div>
+                      </div>
                     </div>
-                    <div className="text-slate-500 mt-1">
-                      Point de vente : <strong>{batch.pointOfSaleName || batch.pointOfSaleId}</strong> • Valeur : {batch.totalNominalValueXOF} FCFA
+                    <div className="text-right">
+                      {act.amountXOF !== undefined && (
+                        <div className={`text-xs font-bold ${
+                          act.type === 'commission_earned' ? 'text-emerald-600' : 'text-slate-900'
+                        }`}>
+                          {act.type === 'commission_earned' ? '+' : ''}{act.amountXOF.toLocaleString('fr-FR')} FCFA
+                        </div>
+                      )}
+                      <div className="text-[10px] text-slate-400">
+                        {new Date(act.timestamp).toLocaleDateString('fr-FR', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </div>
                     </div>
                   </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
 
-                  <div className="sm:text-right min-w-[140px]">
-                    <div className="font-semibold text-slate-800">
-                      {sold} / {batch.quantity} tickets vendus ({percent}%)
-                    </div>
-                    <div className="w-full bg-slate-200 h-2 rounded-full mt-1.5 overflow-hidden">
-                      <div
-                        className="bg-yellow-400 h-full rounded-full transition-all"
-                        style={{ width: `${percent}%` }}
-                      ></div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+        {/* Mon Point de Vente — Raccourci informatif */}
+        <div>
+          <Card className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between h-full">
+            <div>
+              <div className="flex items-center gap-2 pb-3 border-b border-slate-100 mb-3">
+                <PosIcon className="w-4 h-4 text-yellow-600" />
+                <h3 className="text-sm font-bold text-slate-900">Mon Point de Vente</h3>
+              </div>
+              <p className="text-xs text-slate-500">
+                Consultez l'état de votre kiosque, la zone Wi-Fi couverte et l'historique de vos approvisionnements en tickets.
+              </p>
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 mt-4">
+              <Link to="/vendor/points-of-sale">
+                <Button variant="outline" size="sm" className="w-full text-xs font-semibold justify-between">
+                  <span>Accéder à mon point de vente</span>
+                  <ArrowRightIcon className="w-3.5 h-3.5" />
+                </Button>
+              </Link>
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      {/* MODAL RAPIDE DEMANDE DE RETRAIT */}
+      <Modal
+        isOpen={isWithdrawModalOpen}
+        onClose={() => {
+          if (!withdrawLoading) {
+            setIsWithdrawModalOpen(false);
+            setWithdrawFeedback(null);
+          }
+        }}
+        title="Demander un Retrait Mobile Money"
+      >
+        <form onSubmit={handleWithdrawSubmit} className="space-y-4 text-xs">
+          {withdrawFeedback && (
+            <div
+              className={`p-3 rounded-xl font-medium ${
+                withdrawFeedback.type === 'success'
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-red-50 text-red-800 border border-red-200'
+              }`}
+            >
+              {withdrawFeedback.message}
+            </div>
+          )}
+
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between items-center">
+            <span className="text-slate-600 font-medium">Solde disponible :</span>
+            <span className="font-bold text-emerald-600 text-sm">
+              {(data?.commissionsAvailableXOF || 0).toLocaleString('fr-FR')} FCFA
+            </span>
           </div>
-        )}
-      </Card>
+
+          <div>
+            <label className="block text-slate-700 font-semibold mb-1">Montant à retirer (FCFA) *</label>
+            <Input
+              type="number"
+              min={100}
+              max={data?.commissionsAvailableXOF || 0}
+              value={withdrawForm.amountXOF}
+              onChange={(e) => setWithdrawForm({ ...withdrawForm, amountXOF: e.target.value })}
+              placeholder="Ex: 5000"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-semibold mb-1">Opérateur Mobile Money *</label>
+            <select
+              value={withdrawForm.operator}
+              onChange={(e) => setWithdrawForm({ ...withdrawForm, operator: e.target.value as any })}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+              required
+            >
+              <option value="mtn_momo">MTN Mobile Money (Bénin)</option>
+              <option value="moov_money">Moov Money (Bénin)</option>
+              <option value="celtiis_cash">Celtiis Cash (Bénin)</option>
+              <option value="wave">Wave</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-semibold mb-1">Numéro de téléphone bénéficiaire *</label>
+            <Input
+              type="text"
+              value={withdrawForm.beneficiaryPhone}
+              onChange={(e) => setWithdrawForm({ ...withdrawForm, beneficiaryPhone: e.target.value })}
+              placeholder="+229 97 00 00 00"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-semibold mb-1">Nom et Prénom du titulaire *</label>
+            <Input
+              type="text"
+              value={withdrawForm.beneficiaryName}
+              onChange={(e) => setWithdrawForm({ ...withdrawForm, beneficiaryName: e.target.value })}
+              placeholder="Nom complet identique à la carte d'identité"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-semibold mb-1">Note optionnelle</label>
+            <Input
+              type="text"
+              value={withdrawForm.notes}
+              onChange={(e) => setWithdrawForm({ ...withdrawForm, notes: e.target.value })}
+              placeholder="Précision sur le retrait"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={withdrawLoading}
+              onClick={() => setIsWithdrawModalOpen(false)}
+            >
+              Annuler
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={withdrawLoading || !data || data.commissionsAvailableXOF <= 0}
+              className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold"
+            >
+              {withdrawLoading ? 'Envoi...' : 'Confirmer la demande'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
-export default VendorDashboardPage;
-

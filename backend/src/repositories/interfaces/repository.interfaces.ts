@@ -16,6 +16,8 @@ import {
   IncidentEntity,
   IncidentStatus,
   IncidentCategory,
+  WithdrawalEntity,
+  WithdrawalStatus,
 } from '../../domain/types';
 
 export type TransactionContext = any;
@@ -125,4 +127,10 @@ export interface IUniqueLockRepository {
 export interface IIncidentRepository extends IBaseRepository<IncidentEntity> {
   findByStatus(status: IncidentStatus): Promise<IncidentEntity[]>;
   findByCategory(category: IncidentCategory): Promise<IncidentEntity[]>;
+}
+
+export interface IWithdrawalRepository extends IBaseRepository<WithdrawalEntity> {
+  findByVendorId(vendorId: string): Promise<WithdrawalEntity[]>;
+  findByStatus(status: WithdrawalStatus): Promise<WithdrawalEntity[]>;
+  findByReference(reference: string): Promise<WithdrawalEntity | null>;
 }

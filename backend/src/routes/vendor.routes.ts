@@ -1,13 +1,25 @@
 import { Router } from 'express';
 import { VendorController } from '../controllers/vendor.controller';
 import { VendorService } from '../services/vendor.service';
+import { WithdrawalService } from '../services/withdrawal.service';
 import {
   FirestoreVendorRepository,
   FirestorePointOfSaleRepository,
+  FirestoreTicketBatchRepository,
+  FirestoreTicketRepository,
+  FirestoreCommissionRepository,
+  FirestoreWithdrawalRepository,
   FirestoreAuditLogRepository,
   FirestoreUniqueLockRepository,
 } from '../repositories/firestore';
-import { IVendorRepository } from '../repositories/interfaces/repository.interfaces';
+import {
+  IVendorRepository,
+  IPointOfSaleRepository,
+  ITicketBatchRepository,
+  ITicketRepository,
+  ICommissionRepository,
+  IWithdrawalRepository,
+} from '../repositories/interfaces/repository.interfaces';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
 import {
@@ -17,27 +29,46 @@ import {
   verifyInvitationQuerySchema,
   updateVendorStatusSchema,
 } from '../domain/schemas/infrastructure.schema';
+import { requestWithdrawalSchema } from '../domain/schemas/withdrawal.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
 
 export const createVendorRouter = (
   customService?: VendorService,
-  customVendorRepo?: IVendorRepository
+  customVendorRepo?: IVendorRepository,
+  customPosRepo?: IPointOfSaleRepository,
+  customBatchRepo?: ITicketBatchRepository,
+  customTicketRepo?: ITicketRepository,
+  customCommissionRepo?: ICommissionRepository,
+  customWithdrawalService?: WithdrawalService
 ): Router => {
   const router = Router();
 
   const vendorRepo = customVendorRepo || new FirestoreVendorRepository();
-  const posRepo = new FirestorePointOfSaleRepository();
+  const posRepo = customPosRepo || new FirestorePointOfSaleRepository();
+  const batchRepo = customBatchRepo || new FirestoreTicketBatchRepository();
+  const ticketRepo = customTicketRepo || new FirestoreTicketRepository();
+  const commissionRepo = customCommissionRepo || new FirestoreCommissionRepository();
+  const auditRepo = new FirestoreAuditLogRepository();
+  const lockRepo = new FirestoreUniqueLockRepository();
+
+  const withdrawalRepo: IWithdrawalRepository = new FirestoreWithdrawalRepository();
+  const withdrawalService =
+    customWithdrawalService ||
+    new WithdrawalService(withdrawalRepo, commissionRepo, vendorRepo, auditRepo, lockRepo);
 
   const vendorService =
     customService ||
-    new VendorService(
-      vendorRepo,
-      posRepo,
-      new FirestoreAuditLogRepository(),
-      new FirestoreUniqueLockRepository()
-    );
+    new VendorService(vendorRepo, posRepo, auditRepo, lockRepo);
 
-  const controller = new VendorController(vendorService, vendorRepo);
+  const controller = new VendorController(
+    vendorService,
+    vendorRepo,
+    posRepo,
+    batchRepo,
+    ticketRepo,
+    commissionRepo,
+    withdrawalService
+  );
 
   // 1. INVITATIONS (Doivent être déclarées AVANT /:id)
   // GET /api/v1/vendors/invitations/verify (Public : vérifie un token sans authentification)
@@ -55,7 +86,66 @@ export const createVendorRouter = (
     controller.acceptInvitation
   );
 
-  // 2. LISTE & CRÉATION DES VENDEURS
+  // 2. ESPACE VENDEUR MÉTIER (/me/...)
+  // GET /api/v1/vendors/me/dashboard (Page 1 — Accueil Vendeur)
+  router.get(
+    '/me/dashboard',
+    requireAuth(),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    controller.getVendorDashboard
+  );
+
+  // GET /api/v1/vendors/me/point-of-sale (Page 2 — Mon Point de Vente)
+  router.get(
+    '/me/point-of-sale',
+    requireAuth(),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    controller.getMyPointOfSale
+  );
+
+  // GET /api/v1/vendors/me/tickets (Page 3 — Mes Tickets)
+  router.get(
+    '/me/tickets',
+    requireAuth(),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    controller.getMyTickets
+  );
+
+  // GET /api/v1/vendors/me/tickets/:id (Page 3 Action — Vendre un ticket / Détails sécurisés)
+  router.get(
+    '/me/tickets/:id',
+    requireAuth(),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    validateRequest({ params: idParamSchema }),
+    controller.getTicketForSale
+  );
+
+  // POST /api/v1/vendors/me/withdrawals (Page 4 — Demander un retrait)
+  router.post(
+    '/me/withdrawals',
+    requireAuth(),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    validateRequest({ body: requestWithdrawalSchema }),
+    controller.requestWithdrawal
+  );
+
+  // GET /api/v1/vendors/me/withdrawals (Page 4 — Historique des retraits)
+  router.get(
+    '/me/withdrawals',
+    requireAuth(),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    controller.getMyWithdrawals
+  );
+
+  // GET /api/v1/vendors/me/balance (Page 4 — Solde détaillé)
+  router.get(
+    '/me/balance',
+    requireAuth(),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    controller.getMyBalance
+  );
+
+  // 3. LISTE & CRÉATION DES VENDEURS
   // GET /api/v1/vendors (Super Admin, Admin & Vendeur cloisonné)
   router.get(
     '/',
@@ -73,7 +163,7 @@ export const createVendorRouter = (
     controller.createVendor
   );
 
-  // 3. ACTIONS INDIVIDUELLES SUR UN VENDEUR
+  // 4. ACTIONS INDIVIDUELLES SUR UN VENDEUR
   // POST /api/v1/vendors/:id/invite (Générer / Renvoyer une invitation)
   router.post(
     '/:id/invite',

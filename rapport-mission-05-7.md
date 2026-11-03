@@ -115,3 +115,4 @@ L'Administrateur Opérationnel dispose de tous les leviers nécessaires à la ge
 1. **Déploiement Staging / Préproduction** : Déployer le backend sur Cloud Run ou VPS Ubuntu pour valider l'activation réelle du module WireGuard kernel Linux (`wg-quick`).
 2. **Synchronisation MikroTik Réelle** : Lorsque l'accès physique ou VPN au premier routeur MikroTik sera validé, tester la synchronisation directe via RouterOS API binaire sur port 8728.
 3. **Paiement Mobile Money en Ligne** : Poursuivre avec le module client d'achat direct de tickets via agrégateur Mobile Money (MTN MoMo / Moov Money / Celtiis Cash).
+

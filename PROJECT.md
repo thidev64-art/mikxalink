@@ -1,25 +1,21 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.22 — Audit fonctionnel de bout en bout et validation stricte des rôles TikWiFi (Post-Mission 05.7)
-**Statut :** Plateforme entièrement opérationnelle et auditée de bout en bout sur les 3 profils (Vendeur, Admin Opérationnel, Super Admin) :
-1. **Validation E2E du Parcours Vendeur & Sécurité Clerk :**
-   - Parcours complet en 10 étapes validé par tests d'intégration automatisés : création, association POS, invitation, vérification publique, liaison Clerk atomique et accès tableau de bord.
-   - Validation stricte de concordance d'email : rejet immédiat (403 Forbidden) en cas de discordance entre l'email invité et le compte Clerk authentifié.
-   - Validation de tous les cas limites : jeton expiré (> 7 jours), jeton révoqué, jeton déjà consommé (409 Conflict), compte suspendu et jeton inconnu.
-   - Isolation multi-tenant stricte : interdiction de consulter les tickets d'un autre vendeur, de falsifier le paramètre `vendorId` ou de déclarer un écart sur un lot tiers.
-2. **Audit des Interfaces & Élimination des Points de Friction :**
-   - Correction définitive de l'erreur d'affichage `pendingCount` sur le tableau de bord opérationnel (`AdminOverviewPage.tsx`) et encapsulation sous `ErrorBoundary`.
-   - Augmentation du plafond de pagination (`limit=1000`) sur la consultation et l'impression des tickets par lot (`PrintableTicketsSheet`) éliminant l'erreur 400 Bad Request.
-   - Routage propre des demandes de retour de tickets invendus vendeur vers le mécanisme de déclaration d'écart (`POST /discrepancies`), évitant le rejet 403 Forbidden de l'action de clôture directe réservée à l'administrateur.
-3. **Audit de Sécurité WireGuard & Registre des Incidents :**
-   - Vérification de non-fuite des clés privées X25519 : les secrets ne sont jamais stockés dans l'entité pair ni exposés dans les listings d'API.
-   - Statut honnête du service VPN (`unavailable` hors hôtes Linux, aucun faux état "connecté").
-   - Cycle complet du registre des incidents (`open` -> `investigating` -> `resolved` -> `closed`) avec traçabilité d'audit.
-4. **Validation Qualité Globale :**
-   - Build frontend Vite 100% vert (`tsc -b && vite build` terminé avec succès).
-   - Build backend TypeScript 100% vert (`tsc` avec zéro erreur).
-   - 445 tests unitaires et d'intégration Vitest réussis sur 445 (100% succès sur 33 suites de tests, dont 11 nouveaux tests d'audit E2E).
-   - Serveurs locaux actifs sur `http://localhost:3000` (frontend) et `http://localhost:5000` (backend).
+**Version :** 2.23 — Refonte Fonctionnelle et Finalisation de l'Espace Vendeur (Post-Mission 05.8)
+**Statut :** Plateforme entièrement opérationnelle avec un Espace Vendeur dédié, mobile-first et commercial :
+1. **Refonte Fonctionnelle Complète de l'Espace Vendeur :**
+   - Élimination intégrale du jargon réseau et des informations MikroTik/VPN/routes API des interfaces vendeur.
+   - **Page 1 — Accueil :** Tableau de bord commercial mobile-first avec solde des commissions disponibles, retraits en attente, gains du jour, volume de tickets disponibles et consommés, 4 boutons d'action rapide tactiles et flux d'activité récente.
+   - **Page 2 — Mon Point de Vente :** Consultation claire du kiosque ou point de vente physique assigné, de la zone Wi-Fi couverte, et du récapitulatif des lots physiques approvisionnés avec compteurs de tickets. Droits de modification réservés à l'administrateur.
+   - **Page 3 — Mes Tickets :** Inventaire des tickets physiques avec filtres d'état (`available`, `active`, `sold`, `expired`), recherche par code, pagination, et flux "Vendre un ticket" affichant en gros caractères lisibles le code, le mot de passe, le prix à encaisser et les instructions de connexion client.
+   - **Règle métier stricte préservée :** La remise ou consultation du code n'altère pas l'état comptable ; la vente physique est uniquement validée lors de la première connexion Hotspot réussie du client.
+   - **Page 4 — Mes Commissions :** Solde financier calculé en temps réel, bouton "Demander un Retrait" Mobile Money avec validation du solde, choix de l'opérateur (MTN MoMo, Moov Money, Celtiis Cash, Wave), et historique des retraits avec statut (`pending`, `approved`, `rejected`, `paid`).
+2. **Module d'Administration des Retraits Vendeurs :**
+   - Intégration dans l'espace administration (`/admin/commissions` & `/api/v1/admin/withdrawals`).
+   - Filtrage des demandes par statut, approbation en un clic, rejet motivé avec réintégration immédiate au solde du vendeur, et confirmation du règlement effectif avec saisie obligatoire de la référence de transaction Mobile Money et protection contre les doubles paiements (idempotence).
+3. **Validation Qualité Globale :**
+   - 454 tests unitaires et d'intégration Vitest réussis sur 454 (100% de réussite sur 34 suites de tests).
+   - Compilation TypeScript backend et build frontend Vite 100% verts sans aucune erreur.
+   - Serveurs locaux en fonctionnement sur `http://localhost:3000` (frontend) et `http://localhost:5000` (backend).
 **Document de référence principal pour Antigravity**
 
 ---

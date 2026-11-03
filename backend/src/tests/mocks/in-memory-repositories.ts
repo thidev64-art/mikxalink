@@ -15,6 +15,7 @@ import {
   IIdempotencyRepository,
   IUniqueLockRepository,
   IIncidentRepository,
+  IWithdrawalRepository,
   ITransactionRunner,
   PaginatedResult,
 } from '../../repositories/interfaces/repository.interfaces';
@@ -36,6 +37,8 @@ import {
   IncidentEntity,
   IncidentStatus,
   IncidentCategory,
+  WithdrawalEntity,
+  WithdrawalStatus,
 } from '../../domain/types';
 import { generateEntityId } from '../../domain/utils/id-generator';
 import { sanitizeForAudit } from '../../domain/utils/security.utils';
@@ -627,3 +630,21 @@ export class InMemoryIncidentRepository
     return Array.from(this.items.values()).filter((i) => i.category === category);
   }
 }
+
+export class InMemoryWithdrawalRepository
+  extends InMemoryBaseRepository<WithdrawalEntity>
+  implements IWithdrawalRepository
+{
+  async findByVendorId(vendorId: string): Promise<WithdrawalEntity[]> {
+    return Array.from(this.items.values()).filter((w) => w.vendorId === vendorId);
+  }
+
+  async findByStatus(status: WithdrawalStatus): Promise<WithdrawalEntity[]> {
+    return Array.from(this.items.values()).filter((w) => w.status === status);
+  }
+
+  async findByReference(reference: string): Promise<WithdrawalEntity | null> {
+    return Array.from(this.items.values()).find((w) => w.reference === reference) || null;
+  }
+}
+

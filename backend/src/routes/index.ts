@@ -10,6 +10,7 @@ import { dashboardRoutes } from './dashboard.routes';
 import { routerRoutes } from './router.routes';
 import { incidentRoutes } from './incident.routes';
 import { wireguardRoutes } from './wireguard.routes';
+import { withdrawalRoutes } from './withdrawal.routes';
 
 const apiRouter = Router();
 
@@ -45,5 +46,8 @@ apiRouter.use('/admin/incidents', incidentRoutes);
 
 // Module WireGuard VPN /api/v1/admin/wireguard
 apiRouter.use('/admin/wireguard', wireguardRoutes);
+
+// Demandes de retraits vendeurs /api/v1/admin/withdrawals
+apiRouter.use('/admin/withdrawals', withdrawalRoutes);
 
 export const v1Router = apiRouter;

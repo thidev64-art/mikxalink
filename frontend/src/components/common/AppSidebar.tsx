@@ -110,11 +110,10 @@ const adminSections: NavSection[] = [
 // ---------------------------------------------------------------------------
 const vendorSections: NavSection[] = [
   {
-    title: 'Espace Vente',
+    title: 'Activité Commerciale',
     items: [
-      { name: 'Accueil & Ventes', href: '/vendor/dashboard', icon: DashboardIcon },
-      { name: 'Mes Points de Vente', href: '/vendor/points-of-sale', icon: PosIcon },
-      { name: 'Mes Lots de Tickets', href: '/vendor/batches', icon: BatchIcon },
+      { name: 'Accueil', href: '/vendor/dashboard', icon: DashboardIcon },
+      { name: 'Mon Point de Vente', href: '/vendor/points-of-sale', icon: PosIcon },
       { name: 'Mes Tickets', href: '/vendor/tickets', icon: TicketIcon },
       { name: 'Mes Commissions', href: '/vendor/commissions', icon: CommissionIcon },
     ],
@@ -123,7 +122,7 @@ const vendorSections: NavSection[] = [
     title: 'Support & Compte',
     items: [
       { name: 'Déclarer un Écart', href: '/vendor/discrepancies', icon: AlertCircle },
-      { name: 'Mon Profil Vendeur', href: '/vendor/profile', icon: User },
+      { name: 'Mon Profil', href: '/vendor/profile', icon: User },
     ],
   },
 ];

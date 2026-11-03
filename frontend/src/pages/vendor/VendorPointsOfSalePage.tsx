@@ -1,22 +1,32 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { PosIcon, RefreshIcon, WifiZoneIcon, SearchIcon } from '@/components/icons';
-import { infrastructureService, PointOfSaleItem } from '@/services/infrastructureService';
+import {
+  PosIcon,
+  RefreshIcon,
+  WifiZoneIcon,
+  TicketIcon,
+  BatchIcon,
+  ArrowRightIcon,
+  WarningIcon,
+} from '@/components/icons';
+import { vendorService, VendorPointOfSaleData } from '@/services/vendorService';
 
 export function VendorPointsOfSalePage(): React.JSX.Element {
-  const [pointsOfSale, setPointsOfSale] = useState<PointOfSaleItem[]>([]);
+  const [pointsOfSale, setPointsOfSale] = useState<VendorPointOfSaleData[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   const fetchPointsOfSale = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
-      const data = await infrastructureService.listPointsOfSale();
+      const data = await vendorService.getPointsOfSale();
       setPointsOfSale(data);
-    } catch {
-      setPointsOfSale([]);
+    } catch (err: any) {
+      setError(err?.message || 'Erreur lors du chargement de votre point de vente');
     } finally {
       setLoading(false);
     }
@@ -26,26 +36,17 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
     fetchPointsOfSale();
   }, [fetchPointsOfSale]);
 
-  const filteredPOS = pointsOfSale.filter((pos) => {
-    const q = searchQuery.toLowerCase();
-    return (
-      searchQuery === '' ||
-      pos.name.toLowerCase().includes(q) ||
-      pos.location.city.toLowerCase().includes(q) ||
-      pos.location.address.toLowerCase().includes(q)
-    );
-  });
-
   return (
-    <div className="space-y-5">
+    <div className="space-y-6 max-w-6xl mx-auto">
+      {/* En-tête */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <PosIcon className="w-5 h-5 sm:w-6 sm:h-6 text-yellow-500" />
-            Mes Points de Vente Assignés
+            <PosIcon className="w-6 h-6 text-yellow-500" />
+            Mon Point de Vente
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Lieux physiques où vous êtes autorisé à commercialiser et distribuer des tickets Wi-Fi.
+          <p className="text-xs text-slate-500 mt-1">
+            Informations sur votre kiosque de vente, zone de couverture Wi-Fi et stock de lots assignés.
           </p>
         </div>
 
@@ -54,79 +55,180 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
           size="sm"
           onClick={fetchPointsOfSale}
           disabled={loading}
-          className="text-xs self-start sm:self-auto"
+          className="self-start sm:self-auto text-xs"
         >
           <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
           Actualiser
         </Button>
       </div>
 
-      <div className="flex items-center justify-between bg-white p-3 rounded-xl border border-slate-200">
-        <div className="relative w-full sm:w-72">
-          <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Rechercher nom, ville, adresse..."
-            className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400"
-          />
-        </div>
-        <span className="text-xs text-slate-500 font-medium">
-          {filteredPOS.length} point{filteredPOS.length > 1 ? 's' : ''} de vente
+      {/* Note d'information rôle */}
+      <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-2.5">
+        <WifiZoneIcon className="w-4 h-4 text-blue-600 shrink-0" />
+        <span>
+          Les modifications structurelles (adresse, affectation de zone ou statut) sont gérées par votre administrateur TikWiFi.
         </span>
       </div>
 
+      {error && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <WarningIcon className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button size="sm" variant="outline" onClick={fetchPointsOfSale}>
+            Réessayer
+          </Button>
+        </div>
+      )}
+
       {loading ? (
-        <div className="text-center py-12 text-slate-400 text-xs">
-          <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
-          Chargement de vos points de vente...
+        <div className="py-12 text-center text-xs text-slate-400">
+          Chargement des informations du point de vente...
         </div>
-      ) : filteredPOS.length === 0 ? (
-        <div className="text-center py-12 bg-white border border-slate-200 rounded-xl">
-          <PosIcon className="w-10 h-10 mx-auto mb-2 text-slate-300" />
-          <p className="text-sm font-semibold text-slate-700">Aucun point de vente assigné</p>
-          <p className="text-xs text-slate-400 mt-1">
-            Contactez votre administrateur pour l'affectation à un point de distribution.
+      ) : pointsOfSale.length === 0 ? (
+        <Card className="p-8 text-center bg-white border border-slate-200">
+          <PosIcon className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+          <h3 className="text-sm font-bold text-slate-800">Aucun point de vente rattaché</h3>
+          <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+            Votre compte vendeur n'est actuellement associé à aucun kiosque ou point de distribution. Veuillez contacter votre administrateur pour l'attribution.
           </p>
-        </div>
+        </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredPOS.map((pos) => (
-            <Card key={pos.id} className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-              <div>
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-yellow-100 text-yellow-700 flex items-center justify-center font-bold">
-                      <PosIcon className="w-5 h-5" />
+        <div className="space-y-6">
+          {pointsOfSale.map((pos) => (
+            <div key={pos.id} className="space-y-4">
+              {/* Carte Principale du Point de Vente */}
+              <Card className="p-6 bg-white border border-slate-200 shadow-sm">
+                <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-4 border-b border-slate-100">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-lg font-bold text-slate-900">{pos.name}</h2>
+                      <Badge variant={pos.status === 'active' ? 'success' : 'warning'} size="sm">
+                        {pos.status === 'active' ? 'Opérationnel' : pos.status}
+                      </Badge>
                     </div>
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900">{pos.name}</h3>
-                      <span className="text-xs text-slate-400 font-mono">ID: {pos.id.slice(-8)}</span>
-                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {pos.location.address} • <span className="font-semibold text-slate-700">{pos.location.city}</span>
+                      {pos.location.neighborhood ? ` (${pos.location.neighborhood})` : ''}
+                    </p>
                   </div>
-                  <Badge variant={pos.status === 'active' ? 'success' : 'outline'}>
-                    {pos.status === 'active' ? 'Actif' : 'Inactif'}
-                  </Badge>
+
+                  <div className="flex items-center gap-3">
+                    <Link to="/vendor/tickets">
+                      <Button size="sm" className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs">
+                        <TicketIcon className="w-3.5 h-3.5 mr-1" />
+                        Gérer les Tickets
+                      </Button>
+                    </Link>
+                  </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-100 space-y-2 text-xs text-slate-600">
-                  <div className="flex items-center gap-2">
-                    <WifiZoneIcon className="w-4 h-4 text-slate-400 shrink-0" />
-                    <span>Zone Wi-Fi : <strong className="text-slate-800">{pos.zoneId}</strong></span>
+                {/* Métriques Commerciales du Point de Vente */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-4">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                    <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+                      Lots en Vente
+                    </span>
+                    <span className="text-xl font-black text-slate-900 mt-1 block">
+                      {pos.batchesCount}
+                    </span>
+                    <span className="text-[10px] text-slate-400">approvisionnés</span>
                   </div>
-                  <div className="flex items-start gap-2">
-                    <span className="text-slate-400 shrink-0">📍</span>
-                    <span>{pos.location.address}, <strong>{pos.location.city}</strong></span>
+
+                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-100">
+                    <span className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider block">
+                      Tickets Disponibles
+                    </span>
+                    <span className="text-xl font-black text-emerald-700 mt-1 block">
+                      {pos.ticketsAvailableCount.toLocaleString('fr-FR')}
+                    </span>
+                    <span className="text-[10px] text-emerald-600">prêts à la remise client</span>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-100 col-span-2 sm:col-span-1">
+                    <span className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider block">
+                      Tickets Consommés
+                    </span>
+                    <span className="text-xl font-black text-blue-700 mt-1 block">
+                      {pos.ticketsSoldCount.toLocaleString('fr-FR')}
+                    </span>
+                    <span className="text-[10px] text-blue-600">activés sur Hotspot</span>
                   </div>
                 </div>
-              </div>
-            </Card>
+              </Card>
+
+              {/* Récapitulatif des Lots Assignés */}
+              <Card className="p-5 bg-white border border-slate-200 shadow-sm">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+                  <div className="flex items-center gap-2">
+                    <BatchIcon className="w-4 h-4 text-yellow-600" />
+                    <h3 className="text-sm font-bold text-slate-900">Lots de Tickets Attribués</h3>
+                  </div>
+                  <span className="text-xs text-slate-400 font-medium">{pos.batches.length} lot(s)</span>
+                </div>
+
+                {pos.batches.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-slate-400">
+                    Aucun lot attribué à ce point de vente.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-500 uppercase font-semibold">
+                        <tr>
+                          <th className="py-2.5 px-3">Numéro du Lot</th>
+                          <th className="py-2.5 px-3">Forfait</th>
+                          <th className="py-2.5 px-3">Quantité</th>
+                          <th className="py-2.5 px-3">Prix Unitaire</th>
+                          <th className="py-2.5 px-3">Statut</th>
+                          <th className="py-2.5 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pos.batches.map((b) => (
+                          <tr key={b.id} className="hover:bg-slate-50/50">
+                            <td className="py-3 px-3 font-mono font-bold text-slate-900">
+                              {b.batchNumber}
+                            </td>
+                            <td className="py-3 px-3 font-medium text-slate-700">{b.planName}</td>
+                            <td className="py-3 px-3 font-semibold text-slate-900">{b.quantity} coupons</td>
+                            <td className="py-3 px-3 font-bold text-yellow-700">
+                              {b.unitPriceXOF.toLocaleString('fr-FR')} FCFA
+                            </td>
+                            <td className="py-3 px-3">
+                              <Badge
+                                variant={
+                                  b.status === 'assigned'
+                                    ? 'success'
+                                    : b.status === 'closed'
+                                    ? 'outline'
+                                    : 'warning'
+                                }
+                                size="sm"
+                              >
+                                {b.status === 'assigned' ? 'En Vente' : b.status}
+                              </Badge>
+                            </td>
+                            <td className="py-3 px-3 text-right">
+                              <Link
+                                to={`/vendor/tickets?batchId=${b.id}`}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-yellow-600 hover:text-yellow-700"
+                              >
+                                Voir tickets <ArrowRightIcon className="w-3 h-3" />
+                              </Link>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            </div>
           ))}
         </div>
       )}
     </div>
   );
 }
-export default VendorPointsOfSalePage;
-
