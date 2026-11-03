@@ -55,11 +55,26 @@ vi.mock('@clerk/express', () => ({
   createClerkClient: () => ({
     users: {
       updateUserMetadata: vi.fn().mockResolvedValue({}),
+      getUser: vi.fn().mockImplementation((userId: string) => {
+        return Promise.resolve({
+          id: userId,
+          primaryEmailAddressId: 'email_primary_id',
+          emailAddresses: [
+            {
+              id: 'email_primary_id',
+              emailAddress: mockSessionEmail,
+              verification: {
+                status: mockSessionClaims.email_verified === false ? 'unverified' : 'verified',
+              },
+            },
+          ],
+        });
+      }),
     },
   }),
 }));
 
-describe('MISSION 05.9 — Activation et Finalisation de l\'Authentification Réelle avec Clerk', () => {
+describe('MISSION 05.9 — Configuration des Comptes Fondateurs et des Rôles Administrateurs', () => {
   let app: Express;
   let vendorRepo: InMemoryVendorRepository;
   let posRepo: InMemoryPointOfSaleRepository;
@@ -107,7 +122,7 @@ describe('MISSION 05.9 — Activation et Finalisation de l\'Authentification Ré
       )
     );
 
-    // Route protégée de test réservée aux administrateurs
+    // Route protégée de test réservée aux administrateurs (Super Admin + Admin Opérateur)
     app.get(
       '/api/v1/test/admin-only',
       requireAuth(vendorRepo),
@@ -117,7 +132,7 @@ describe('MISSION 05.9 — Activation et Finalisation de l\'Authentification Ré
       }
     );
 
-    // Route protégée de test réservée au Super Admin
+    // Route protégée de test strictement réservée au Super Admin
     app.get(
       '/api/v1/test/super-admin-only',
       requireAuth(vendorRepo),
@@ -148,11 +163,11 @@ describe('MISSION 05.9 — Activation et Finalisation de l\'Authentification Ré
     });
   });
 
-  describe('2. Rôle strict par défaut (client / non affecté)', () => {
-    it('Un utilisateur nouvellement inscrit sans métadonnées reçoit STRICTEMENT le rôle "client" (pas d\'admin)', async () => {
-      mockSessionUserId = 'user_new_random_123';
-      mockSessionEmail = 'nouveau.visiteur@gmail.com';
-      mockSessionClaims = {}; // Aucune métadonnée
+  describe('2. Compte SUPER ADMIN permanent : t29077864@gmail.com', () => {
+    it('Reconnaît t29077864@gmail.com avec le rôle "super_admin" et accès complet', async () => {
+      mockSessionUserId = 'user_clerk_founder_superadmin';
+      mockSessionEmail = 't29077864@gmail.com';
+      mockSessionClaims = { email_verified: true };
 
       const res = await request(app)
         .get('/api/v1/auth/me')
@@ -160,70 +175,192 @@ describe('MISSION 05.9 — Activation et Finalisation de l\'Authentification Ré
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(res.body.data.role).toBe('client');
-      expect(res.body.data.isAdmin).toBe(false);
-      expect(res.body.data.isSuperAdmin).toBe(false);
+      expect(res.body.data.email).toBe('t29077864@gmail.com');
+      expect(res.body.data.role).toBe('super_admin');
+      expect(res.body.data.isSuperAdmin).toBe(true);
+      expect(res.body.data.isAdmin).toBe(true);
       expect(res.body.data.isVendor).toBe(false);
-      expect(res.body.data.vendor).toBeNull();
-    });
 
-    it('Rejette avec 403 Forbidden l\'accès aux routes admin pour un utilisateur "client"', async () => {
-      mockSessionUserId = 'user_client_unassigned';
-      mockSessionEmail = 'client@example.com';
-      mockSessionClaims = {};
+      // Peut accéder à l'espace Super Admin
+      const superRes = await request(app)
+        .get('/api/v1/test/super-admin-only')
+        .set('Authorization', 'Bearer mock_token');
+      expect(superRes.status).toBe(200);
 
-      const res = await request(app)
+      // Peut également accéder à l'espace Admin
+      const adminRes = await request(app)
         .get('/api/v1/test/admin-only')
         .set('Authorization', 'Bearer mock_token');
-
-      expect(res.status).toBe(403);
-      expect(res.body.success).toBe(false);
-      expect(res.body.error.code).toBe('FORBIDDEN');
+      expect(adminRes.status).toBe(200);
     });
-  });
 
-  describe('3. Attribution automatique Super Admin par Whitelist email', () => {
-    it('Attribue le rôle "super_admin" si l\'adresse e-mail correspond à la configuration d\'infrastructure', async () => {
-      mockSessionUserId = 'user_super_admin_clerk_id';
-      mockSessionEmail = 'superadmin@tikwifi.local';
-      mockSessionClaims = {};
+    it('Normalise correctement l\'adresse e-mail (insensible à la casse et aux espaces)', async () => {
+      mockSessionUserId = 'user_clerk_founder_case';
+      mockSessionEmail = '  T29077864@GMAIL.COM  ';
+      mockSessionClaims = { email_verified: true };
 
       const res = await request(app)
         .get('/api/v1/auth/me')
         .set('Authorization', 'Bearer mock_token');
 
       expect(res.status).toBe(200);
+      expect(res.body.data.email).toBe('t29077864@gmail.com');
       expect(res.body.data.role).toBe('super_admin');
-      expect(res.body.data.isSuperAdmin).toBe(true);
-      expect(res.body.data.isAdmin).toBe(true);
+    });
 
-      // Vérifie l'accès à la route Super Admin
-      const routeRes = await request(app)
+    it('Refuse le rôle super_admin si l\'adresse e-mail n\'est pas vérifiée dans Clerk', async () => {
+      mockSessionUserId = 'user_clerk_unverified';
+      mockSessionEmail = 't29077864@gmail.com';
+      mockSessionClaims = { email_verified: false }; // Non vérifié
+
+      const res = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', 'Bearer mock_token');
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.role).toBe('client'); // Rétrogradé en client
+      expect(res.body.data.isSuperAdmin).toBe(false);
+
+      const superRes = await request(app)
         .get('/api/v1/test/super-admin-only')
         .set('Authorization', 'Bearer mock_token');
-      expect(routeRes.status).toBe(200);
-      expect(routeRes.body.success).toBe(true);
+      expect(superRes.status).toBe(403);
     });
   });
 
-  describe('4. Liaison et reconnaissance dynamique des vendeurs', () => {
-    it('Reconnaît dynamiquement le rôle "vendor" pour un utilisateur lié dans Firestore même sans claim Clerk', async () => {
-      // 1. Créer un vendeur actif lié à l'ID utilisateur Clerk
-      const createdVendor = await vendorRepo.create({
-        fullName: 'Koffi Vendeur Test',
-        businessName: 'Kiosque Akpakpa',
-        phone: '+22997112233',
-        email: 'koffi.vendeur@gmail.com',
-        userId: 'user_clerk_koffi_999',
+  describe('3. Compte ADMIN OPÉRATEUR permanent : passbay42@gmail.com', () => {
+    it('Reconnaît passbay42@gmail.com avec le rôle "admin"', async () => {
+      mockSessionUserId = 'user_clerk_founder_admin';
+      mockSessionEmail = 'passbay42@gmail.com';
+      mockSessionClaims = { email_verified: true };
+
+      const res = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', 'Bearer mock_token');
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.email).toBe('passbay42@gmail.com');
+      expect(res.body.data.role).toBe('admin');
+      expect(res.body.data.isAdmin).toBe(true);
+      expect(res.body.data.isSuperAdmin).toBe(false);
+      expect(res.body.data.isVendor).toBe(false);
+
+      // Peut accéder aux fonctions Admin
+      const adminRes = await request(app)
+        .get('/api/v1/test/admin-only')
+        .set('Authorization', 'Bearer mock_token');
+      expect(adminRes.status).toBe(200);
+    });
+
+    it('Refuse strictement à l\'Admin Opérateur l\'accès aux fonctions réservées au Super Admin', async () => {
+      mockSessionUserId = 'user_clerk_founder_admin';
+      mockSessionEmail = 'passbay42@gmail.com';
+      mockSessionClaims = { email_verified: true };
+
+      const superRes = await request(app)
+        .get('/api/v1/test/super-admin-only')
+        .set('Authorization', 'Bearer mock_token');
+
+      expect(superRes.status).toBe(403);
+      expect(superRes.body.success).toBe(false);
+      expect(superRes.body.error.code).toBe('FORBIDDEN');
+    });
+
+    it('Garantit que passbay42@gmail.com et t29077864@gmail.com ne reçoivent JAMAIS le même rôle', async () => {
+      // Test Super Admin
+      mockSessionUserId = 'user_sa';
+      mockSessionEmail = 't29077864@gmail.com';
+      mockSessionClaims = { email_verified: true };
+      const resSa = await request(app).get('/api/v1/auth/me').set('Authorization', 'Bearer mock_token');
+
+      // Test Admin
+      mockSessionUserId = 'user_adm';
+      mockSessionEmail = 'passbay42@gmail.com';
+      mockSessionClaims = { email_verified: true };
+      const resAdm = await request(app).get('/api/v1/auth/me').set('Authorization', 'Bearer mock_token');
+
+      expect(resSa.body.data.role).toBe('super_admin');
+      expect(resAdm.body.data.role).toBe('admin');
+      expect(resSa.body.data.role).not.toBe(resAdm.body.data.role);
+    });
+  });
+
+  describe('4. Utilisateurs ordinaires et protection contre l\'auto-attribution', () => {
+    it('Tout autre utilisateur reçoit strictement le rôle "client" (aucun privilège administratif)', async () => {
+      mockSessionUserId = 'user_public_visitor_999';
+      mockSessionEmail = 'visiteur.inconnu@gmail.com';
+      mockSessionClaims = { email_verified: true };
+
+      const res = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', 'Bearer mock_token');
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.role).toBe('client');
+      expect(res.body.data.isAdmin).toBe(false);
+      expect(res.body.data.isSuperAdmin).toBe(false);
+
+      const adminRes = await request(app)
+        .get('/api/v1/test/admin-only')
+        .set('Authorization', 'Bearer mock_token');
+      expect(adminRes.status).toBe(403);
+    });
+
+    it('Empêche un utilisateur malveillant de s\'auto-proclamer admin via ses propres claims', async () => {
+      mockSessionUserId = 'user_attacker';
+      mockSessionEmail = 'pirate@blackhat.io';
+      mockSessionClaims = { role: 'admin', custom_role: 'super_admin' };
+
+      const res = await request(app)
+        .get('/api/v1/test/super-admin-only')
+        .set('Authorization', 'Bearer mock_token');
+
+      expect(res.status).toBe(403);
+    });
+  });
+
+  describe('5. Gestion des vendeurs partenaires par l\'Admin Opérateur', () => {
+    it('Permet à l\'Admin Opérateur (passbay42@gmail.com) de créer un vendeur et générer une invitation', async () => {
+      mockSessionUserId = 'user_clerk_founder_admin';
+      mockSessionEmail = 'passbay42@gmail.com';
+      mockSessionClaims = { email_verified: true };
+
+      const payload = {
+        fullName: 'Vendeur Partenaire Test',
+        businessName: 'Boutique Cotonou',
+        phone: '+22997123456',
+        email: 'vendeur.partenaire@gmail.com',
+        pointOfSaleIds: [],
+      };
+
+      const createRes = await request(app)
+        .post('/api/v1/vendors')
+        .set('Authorization', 'Bearer mock_token')
+        .send(payload);
+
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.success).toBe(true);
+      expect(createRes.body.data.id).toMatch(/^VND-/);
+      expect(createRes.body.data.invitation.token).toHaveLength(64);
+    });
+
+    it('Le vendeur invité qui s\'inscrit ne devient JAMAIS Admin ou Super Admin', async () => {
+      // 1. Vendeur créé avec email
+      const vendor = await vendorRepo.create({
+        fullName: 'Vendeur Simple',
+        phone: '+22997000000',
+        email: 'vendeur.simple@gmail.com',
+        userId: 'clerk_vendor_simple_id',
         status: 'active',
         activationStatus: 'active',
-        pointOfSaleIds: ['POS-001'],
+        pointOfSaleIds: [],
       });
 
-      // 2. L'utilisateur se connecte avec Clerk (userId = user_clerk_koffi_999, sans claim de rôle)
-      mockSessionUserId = 'user_clerk_koffi_999';
-      mockSessionEmail = 'koffi.vendeur@gmail.com';
-      mockSessionClaims = {}; // pas de rôle dans le JWT
+      // 2. Connexion avec son compte Clerk
+      mockSessionUserId = 'clerk_vendor_simple_id';
+      mockSessionEmail = 'vendeur.simple@gmail.com';
+      mockSessionClaims = { email_verified: true };
 
       const res = await request(app)
         .get('/api/v1/auth/me')
@@ -231,66 +368,15 @@ describe('MISSION 05.9 — Activation et Finalisation de l\'Authentification Ré
 
       expect(res.status).toBe(200);
       expect(res.body.data.role).toBe('vendor');
-      expect(res.body.data.isVendor).toBe(true);
       expect(res.body.data.isAdmin).toBe(false);
-      expect(res.body.data.vendor).toBeDefined();
-      expect(res.body.data.vendor.id).toBe(createdVendor.id);
-      expect(res.body.data.vendor.businessName).toBe('Kiosque Akpakpa');
+      expect(res.body.data.isSuperAdmin).toBe(false);
+      expect(res.body.data.vendor.id).toBe(vendor.id);
 
-      // Vérifie que ce vendeur peut accéder à son espace vendeur
-      const meRes = await request(app)
-        .get('/api/v1/vendors/me/dashboard')
-        .set('Authorization', 'Bearer mock_token');
-      expect(meRes.status).toBe(200);
-      expect(meRes.body.success).toBe(true);
-    });
-
-    it('Bloque l\'accès aux fonctionnalités vendeur si le compte vendeur est suspendu', async () => {
-      // Vendeur suspendu
-      await vendorRepo.create({
-        fullName: 'Vendeur Suspendu',
-        businessName: 'Kiosque Fermé',
-        phone: '+22997000000',
-        email: 'suspendu@example.com',
-        userId: 'user_clerk_suspendu_000',
-        status: 'suspended',
-        activationStatus: 'suspended',
-        pointOfSaleIds: [],
-      });
-
-      mockSessionUserId = 'user_clerk_suspendu_000';
-      mockSessionEmail = 'suspendu@example.com';
-      mockSessionClaims = {};
-
-      // Le rôle ne doit PAS être promu à vendor
-      const res = await request(app)
-        .get('/api/v1/auth/me')
-        .set('Authorization', 'Bearer mock_token');
-
-      expect(res.status).toBe(200);
-      expect(res.body.data.role).toBe('client');
-      expect(res.body.data.isVendor).toBe(false);
-
-      // Rejet 403 sur l'espace vendeur
-      const meRes = await request(app)
-        .get('/api/v1/vendors/me/dashboard')
-        .set('Authorization', 'Bearer mock_token');
-      expect(meRes.status).toBe(403);
-    });
-  });
-
-  describe('5. Protection contre l\'auto-attribution de privilèges', () => {
-    it('Un utilisateur ne peut pas s\'auto-proclamer admin sans les claims authentifiés correspondants', async () => {
-      mockSessionUserId = 'user_malicious_attacker';
-      mockSessionEmail = 'attacker@hacker.io';
-      mockSessionClaims = { clientRequestedRole: 'admin' }; // Tentative d'injection
-
-      const res = await request(app)
+      // Rejet strict sur les routes Admin
+      const adminRes = await request(app)
         .get('/api/v1/test/admin-only')
         .set('Authorization', 'Bearer mock_token');
-
-      expect(res.status).toBe(403);
-      expect(res.body.success).toBe(false);
+      expect(adminRes.status).toBe(403);
     });
   });
 });

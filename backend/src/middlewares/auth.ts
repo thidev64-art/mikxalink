@@ -12,6 +12,7 @@ export interface AuthenticatedUser {
   sessionId: string;
   role: UserRole;
   email?: string | null;
+  isEmailVerified?: boolean;
   claims: Record<string, unknown>;
 }
 
@@ -25,15 +26,44 @@ declare global {
   }
 }
 
+// Cache mémoire des identités Clerk pour optimiser la latence (TTL: 2 minutes)
+interface CachedIdentity {
+  email: string | null;
+  isVerified: boolean;
+  cachedAt: number;
+}
+const identityCache = new Map<string, CachedIdentity>();
+const CACHE_TTL_MS = 2 * 60 * 1000;
+
+function getSafeClerkClient() {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const clerkPkg = require('@clerk/express');
+    if (clerkPkg && typeof clerkPkg.createClerkClient === 'function' && env.CLERK_SECRET_KEY && env.CLERK_PUBLISHABLE_KEY) {
+      return clerkPkg.createClerkClient({
+        secretKey: env.CLERK_SECRET_KEY,
+        publishableKey: env.CLERK_PUBLISHABLE_KEY,
+      });
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
  * Middleware vérifiant l'authentification Clerk sur les routes protégées.
  * - Si Clerk n'est pas configuré : renvoie 503 Service Unavailable (aucun faux succès).
  * - Si le jeton est absent ou invalide : renvoie 401 Unauthorized.
- * - Résolution dynamique du rôle : email whitelist super_admin, claims Clerk, puis liaison vendeur Firestore.
+ * - Résolution dynamique du rôle avec contrôle strict d'email vérifié :
+ *   1. SUPER_ADMIN_EMAILS (t29077864@gmail.com) -> super_admin
+ *   2. ADMIN_EMAILS (passbay42@gmail.com) -> admin
+ *   3. Fiche Vendeur active Firestore -> vendor
+ *   4. Tout autre utilisateur -> strictement client (aucun privilège administratif par défaut).
  */
 export const requireAuth = (customVendorRepo?: IVendorRepository) => {
   return (req: Request, res: Response, next: NextFunction): void => {
-    // 0. Dérogation locale contrôlée (développement/tests)
+    // 0. Dérogation locale contrôlée (développement/tests automatisés)
     if (process.env.NODE_ENV !== 'production') {
       const authHeader = req.headers['authorization'];
       if (authHeader && authHeader.startsWith('Bearer dev_')) {
@@ -47,6 +77,7 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
             sessionId: `sess_dev_${role}`,
             role,
             email,
+            isEmailVerified: true,
             claims: { role, ...(email ? { email } : {}) },
           };
           return next();
@@ -69,7 +100,7 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
       secretKey: env.CLERK_SECRET_KEY,
     });
 
-    middleware(req, res, (err) => {
+    middleware(req, res, async (err) => {
       if (err) {
         return next(
           new UnauthorizedError('Accès non autorisé : jeton Clerk invalide ou expiré', {
@@ -86,23 +117,92 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
 
         const claims = (auth.sessionClaims as Record<string, unknown>) || {};
 
-        const email =
+        // Extraction de l'email depuis les claims JWT
+        let email =
           (claims.email as string) ||
           (claims.email_address as string) ||
           (claims.primary_email as string) ||
           ((claims.email_addresses as Array<{ email_address: string }>)?.[0]?.email_address) ||
           null;
 
+        let isEmailVerified = claims.email_verified !== false;
+
+        // Si l'e-mail n'est pas présent dans le jeton JWT (cas par défaut de Clerk sans template personnalisé),
+        // on interroge l'API Clerk Backend uniquement pour les véritables utilisateurs Clerk non-dev.
+        if (!email && !claims.role && !auth.userId.startsWith('usr_')) {
+          const cached = identityCache.get(auth.userId);
+          const now = Date.now();
+
+          if (cached && now - cached.cachedAt < CACHE_TTL_MS) {
+            email = cached.email;
+            isEmailVerified = cached.isVerified;
+          } else {
+            const safeClerk = getSafeClerkClient();
+            if (safeClerk && safeClerk.users && typeof safeClerk.users.getUser === 'function') {
+              try {
+                const clerkUser = await safeClerk.users.getUser(auth.userId);
+                if (clerkUser && clerkUser.emailAddresses && clerkUser.emailAddresses.length > 0) {
+                  const primary =
+                    clerkUser.emailAddresses.find((e: any) => e.id === clerkUser.primaryEmailAddressId) ||
+                    clerkUser.emailAddresses[0];
+
+                  if (primary) {
+                    email = primary.emailAddress;
+                    isEmailVerified = primary.verification?.status === 'verified';
+                    identityCache.set(auth.userId, {
+                      email,
+                      isVerified: isEmailVerified,
+                      cachedAt: now,
+                    });
+                  }
+                }
+              } catch (clerkFetchErr) {
+                // En cas d'erreur réseau Clerk, poursuivre avec les claims existants
+                // eslint-disable-next-line no-console
+                console.warn('[requireAuth] Impossible de récupérer l\'utilisateur via Clerk SDK:', clerkFetchErr);
+              }
+            }
+          }
+        }
+
+        const normalizedEmail = email ? email.trim().toLowerCase() : null;
+
+        // Whitelist Super Admin
         const superAdminList = (env.SUPER_ADMIN_EMAILS || '')
           .split(',')
           .map((e) => e.trim().toLowerCase())
           .filter(Boolean);
 
+        // Whitelist Admin Opérateur (exclusion stricte de toute adresse super admin pour éviter les doublons/conflits)
+        const adminList = (env.ADMIN_EMAILS || '')
+          .split(',')
+          .map((e) => e.trim().toLowerCase())
+          .filter((e) => !superAdminList.includes(e));
+
         let role: UserRole = 'client';
 
-        if (email && superAdminList.includes(email.toLowerCase())) {
-          role = 'super_admin';
-        } else if (
+        // RÈGLE 1 : SUPER ADMIN (uniquement si e-mail vérifié)
+        if (normalizedEmail && superAdminList.includes(normalizedEmail)) {
+          if (isEmailVerified) {
+            role = 'super_admin';
+          } else {
+            // eslint-disable-next-line no-console
+            console.warn(`[requireAuth] Adresse Super Admin détectée mais e-mail non vérifié (${normalizedEmail})`);
+            role = 'client';
+          }
+        }
+        // RÈGLE 2 : ADMIN OPÉRATEUR (uniquement si e-mail vérifié et distinct du Super Admin)
+        else if (normalizedEmail && adminList.includes(normalizedEmail)) {
+          if (isEmailVerified) {
+            role = 'admin';
+          } else {
+            // eslint-disable-next-line no-console
+            console.warn(`[requireAuth] Adresse Admin Opérateur détectée mais e-mail non vérifié (${normalizedEmail})`);
+            role = 'client';
+          }
+        }
+        // RÈGLE 3 : Métadonnées de rôle explicites Clerk (si configurées)
+        else if (
           claims.role &&
           ['super_admin', 'admin', 'vendor', 'client'].includes(claims.role as string)
         ) {
@@ -123,42 +223,35 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
           role = (claims.publicMetadata as Record<string, unknown>).role as UserRole;
         }
 
-        // Si le rôle n'est pas encore super_admin ou admin,
-        // vérifier si l'utilisateur Clerk est lié à un profil vendeur actif dans Firestore
+        // RÈGLE 4 : Vérification de la liaison vendeur dans Firestore si le compte n'est pas encore admin
         if (role === 'client' && customVendorRepo) {
-          customVendorRepo
-            .findByUserId(auth.userId)
-            .then((vendor) => {
-              if (vendor && vendor.status !== 'suspended' && vendor.activationStatus === 'active') {
-                role = 'vendor';
-              }
-              req.authenticatedUser = {
-                userId: auth.userId,
-                sessionId: auth.sessionId || '',
-                role,
-                email,
-                claims,
-              };
-              next();
-            })
-            .catch(() => {
-              req.authenticatedUser = {
-                userId: auth.userId,
-                sessionId: auth.sessionId || '',
-                role,
-                email,
-                claims,
-              };
-              next();
-            });
-          return;
+          try {
+            const vendor = await customVendorRepo.findByUserId(auth.userId);
+            if (vendor && vendor.status !== 'suspended' && vendor.activationStatus === 'active') {
+              role = 'vendor';
+            }
+          } catch (vendorLookupErr) {
+            // eslint-disable-next-line no-console
+            console.warn('[requireAuth] Erreur lors de la vérification de la fiche vendeur Firestore:', vendorLookupErr);
+          }
+        }
+
+        // Synchronisation asynchrone des métadonnées Clerk (publicMetadata) pour les administrateurs
+        if ((role === 'super_admin' || role === 'admin') && claims.role !== role) {
+          const safeClerk = getSafeClerkClient();
+          if (safeClerk && safeClerk.users && typeof safeClerk.users.updateUserMetadata === 'function') {
+            safeClerk.users.updateUserMetadata(auth.userId, {
+              publicMetadata: { role },
+            }).catch(() => {});
+          }
         }
 
         req.authenticatedUser = {
           userId: auth.userId,
           sessionId: auth.sessionId || '',
           role,
-          email,
+          email: normalizedEmail,
+          isEmailVerified,
           claims,
         };
 

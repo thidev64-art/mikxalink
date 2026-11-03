@@ -34,7 +34,13 @@ const envSchema = z.object({
   SUPER_ADMIN_EMAILS: z
     .string()
     .optional()
-    .default('superadmin@tikwifi.local,admin@tikwifi.local'),
+    .default('t29077864@gmail.com,superadmin@tikwifi.local'),
+
+  // Liste des adresses e-mail bénéficiant du rôle admin opérateur
+  ADMIN_EMAILS: z
+    .string()
+    .optional()
+    .default('passbay42@gmail.com,admin@tikwifi.local'),
 
   // Firebase Admin SDK (optionnel au démarrage si non configuré)
   FIREBASE_PROJECT_ID: z.string().optional(),

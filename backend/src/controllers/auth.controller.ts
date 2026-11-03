@@ -1,6 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
 import { IVendorRepository } from '../repositories/interfaces/repository.interfaces';
-import { getExecutionContext } from './context.helper';
 import { UserRole } from '../middlewares/auth';
 
 export interface AuthUserProfileResponse {
@@ -30,7 +29,6 @@ export class AuthController {
    */
   getMe = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const context = getExecutionContext(req);
       const authUser = req.authenticatedUser;
 
       if (!authUser || !authUser.userId || authUser.userId === 'anonymous') {
