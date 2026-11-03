@@ -1,20 +1,20 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.24 — Activation et Finalisation de l'Authentification Réelle avec Clerk (Post-Mission 05.9)
-**Statut :** Plateforme entièrement opérationnelle avec authentification Clerk réelle, sécurisation RBAC et suppression des mécanismes démo :
-1. **Authentification Réelle Clerk & Sécurisation RBAC :**
-   - Remplacement complet des mécanismes de connexion démo fictifs par le véritable composant officiel Clerk `<SignIn />` et `<SignUp />`.
-   - Élimination intégrale de `sessionStorage.tikwifi_dev_user` comme source de vérité.
-   - Fourniture automatique du jeton Bearer Clerk à l'API REST backend via `apiClient.setTokenProvider`.
-   - Protection stricte contre l'auto-attribution de privilèges : tout nouvel utilisateur inscrit reçoit par défaut le rôle `client` (aucun accès par défaut à `admin` ou `super_admin`).
-2. **Gestion des Identités et des Rôles :**
-   - Nouvel endpoint `/api/v1/auth/me` validant le jeton Clerk et renvoyant le profil consolidé avec le rôle exact et les données vendeur Firestore.
-   - Résolution dynamique des rôles : whitelist email `SUPER_ADMIN_EMAILS` pour le Super Admin, claims Clerk pour l'Admin, et reconnaissance automatique des vendeurs associés dans Firestore (`vendor.userId === auth.userId`).
-   - Synchronisation automatique des métadonnées publiques Clerk (`role: 'vendor'`) lors de l'acceptation d'une invitation vendeur.
-   - Nouvel écran d'accueil et d'attente `/unassigned` (`UnassignedAccountPage`) pour les comptes clients sans rôle opérationnel, avec formulaire de saisie de jeton d'invitation vendeur.
+**Version :** 2.25 — Configuration des Comptes Fondateurs et des Rôles Administrateurs (Post-Mission 05.9b)
+**Statut :** Plateforme entièrement opérationnelle avec configuration backend stricte des comptes fondateurs permanents et authentification Clerk réelle :
+1. **Comptes Fondateurs Permanents Définis Exclusivement Côté Backend :**
+   - **Super Admin :** `t29077864@gmail.com` (attribué via `SUPER_ADMIN_EMAILS`, accès complet système, audit, wireguard, configuration).
+   - **Admin Opérateur :** `passbay42@gmail.com` (attribué via `ADMIN_EMAILS`, gestion opérationnelle complète : vendeurs, points de vente, lots, forfaits, encaissements, réconciliation, retraits).
+   - **Séparation Stricte et Disjointe :** Les listes d'emails sont mutuellement exclusives ; l'Admin Opérateur ne peut en aucun cas recevoir le rôle Super Admin ni accéder aux routes réservées `/super-admin/*` (rejet strict HTTP 403 Forbidden).
+   - **Vérification Obligatoire de l'Email :** Aucun rôle privilégié n'est accordé si l'adresse e-mail n'a pas le statut vérifié (`isEmailVerified === true`).
+   - **Cloisonnement des Rôles :** Tout autre utilisateur reçoit strictement le rôle `client` (aucun privilège administratif). Les vendeurs partenaires activés via invitation conservent strictement leur rôle `vendor`.
+2. **Authentification Réelle Clerk & Persistance :**
+   - Utilisation du SDK officiel Clerk (`@clerk/express`, composant React `<SignIn />` et `<SignUp />`).
+   - Cache d'identité en mémoire (TTL: 2 minutes) pour optimiser la latence de vérification des utilisateurs Clerk.
+   - Redirection automatique selon le rôle : Super Admin -> `/super-admin/dashboard`, Admin Opérateur -> `/admin/dashboard`, Vendeur -> `/vendor/dashboard`, Client/Non-assigné -> `/unassigned`.
 3. **Validation Qualité Globale :**
-   - 462 tests unitaires et d'intégration Vitest réussis sur 462 (100% de réussite sur 35 suites de tests).
-   - Compilation TypeScript backend et build frontend Vite 100% verts sans aucune erreur.
+   - 466 tests unitaires et d'intégration Vitest réussis sur 466 (100% de réussite sur 35 suites de tests, incluant 12 tests d'authentification et de sécurité des comptes fondateurs).
+   - Compilation TypeScript backend (`rimraf dist && tsc`) et build frontend Vite (`tsc -b && vite build`) 100% sans aucune erreur.
    - Serveurs locaux en fonctionnement sur `http://localhost:3000` (frontend) et `http://localhost:5000` (backend).
 **Document de référence principal pour Antigravity**
 
