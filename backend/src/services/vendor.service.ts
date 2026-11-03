@@ -14,6 +14,9 @@ import {
 import { ExecutionContext } from './interfaces/context.interface';
 import { ForbiddenError, NotFoundError, ConflictError, BadRequestError } from '../errors/AppError';
 import { generateEntityId } from '../domain/utils/id-generator';
+import { createClerkClient } from '@clerk/express';
+import { isClerkConfigured } from '../config/clerk';
+import { env } from '../config/env';
 
 export interface VerifyInvitationResult {
   valid: boolean;
@@ -326,6 +329,25 @@ export class VendorService {
       activationStatus: 'active',
       invitation: updatedInvitation,
     });
+
+    // Synchronisation des métadonnées publiques Clerk (rôle vendeur)
+    if (isClerkConfigured() && context.actorId && !context.actorId.startsWith('usr_dev_')) {
+      try {
+        const clerk = createClerkClient({
+          secretKey: env.CLERK_SECRET_KEY,
+          publishableKey: env.CLERK_PUBLISHABLE_KEY,
+        });
+        await clerk.users.updateUserMetadata(context.actorId, {
+          publicMetadata: {
+            role: 'vendor',
+            vendorId: vendor.id,
+          },
+        });
+      } catch (clerkErr) {
+        // eslint-disable-next-line no-console
+        console.warn('[VendorService] Synchronisation Clerk échouée, la persistance Firestore fait foi:', clerkErr);
+      }
+    }
 
     await this.auditLogRepo.createLog({
       action: 'vendor.activation_accepted',

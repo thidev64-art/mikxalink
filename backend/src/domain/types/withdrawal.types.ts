@@ -29,3 +29,4 @@ export interface WithdrawalEntity extends BaseDomainEntity {
   payoutPaymentId?: string | null;
   paidAt?: string | null;
 }
+

@@ -175,10 +175,10 @@ export function CommissionsPage(): React.JSX.Element {
         statusFilter === 'all'
           ? true
           : statusFilter === 'paid_out'
-          ? c.status === 'paid_out' || c.remainingAmountXOF === 0
-          : statusFilter === 'partially_paid'
-          ? c.status === 'partially_paid'
-          : c.status === 'pending' || c.paidAmountXOF === 0;
+            ? c.status === 'paid_out' || c.remainingAmountXOF === 0
+            : statusFilter === 'partially_paid'
+              ? c.status === 'partially_paid'
+              : c.status === 'pending' || c.paidAmountXOF === 0;
 
       const q = searchQuery.toLowerCase();
       const matchQuery =
@@ -226,11 +226,10 @@ export function CommissionsPage(): React.JSX.Element {
       {/* Toast Feedback */}
       {feedback && (
         <div
-          className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
-            feedback.type === 'success'
+          className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${feedback.type === 'success'
               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
               : 'bg-red-50 text-red-800 border border-red-200'
-          }`}
+            }`}
         >
           <span>{feedback.message}</span>
           <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">
@@ -306,11 +305,10 @@ export function CommissionsPage(): React.JSX.Element {
       <div className="flex gap-2 border-b border-slate-200">
         <button
           onClick={() => setPageTab('withdrawals')}
-          className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 flex items-center gap-2 ${
-            pageTab === 'withdrawals'
+          className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 flex items-center gap-2 ${pageTab === 'withdrawals'
               ? 'border-yellow-500 text-yellow-600'
               : 'border-transparent text-slate-500 hover:text-slate-900'
-          }`}
+            }`}
         >
           <span>Demandes de Retraits Vendeurs</span>
           {pendingWithdrawalsCount > 0 && (
@@ -321,11 +319,10 @@ export function CommissionsPage(): React.JSX.Element {
         </button>
         <button
           onClick={() => setPageTab('commissions')}
-          className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 ${
-            pageTab === 'commissions'
+          className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 ${pageTab === 'commissions'
               ? 'border-yellow-500 text-yellow-600'
               : 'border-transparent text-slate-500 hover:text-slate-900'
-          }`}
+            }`}
         >
           Commissions par Lot & Règlements ({commissions.length})
         </button>
@@ -347,11 +344,10 @@ export function CommissionsPage(): React.JSX.Element {
                 <button
                   key={tab.id}
                   onClick={() => setWithdrawalStatusFilter(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
-                    withdrawalStatusFilter === tab.id
+                  className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${withdrawalStatusFilter === tab.id
                       ? 'bg-slate-900 text-white shadow-sm'
                       : 'text-slate-600 hover:bg-slate-200'
-                  }`}
+                    }`}
                 >
                   {tab.label}
                 </button>
@@ -511,33 +507,29 @@ export function CommissionsPage(): React.JSX.Element {
             <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl text-xs">
               <button
                 onClick={() => setStatusFilter('all')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
-                  statusFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
+                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
               >
                 Toutes ({commissions.length})
               </button>
               <button
                 onClick={() => setStatusFilter('pending')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
-                  statusFilter === 'pending' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
+                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'pending' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
               >
                 En attente ({commissions.filter((c) => c.status === 'pending' || c.paidAmountXOF === 0).length})
               </button>
               <button
                 onClick={() => setStatusFilter('partially_paid')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
-                  statusFilter === 'partially_paid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
+                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'partially_paid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
               >
                 Acompte versé ({commissions.filter((c) => c.status === 'partially_paid').length})
               </button>
               <button
                 onClick={() => setStatusFilter('paid_out')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
-                  statusFilter === 'paid_out' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
+                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'paid_out' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
               >
                 Soldées ({commissions.filter((c) => c.status === 'paid_out' || c.remainingAmountXOF === 0).length})
               </button>

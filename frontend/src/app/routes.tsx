@@ -35,17 +35,41 @@ import { VendorDiscrepanciesPage } from '@/pages/vendor/VendorDiscrepanciesPage'
 import { VendorProfilePage } from '@/pages/vendor/VendorProfilePage';
 import { UnauthorizedPage } from '@/pages/common/UnauthorizedPage';
 import { NotFoundPage } from '@/pages/common/NotFoundPage';
+import { UnassignedAccountPage } from '@/pages/auth/UnassignedAccountPage';
 import { useAuthUser } from '@/hooks/useAuthUser';
 
 function RootRedirect(): React.JSX.Element {
-  const { role } = useAuthUser();
+  const { isLoaded, isSignedIn, role } = useAuthUser();
+
+  if (!isLoaded) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-950 text-white">
+        <div className="w-12 h-12 rounded-2xl bg-yellow-400 text-slate-950 flex items-center justify-center font-black text-xl mb-4 animate-pulse">
+          TW
+        </div>
+        <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
+          <div className="w-2 h-2 rounded-full bg-yellow-400 animate-ping" />
+          <span>Initialisation sécurisée TikWiFi...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isSignedIn) {
+    return <Navigate to="/login" replace />;
+  }
+
   if (role === 'super_admin') {
     return <Navigate to="/super-admin/dashboard" replace />;
+  }
+  if (role === 'admin') {
+    return <Navigate to="/admin/dashboard" replace />;
   }
   if (role === 'vendor') {
     return <Navigate to="/vendor/dashboard" replace />;
   }
-  return <Navigate to="/admin/dashboard" replace />;
+
+  return <Navigate to="/unassigned" replace />;
 }
 
 export function AppRoutes(): React.JSX.Element {
@@ -56,6 +80,7 @@ export function AppRoutes(): React.JSX.Element {
 
       {/* Espace Authentification */}
       <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
+      <Route path="/unassigned" element={<UnassignedAccountPage />} />
       <Route element={<AuthLayout />}>
         <Route path="/login/*" element={<LoginPage />} />
         <Route path="/login" element={<LoginPage />} />

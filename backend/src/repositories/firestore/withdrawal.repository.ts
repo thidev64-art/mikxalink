@@ -24,3 +24,4 @@ export class FirestoreWithdrawalRepository
     return list[0] || null;
   }
 }
+

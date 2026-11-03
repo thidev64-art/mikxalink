@@ -13,7 +13,6 @@ import {
   NetworkOnlineIcon,
 } from '@/components/icons';
 import { LogOut, ArrowRightLeft, User as UserIcon } from 'lucide-react';
-import { loginAsDev } from '@/hooks/useAuthUser';
 
 export interface AppNavbarProps {
   onToggleSidebar?: () => void;
@@ -62,9 +61,15 @@ export function AppNavbar({
       ? [
           {
             id: 'switch-space',
-            label: role === 'super_admin' ? 'Espace Commercial (Admin)' : 'Espace Technique (Super Admin)',
+            label: window.location.pathname.startsWith('/super-admin')
+              ? 'Basculer vers Espace Commercial (Admin)'
+              : 'Basculer vers Espace Technique (Super Admin)',
             icon: ArrowRightLeft,
-            onClick: () => loginAsDev(role === 'super_admin' ? 'admin' : 'super_admin'),
+            onClick: () => {
+              window.location.href = window.location.pathname.startsWith('/super-admin')
+                ? '/admin/dashboard'
+                : '/super-admin/dashboard';
+            },
           },
         ]
       : []),

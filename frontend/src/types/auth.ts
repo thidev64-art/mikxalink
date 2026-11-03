@@ -9,6 +9,8 @@ export interface AppUser {
   role: UserRole;
   imageUrl?: string | null;
   phone?: string | null;
+  vendorId?: string | null;
+  vendorBusinessName?: string | null;
 }
 
 export interface AuthContextState {

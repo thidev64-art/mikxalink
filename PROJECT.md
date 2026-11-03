@@ -1,19 +1,19 @@
 # TikWiFi — Document de référence du projet
 
-**Version :** 2.23 — Refonte Fonctionnelle et Finalisation de l'Espace Vendeur (Post-Mission 05.8)
-**Statut :** Plateforme entièrement opérationnelle avec un Espace Vendeur dédié, mobile-first et commercial :
-1. **Refonte Fonctionnelle Complète de l'Espace Vendeur :**
-   - Élimination intégrale du jargon réseau et des informations MikroTik/VPN/routes API des interfaces vendeur.
-   - **Page 1 — Accueil :** Tableau de bord commercial mobile-first avec solde des commissions disponibles, retraits en attente, gains du jour, volume de tickets disponibles et consommés, 4 boutons d'action rapide tactiles et flux d'activité récente.
-   - **Page 2 — Mon Point de Vente :** Consultation claire du kiosque ou point de vente physique assigné, de la zone Wi-Fi couverte, et du récapitulatif des lots physiques approvisionnés avec compteurs de tickets. Droits de modification réservés à l'administrateur.
-   - **Page 3 — Mes Tickets :** Inventaire des tickets physiques avec filtres d'état (`available`, `active`, `sold`, `expired`), recherche par code, pagination, et flux "Vendre un ticket" affichant en gros caractères lisibles le code, le mot de passe, le prix à encaisser et les instructions de connexion client.
-   - **Règle métier stricte préservée :** La remise ou consultation du code n'altère pas l'état comptable ; la vente physique est uniquement validée lors de la première connexion Hotspot réussie du client.
-   - **Page 4 — Mes Commissions :** Solde financier calculé en temps réel, bouton "Demander un Retrait" Mobile Money avec validation du solde, choix de l'opérateur (MTN MoMo, Moov Money, Celtiis Cash, Wave), et historique des retraits avec statut (`pending`, `approved`, `rejected`, `paid`).
-2. **Module d'Administration des Retraits Vendeurs :**
-   - Intégration dans l'espace administration (`/admin/commissions` & `/api/v1/admin/withdrawals`).
-   - Filtrage des demandes par statut, approbation en un clic, rejet motivé avec réintégration immédiate au solde du vendeur, et confirmation du règlement effectif avec saisie obligatoire de la référence de transaction Mobile Money et protection contre les doubles paiements (idempotence).
+**Version :** 2.24 — Activation et Finalisation de l'Authentification Réelle avec Clerk (Post-Mission 05.9)
+**Statut :** Plateforme entièrement opérationnelle avec authentification Clerk réelle, sécurisation RBAC et suppression des mécanismes démo :
+1. **Authentification Réelle Clerk & Sécurisation RBAC :**
+   - Remplacement complet des mécanismes de connexion démo fictifs par le véritable composant officiel Clerk `<SignIn />` et `<SignUp />`.
+   - Élimination intégrale de `sessionStorage.tikwifi_dev_user` comme source de vérité.
+   - Fourniture automatique du jeton Bearer Clerk à l'API REST backend via `apiClient.setTokenProvider`.
+   - Protection stricte contre l'auto-attribution de privilèges : tout nouvel utilisateur inscrit reçoit par défaut le rôle `client` (aucun accès par défaut à `admin` ou `super_admin`).
+2. **Gestion des Identités et des Rôles :**
+   - Nouvel endpoint `/api/v1/auth/me` validant le jeton Clerk et renvoyant le profil consolidé avec le rôle exact et les données vendeur Firestore.
+   - Résolution dynamique des rôles : whitelist email `SUPER_ADMIN_EMAILS` pour le Super Admin, claims Clerk pour l'Admin, et reconnaissance automatique des vendeurs associés dans Firestore (`vendor.userId === auth.userId`).
+   - Synchronisation automatique des métadonnées publiques Clerk (`role: 'vendor'`) lors de l'acceptation d'une invitation vendeur.
+   - Nouvel écran d'accueil et d'attente `/unassigned` (`UnassignedAccountPage`) pour les comptes clients sans rôle opérationnel, avec formulaire de saisie de jeton d'invitation vendeur.
 3. **Validation Qualité Globale :**
-   - 454 tests unitaires et d'intégration Vitest réussis sur 454 (100% de réussite sur 34 suites de tests).
+   - 462 tests unitaires et d'intégration Vitest réussis sur 462 (100% de réussite sur 35 suites de tests).
    - Compilation TypeScript backend et build frontend Vite 100% verts sans aucune erreur.
    - Serveurs locaux en fonctionnement sur `http://localhost:3000` (frontend) et `http://localhost:5000` (backend).
 **Document de référence principal pour Antigravity**

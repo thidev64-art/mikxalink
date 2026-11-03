@@ -206,3 +206,4 @@ export const vendorService = {
     return apiClient.post<WithdrawalItem>(`/admin/withdrawals/${id}/payout`, payload);
   },
 };
+

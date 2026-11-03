@@ -11,8 +11,12 @@ import { routerRoutes } from './router.routes';
 import { incidentRoutes } from './incident.routes';
 import { wireguardRoutes } from './wireguard.routes';
 import { withdrawalRoutes } from './withdrawal.routes';
+import { authRoutes } from './auth.routes';
 
 const apiRouter = Router();
+
+// Authentification & Profil /api/v1/auth
+apiRouter.use('/auth', authRoutes);
 
 // Endpoint de santé /api/v1/health
 apiRouter.use('/health', healthRoutes);

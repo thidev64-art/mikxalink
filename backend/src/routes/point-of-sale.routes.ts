@@ -37,7 +37,7 @@ export const createPointOfSaleRouter = (
   // GET /api/v1/points-of-sale (Super Admin, Admin & Vendeur)
   router.get(
     '/',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.listPointsOfSale
   );
@@ -45,7 +45,7 @@ export const createPointOfSaleRouter = (
   // GET /api/v1/points-of-sale/:id (Super Admin, Admin & Vendeur avec isolation stricte)
   router.get(
     '/:id',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema }),
     controller.getPointOfSaleById

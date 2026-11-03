@@ -72,3 +72,4 @@ export const listWithdrawalsQuerySchema = z.object({
 });
 
 export type ListWithdrawalsQueryInput = z.infer<typeof listWithdrawalsQuerySchema>;
+

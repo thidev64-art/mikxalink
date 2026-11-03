@@ -81,7 +81,7 @@ export const createVendorRouter = (
   // POST /api/v1/vendors/invitations/accept (Requiert authentification Clerk)
   router.post(
     '/invitations/accept',
-    requireAuth(),
+    requireAuth(vendorRepo),
     validateRequest({ body: acceptVendorInvitationSchema }),
     controller.acceptInvitation
   );
@@ -90,7 +90,7 @@ export const createVendorRouter = (
   // GET /api/v1/vendors/me/dashboard (Page 1 — Accueil Vendeur)
   router.get(
     '/me/dashboard',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.getVendorDashboard
   );
@@ -98,7 +98,7 @@ export const createVendorRouter = (
   // GET /api/v1/vendors/me/point-of-sale (Page 2 — Mon Point de Vente)
   router.get(
     '/me/point-of-sale',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.getMyPointOfSale
   );
@@ -106,7 +106,7 @@ export const createVendorRouter = (
   // GET /api/v1/vendors/me/tickets (Page 3 — Mes Tickets)
   router.get(
     '/me/tickets',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.getMyTickets
   );
@@ -114,7 +114,7 @@ export const createVendorRouter = (
   // GET /api/v1/vendors/me/tickets/:id (Page 3 Action — Vendre un ticket / Détails sécurisés)
   router.get(
     '/me/tickets/:id',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema }),
     controller.getTicketForSale
@@ -123,7 +123,7 @@ export const createVendorRouter = (
   // POST /api/v1/vendors/me/withdrawals (Page 4 — Demander un retrait)
   router.post(
     '/me/withdrawals',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ body: requestWithdrawalSchema }),
     controller.requestWithdrawal
@@ -132,7 +132,7 @@ export const createVendorRouter = (
   // GET /api/v1/vendors/me/withdrawals (Page 4 — Historique des retraits)
   router.get(
     '/me/withdrawals',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.getMyWithdrawals
   );
@@ -140,7 +140,7 @@ export const createVendorRouter = (
   // GET /api/v1/vendors/me/balance (Page 4 — Solde détaillé)
   router.get(
     '/me/balance',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.getMyBalance
   );
@@ -149,7 +149,7 @@ export const createVendorRouter = (
   // GET /api/v1/vendors (Super Admin, Admin & Vendeur cloisonné)
   router.get(
     '/',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.listVendors
   );
@@ -157,7 +157,7 @@ export const createVendorRouter = (
   // POST /api/v1/vendors (Super Admin & Admin)
   router.post(
     '/',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ body: createVendorSchema }),
     controller.createVendor
@@ -167,7 +167,7 @@ export const createVendorRouter = (
   // POST /api/v1/vendors/:id/invite (Générer / Renvoyer une invitation)
   router.post(
     '/:id/invite',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema }),
     controller.inviteVendor
@@ -176,7 +176,7 @@ export const createVendorRouter = (
   // POST /api/v1/vendors/:id/revoke-invitation (Révoquer l'invitation en cours)
   router.post(
     '/:id/revoke-invitation',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema }),
     controller.revokeInvitation
@@ -185,7 +185,7 @@ export const createVendorRouter = (
   // PATCH /api/v1/vendors/:id/status (Suspendre / Réactiver le compte)
   router.patch(
     '/:id/status',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: updateVendorStatusSchema }),
     controller.updateStatus
@@ -194,7 +194,7 @@ export const createVendorRouter = (
   // GET /api/v1/vendors/:id (Super Admin, Admin & Vendeur cloisonné)
   router.get(
     '/:id',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema }),
     controller.getVendorById
@@ -203,7 +203,7 @@ export const createVendorRouter = (
   // PATCH /api/v1/vendors/:id (Super Admin & Admin)
   router.patch(
     '/:id',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: updateVendorSchema }),
     controller.updateVendor

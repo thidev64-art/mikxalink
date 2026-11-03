@@ -24,7 +24,7 @@ import {
   User,
   ArrowRightLeft,
 } from 'lucide-react';
-import { useAuthUser, loginAsDev } from '@/hooks/useAuthUser';
+import { useAuthUser } from '@/hooks/useAuthUser';
 import type { UserRole } from '@/types/auth';
 
 export interface AppSidebarProps {
@@ -135,22 +135,22 @@ export function AppSidebar({ role = 'admin', isOpen, onClose }: AppSidebarProps)
     role === 'super_admin'
       ? superAdminSections
       : role === 'vendor'
-      ? vendorSections
-      : adminSections;
+        ? vendorSections
+        : adminSections;
 
   const roleLabel =
     role === 'super_admin'
       ? 'Tech & Infra'
       : role === 'vendor'
-      ? 'Vendeur'
-      : 'Admin Commercial';
+        ? 'Vendeur'
+        : 'Admin Commercial';
 
   const roleBadgeStyle =
     role === 'super_admin'
       ? 'bg-neutral-900 text-amber-400 border-neutral-800'
       : role === 'vendor'
-      ? 'bg-neutral-100 text-neutral-800 border-neutral-200'
-      : 'bg-amber-100 text-amber-900 border-amber-200';
+        ? 'bg-neutral-100 text-neutral-800 border-neutral-200'
+        : 'bg-amber-100 text-amber-900 border-amber-200';
 
   return (
     <>
@@ -164,9 +164,8 @@ export function AppSidebar({ role = 'admin', isOpen, onClose }: AppSidebarProps)
 
       {/* Conteneur Sidebar fixe 100vh */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 h-screen flex-col border-r border-tikwifi-gray-border bg-white transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 shrink-0 ${
-          isOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 h-screen flex-col border-r border-tikwifi-gray-border bg-white transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 shrink-0 ${isOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
       >
         {/* En-tête de marque TikWiFi */}
         <div className="flex h-16 shrink-0 items-center justify-between px-5 border-b border-tikwifi-gray-border bg-white">
@@ -207,10 +206,9 @@ export function AppSidebar({ role = 'admin', isOpen, onClose }: AppSidebarProps)
                         to={item.href}
                         onClick={onClose}
                         className={({ isActive }) =>
-                          `group flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-all ${
-                            isActive
-                              ? 'bg-amber-400/20 text-neutral-950 font-bold border-l-4 border-amber-400 pl-2.5 shadow-2xs'
-                              : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
+                          `group flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-all ${isActive
+                            ? 'bg-amber-400/20 text-neutral-950 font-bold border-l-4 border-amber-400 pl-2.5 shadow-2xs'
+                            : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
                           }`
                         }
                       >
@@ -218,11 +216,10 @@ export function AppSidebar({ role = 'admin', isOpen, onClose }: AppSidebarProps)
                           <>
                             <div className="flex items-center gap-2.5">
                               <Icon
-                                className={`h-4 w-4 transition-colors ${
-                                  isActive
+                                className={`h-4 w-4 transition-colors ${isActive
                                     ? 'text-neutral-950 stroke-[2.5]'
                                     : 'text-neutral-400 group-hover:text-neutral-700'
-                                }`}
+                                  }`}
                               />
                               <span>{item.name}</span>
                             </div>
@@ -253,16 +250,16 @@ export function AppSidebar({ role = 'admin', isOpen, onClose }: AppSidebarProps)
                   Bascule d'espace
                 </span>
                 <div className="flex items-center gap-2 mt-0.5 font-bold">
-                  {role === 'super_admin' ? (
+                  {window.location.pathname.startsWith('/super-admin') ? (
                     <button
-                      onClick={() => loginAsDev('admin')}
+                      onClick={() => (window.location.href = '/admin/dashboard')}
                       className="text-amber-800 hover:text-amber-950 underline cursor-pointer"
                     >
                       Vers Espace Commercial
                     </button>
                   ) : (
                     <button
-                      onClick={() => loginAsDev('super_admin')}
+                      onClick={() => (window.location.href = '/super-admin/dashboard')}
                       className="text-neutral-900 hover:text-amber-800 underline cursor-pointer"
                     >
                       Vers Espace Technique

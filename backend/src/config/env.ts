@@ -30,6 +30,12 @@ const envSchema = z.object({
   CLERK_PUBLISHABLE_KEY: z.string().optional(),
   CLERK_SECRET_KEY: z.string().optional(),
 
+  // Liste des adresses e-mail bénéficiant du rôle super_admin initial
+  SUPER_ADMIN_EMAILS: z
+    .string()
+    .optional()
+    .default('superadmin@tikwifi.local,admin@tikwifi.local'),
+
   // Firebase Admin SDK (optionnel au démarrage si non configuré)
   FIREBASE_PROJECT_ID: z.string().optional(),
   FIREBASE_CLIENT_EMAIL: z.string().optional(),

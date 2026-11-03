@@ -3,6 +3,7 @@ import { clerkMiddleware, getAuth } from '@clerk/express';
 import { isClerkConfigured } from '../config/clerk';
 import { env } from '../config/env';
 import { ServiceUnavailableError, UnauthorizedError, ForbiddenError } from '../errors/AppError';
+import { IVendorRepository } from '../repositories/interfaces/repository.interfaces';
 
 export type UserRole = 'super_admin' | 'admin' | 'vendor' | 'client';
 
@@ -28,10 +29,11 @@ declare global {
  * Middleware vérifiant l'authentification Clerk sur les routes protégées.
  * - Si Clerk n'est pas configuré : renvoie 503 Service Unavailable (aucun faux succès).
  * - Si le jeton est absent ou invalide : renvoie 401 Unauthorized.
+ * - Résolution dynamique du rôle : email whitelist super_admin, claims Clerk, puis liaison vendeur Firestore.
  */
-export const requireAuth = () => {
+export const requireAuth = (customVendorRepo?: IVendorRepository) => {
   return (req: Request, res: Response, next: NextFunction): void => {
-    // 0. Dérogation locale contrôlée (développement uniquement) pour les sessions d'intégration locale UI
+    // 0. Dérogation locale contrôlée (développement/tests)
     if (process.env.NODE_ENV !== 'production') {
       const authHeader = req.headers['authorization'];
       if (authHeader && authHeader.startsWith('Bearer dev_')) {
@@ -83,9 +85,6 @@ export const requireAuth = () => {
         }
 
         const claims = (auth.sessionClaims as Record<string, unknown>) || {};
-        const role = (claims.role as UserRole) ||
-          ((claims.metadata as Record<string, unknown>)?.role as UserRole) ||
-          'client';
 
         const email =
           (claims.email as string) ||
@@ -93,6 +92,67 @@ export const requireAuth = () => {
           (claims.primary_email as string) ||
           ((claims.email_addresses as Array<{ email_address: string }>)?.[0]?.email_address) ||
           null;
+
+        const superAdminList = (env.SUPER_ADMIN_EMAILS || '')
+          .split(',')
+          .map((e) => e.trim().toLowerCase())
+          .filter(Boolean);
+
+        let role: UserRole = 'client';
+
+        if (email && superAdminList.includes(email.toLowerCase())) {
+          role = 'super_admin';
+        } else if (
+          claims.role &&
+          ['super_admin', 'admin', 'vendor', 'client'].includes(claims.role as string)
+        ) {
+          role = claims.role as UserRole;
+        } else if (
+          (claims.metadata as Record<string, unknown>)?.role &&
+          ['super_admin', 'admin', 'vendor', 'client'].includes(
+            (claims.metadata as Record<string, unknown>).role as string
+          )
+        ) {
+          role = (claims.metadata as Record<string, unknown>).role as UserRole;
+        } else if (
+          (claims.publicMetadata as Record<string, unknown>)?.role &&
+          ['super_admin', 'admin', 'vendor', 'client'].includes(
+            (claims.publicMetadata as Record<string, unknown>).role as string
+          )
+        ) {
+          role = (claims.publicMetadata as Record<string, unknown>).role as UserRole;
+        }
+
+        // Si le rôle n'est pas encore super_admin ou admin,
+        // vérifier si l'utilisateur Clerk est lié à un profil vendeur actif dans Firestore
+        if (role === 'client' && customVendorRepo) {
+          customVendorRepo
+            .findByUserId(auth.userId)
+            .then((vendor) => {
+              if (vendor && vendor.status !== 'suspended' && vendor.activationStatus === 'active') {
+                role = 'vendor';
+              }
+              req.authenticatedUser = {
+                userId: auth.userId,
+                sessionId: auth.sessionId || '',
+                role,
+                email,
+                claims,
+              };
+              next();
+            })
+            .catch(() => {
+              req.authenticatedUser = {
+                userId: auth.userId,
+                sessionId: auth.sessionId || '',
+                role,
+                email,
+                claims,
+              };
+              next();
+            });
+          return;
+        }
 
         req.authenticatedUser = {
           userId: auth.userId,

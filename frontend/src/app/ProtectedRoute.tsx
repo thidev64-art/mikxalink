@@ -38,6 +38,10 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
 
   // Contrôle RBAC des rôles autorisés
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(role)) {
+    // Si l'utilisateur est authentifié mais n'a pas encore de rôle assigné ('client')
+    if (role === 'client') {
+      return <Navigate to="/unassigned" replace />;
+    }
     return <Navigate to="/unauthorized" replace />;
   }
 

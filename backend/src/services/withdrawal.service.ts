@@ -37,7 +37,7 @@ export class WithdrawalService {
     private vendorRepo: IVendorRepository,
     private auditLogRepo: IAuditLogRepository,
     _uniqueLockRepo?: IUniqueLockRepository
-  ) {}
+  ) { }
 
   private requireAdminOrSuperAdmin(context: ExecutionContext): void {
     if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
