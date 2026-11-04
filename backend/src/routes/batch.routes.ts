@@ -112,7 +112,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches (Création d'un lot physique - Super Admin & Admin)
   router.post(
     '/',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ body: createTicketBatchSchema }),
     controller.createBatch
@@ -121,7 +121,7 @@ export const createBatchRouter = (
   // GET /api/v1/batches (Consultation et filtrage des lots - Super Admin, Admin & Vendeur)
   router.get(
     '/',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.listBatches
   );
@@ -129,7 +129,7 @@ export const createBatchRouter = (
   // GET /api/v1/batches/:id (Détail d'un lot - Super Admin, Admin & Vendeur cloisonné)
   router.get(
     '/:id',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema }),
     controller.getBatchById
@@ -138,7 +138,7 @@ export const createBatchRouter = (
   // GET /api/v1/batches/:id/tickets (Consultation paginée des tickets d'un lot - Super Admin, Admin & Vendeur assigné)
   router.get(
     '/:id/tickets',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema, query: listBatchTicketsQuerySchema }),
     controller.listBatchTickets
@@ -147,7 +147,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches/:id/assign (Attribution du lot - Super Admin & Admin)
   router.post(
     '/:id/assign',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: assignBatchSchema }),
     controller.assignBatch
@@ -156,7 +156,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches/:id/generate (Génération physique des tickets - Super Admin & Admin)
   router.post(
     '/:id/generate',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: generateTicketsSchema }),
     controller.generateTickets
@@ -165,7 +165,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches/:id/sync (Synchronisation / Réconciliation réseau MikroTik - Super Admin & Admin)
   router.post(
     '/:id/sync',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: synchronizeBatchTicketsSchema }),
     controller.synchronizeBatchTickets
@@ -174,7 +174,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches/:id/collections (Encaissement physique - Super Admin & Admin)
   router.post(
     '/:id/collections',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: recordBatchCollectionSchema }),
     controller.recordBatchCollection
@@ -183,7 +183,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches/:id/returns (Retour de tickets physiques invendus - Super Admin & Admin)
   router.post(
     '/:id/returns',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: returnUnsoldTicketsSchema }),
     controller.returnUnsoldTickets
@@ -192,7 +192,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches/:id/discrepancies (Déclaration d'un écart - Vendeur assigné, Admin ou Super Admin)
   router.post(
     '/:id/discrepancies',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema, body: declareDiscrepancySchema }),
     controller.declareDiscrepancy
@@ -201,7 +201,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches/:id/discrepancies/:discrepancyId/resolve (Résolution d'un écart - Super Admin & Admin)
   router.post(
     '/:id/discrepancies/:discrepancyId/resolve',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: batchDiscrepancyParamsSchema, body: resolveDiscrepancyBodySchema }),
     controller.resolveDiscrepancy
@@ -210,7 +210,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches/:id/reconcile (Réconciliation et clôture commerciale - Super Admin & Admin)
   router.post(
     '/:id/reconcile',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: reconcileBatchBodySchema }),
     controller.reconcileAndCloseBatch
@@ -219,7 +219,7 @@ export const createBatchRouter = (
   // POST /api/v1/batches/:id/refunds (Versement d'un remboursement ou avoir vendeur - Super Admin & Admin)
   router.post(
     '/:id/refunds',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: recordBatchRefundSchema }),
     controller.recordBatchRefund

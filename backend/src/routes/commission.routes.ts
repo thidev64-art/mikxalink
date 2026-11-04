@@ -55,7 +55,7 @@ export const createCommissionRouter = (
   // GET /api/v1/commissions (Liste des commissions - Super Admin, Admin & Vendeur cloisonné)
   router.get(
     '/',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.listCommissions
   );
@@ -63,7 +63,7 @@ export const createCommissionRouter = (
   // POST /api/v1/commissions/:id/payout (Versement d'un acompte ou solde de commission - Super Admin & Admin)
   router.post(
     '/:id/payout',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: payoutCommissionBodySchema }),
     controller.payoutCommission
@@ -72,7 +72,7 @@ export const createCommissionRouter = (
   // GET /api/v1/commissions/:id (Consultation du détail d'une commission)
   router.get(
     '/:id',
-    requireAuth(),
+    requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     validateRequest({ params: idParamSchema }),
     controller.getCommissionById

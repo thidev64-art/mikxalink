@@ -30,10 +30,24 @@ declare global {
 interface CachedIdentity {
   email: string | null;
   isVerified: boolean;
+  metadataRole?: UserRole | null;
   cachedAt: number;
 }
 const identityCache = new Map<string, CachedIdentity>();
 const CACHE_TTL_MS = 2 * 60 * 1000;
+
+let defaultVendorRepoInstance: IVendorRepository | null = null;
+function getDefaultVendorRepo(): IVendorRepository | null {
+  if (defaultVendorRepoInstance) return defaultVendorRepoInstance;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { FirestoreVendorRepository } = require('../repositories/firestore');
+    defaultVendorRepoInstance = new FirestoreVendorRepository();
+    return defaultVendorRepoInstance;
+  } catch {
+    return null;
+  }
+}
 
 function getSafeClerkClient() {
   try {
@@ -56,7 +70,6 @@ function getSafeClerkClient() {
  * - Si Clerk n'est pas configuré : renvoie 503 Service Unavailable (aucun faux succès).
  * - Si le jeton est absent ou invalide : renvoie 401 Unauthorized.
  * - Résolution dynamique du rôle avec contrôle strict d'email vérifié :
- *   1. SUPER_ADMIN_EMAILS (t29077864@gmail.com) -> super_admin
  *   1. SUPER_ADMIN_EMAILS (thidev64@gmail.com) -> super_admin
  *   2. ADMIN_EMAILS (passbay42@gmail.com) -> admin
  *   3. Fiche Vendeur active Firestore -> vendor
@@ -64,6 +77,7 @@ function getSafeClerkClient() {
  */
 export const requireAuth = (customVendorRepo?: IVendorRepository) => {
   return (req: Request, res: Response, next: NextFunction): void => {
+    const vendorRepo = customVendorRepo || getDefaultVendorRepo();
     // 0. Dérogation locale contrôlée (développement/tests automatisés)
     if (process.env.NODE_ENV !== 'production') {
       const authHeader = req.headers['authorization'];
@@ -128,40 +142,57 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
 
         let isEmailVerified = claims.email_verified !== false;
 
-        // Si l'e-mail n'est pas présent dans le jeton JWT (cas par défaut de Clerk sans template personnalisé),
-        // on interroge l'API Clerk Backend pour les véritables utilisateurs Clerk afin d'obtenir l'e-mail vérifié.
-        if (!email && !auth.userId.startsWith('usr_')) {
-          const cached = identityCache.get(auth.userId);
-          const now = Date.now();
+        // Consultation du cache d'identité en mémoire (pour éviter les appels réseau répétés à Clerk/Firestore)
+        let cachedMetadataRole: UserRole | null = null;
+        const now = Date.now();
+        const cached = !auth.userId.startsWith('usr_') ? identityCache.get(auth.userId) : null;
 
-          if (cached && now - cached.cachedAt < CACHE_TTL_MS) {
+        if (cached && now - cached.cachedAt < CACHE_TTL_MS) {
+          if (!email && cached.email) {
             email = cached.email;
             isEmailVerified = cached.isVerified;
-          } else {
-            const safeClerk = getSafeClerkClient();
-            if (safeClerk && safeClerk.users && typeof safeClerk.users.getUser === 'function') {
-              try {
-                const clerkUser = await safeClerk.users.getUser(auth.userId);
-                if (clerkUser && clerkUser.emailAddresses && clerkUser.emailAddresses.length > 0) {
-                  const primary =
-                    clerkUser.emailAddresses.find((e: any) => e.id === clerkUser.primaryEmailAddressId) ||
-                    clerkUser.emailAddresses[0];
+          }
+          if (cached.metadataRole) {
+            cachedMetadataRole = cached.metadataRole;
+          }
+        } else if (!auth.userId.startsWith('usr_')) {
+          // Si l'e-mail ou les rôles manquent dans le jeton JWT, interroger l'API Clerk Backend
+          const safeClerk = getSafeClerkClient();
+          if (safeClerk && safeClerk.users && typeof safeClerk.users.getUser === 'function') {
+            try {
+              const clerkUser = await safeClerk.users.getUser(auth.userId);
+              const metadataRole =
+                (clerkUser.publicMetadata?.role as UserRole) ||
+                (clerkUser.unsafeMetadata?.role as UserRole) ||
+                null;
 
-                  if (primary) {
-                    email = primary.emailAddress;
-                    isEmailVerified = primary.verification?.status === 'verified';
-                    identityCache.set(auth.userId, {
-                      email,
-                      isVerified: isEmailVerified,
-                      cachedAt: now,
-                    });
-                  }
+              let fetchedEmail = email;
+              let fetchedVerified = isEmailVerified;
+
+              if (clerkUser && clerkUser.emailAddresses && clerkUser.emailAddresses.length > 0) {
+                const primary =
+                  clerkUser.emailAddresses.find((e: any) => e.id === clerkUser.primaryEmailAddressId) ||
+                  clerkUser.emailAddresses[0];
+
+                if (primary) {
+                  fetchedEmail = primary.emailAddress;
+                  fetchedVerified = primary.verification?.status === 'verified';
+                  email = fetchedEmail;
+                  isEmailVerified = fetchedVerified;
                 }
-              } catch (clerkFetchErr) {
-                // En cas d'erreur réseau Clerk, poursuivre avec les claims existants
-                // eslint-disable-next-line no-console
-                console.warn('[requireAuth] Impossible de récupérer l\'utilisateur via Clerk SDK:', clerkFetchErr);
               }
+
+              cachedMetadataRole = metadataRole;
+              identityCache.set(auth.userId, {
+                email: fetchedEmail,
+                isVerified: fetchedVerified,
+                metadataRole,
+                cachedAt: now,
+              });
+            } catch (clerkFetchErr) {
+              // En cas d'erreur réseau Clerk, poursuivre avec les claims existants
+              // eslint-disable-next-line no-console
+              console.warn('[requireAuth] Impossible de récupérer l\'utilisateur via Clerk SDK:', clerkFetchErr);
             }
           }
         }
@@ -222,14 +253,26 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
           )
         ) {
           role = (claims.publicMetadata as Record<string, unknown>).role as UserRole;
+        } else if (
+          cachedMetadataRole &&
+          ['super_admin', 'admin', 'vendor', 'client'].includes(cachedMetadataRole)
+        ) {
+          role = cachedMetadataRole;
         }
 
         // RÈGLE 4 : Vérification de la liaison vendeur dans Firestore si le compte n'est pas encore admin
-        if (role === 'client' && customVendorRepo) {
+        if (role === 'client' && vendorRepo) {
           try {
-            const vendor = await customVendorRepo.findByUserId(auth.userId);
+            const vendor = await vendorRepo.findByUserId(auth.userId);
             if (vendor && vendor.status !== 'suspended' && vendor.activationStatus === 'active') {
               role = 'vendor';
+              // Mettre en cache pour accélérer les requêtes suivantes
+              identityCache.set(auth.userId, {
+                email: normalizedEmail || email,
+                isVerified: isEmailVerified,
+                metadataRole: 'vendor',
+                cachedAt: Date.now(),
+              });
             }
           } catch (vendorLookupErr) {
             // eslint-disable-next-line no-console
