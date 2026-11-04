@@ -17,6 +17,7 @@ import { generateEntityId } from '../domain/utils/id-generator';
 import { createClerkClient } from '@clerk/express';
 import { isClerkConfigured } from '../config/clerk';
 import { env } from '../config/env';
+import { invalidateIdentityCache } from '../middlewares/auth';
 
 export interface VerifyInvitationResult {
   valid: boolean;
@@ -349,6 +350,9 @@ export class VendorService {
       }
     }
 
+    // Invalider immédiatement le cache de session auth
+    invalidateIdentityCache(context.actorId);
+
     await this.auditLogRepo.createLog({
       action: 'vendor.activation_accepted',
       actorId: context.actorId,
@@ -437,6 +441,10 @@ export class VendorService {
     }
 
     const updated = await this.vendorRepo.update(vendorId, updatePayload);
+
+    if (existing.userId) {
+      invalidateIdentityCache(existing.userId);
+    }
 
     await this.auditLogRepo.createLog({
       action: 'vendor.status_change',

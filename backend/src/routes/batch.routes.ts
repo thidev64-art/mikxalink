@@ -16,7 +16,9 @@ import {
   FirestoreSaleRepository,
   FirestoreRouterRepository,
   FirestoreWifiZoneRepository,
+  FirestoreNotificationRepository,
 } from '../repositories/firestore';
+import { NotificationService } from '../services/notification.service';
 import {
   IPointOfSaleRepository,
   IVendorRepository,
@@ -85,6 +87,9 @@ export const createBatchRouter = (
       mikrotikFactory
     );
 
+  const notifRepo = new FirestoreNotificationRepository();
+  const notifService = new NotificationService(notifRepo);
+
   const batchService =
     customService ||
     new BatchService(
@@ -98,7 +103,8 @@ export const createBatchRouter = (
       lockRepo,
       txRunner,
       ticketRepo,
-      ticketService
+      ticketService,
+      notifService
     );
 
   const controller = new BatchController(
@@ -116,6 +122,14 @@ export const createBatchRouter = (
     requireRole(['super_admin', 'admin']),
     validateRequest({ body: createTicketBatchSchema }),
     controller.createBatch
+  );
+
+  // GET /api/v1/batches/discrepancies/all (Listing centralisé des déclarations d'écarts - Super Admin & Admin)
+  router.get(
+    '/discrepancies/all',
+    requireAuth(vendorRepo),
+    requireRole(['super_admin', 'admin']),
+    controller.listAllDiscrepancies
   );
 
   // GET /api/v1/batches (Consultation et filtrage des lots - Super Admin, Admin & Vendeur)

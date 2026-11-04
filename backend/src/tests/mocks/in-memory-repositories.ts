@@ -16,6 +16,8 @@ import {
   IUniqueLockRepository,
   IIncidentRepository,
   IWithdrawalRepository,
+  INotificationRepository,
+  FindNotificationsOptions,
   ITransactionRunner,
   PaginatedResult,
 } from '../../repositories/interfaces/repository.interfaces';
@@ -39,6 +41,8 @@ import {
   IncidentCategory,
   WithdrawalEntity,
   WithdrawalStatus,
+  NotificationEntity,
+  UserRole,
 } from '../../domain/types';
 import { generateEntityId } from '../../domain/utils/id-generator';
 import { sanitizeForAudit } from '../../domain/utils/security.utils';
@@ -647,4 +651,96 @@ export class InMemoryWithdrawalRepository
     return Array.from(this.items.values()).find((w) => w.reference === reference) || null;
   }
 }
+
+export class InMemoryNotificationRepository
+  extends InMemoryBaseRepository<NotificationEntity>
+  implements INotificationRepository
+{
+  async findForUser(options: FindNotificationsOptions): Promise<NotificationEntity[]> {
+    const { userId, role, unreadOnly = false, limit = 50 } = options;
+    const all = Array.from(this.items.values());
+
+    const filtered = all.filter((n) => {
+      if (role === 'vendor') {
+        if (!userId || n.recipientUserId !== userId) {
+          return false;
+        }
+      } else if (role === 'super_admin' || role === 'admin') {
+        const isTargetedToAdmin =
+          n.recipientRole === 'admin' ||
+          n.recipientRole === 'all_admins' ||
+          n.recipientRole === 'super_admin' ||
+          (userId && n.recipientUserId === userId);
+        if (!isTargetedToAdmin) {
+          return false;
+        }
+      } else {
+        return false;
+      }
+
+      if (unreadOnly && n.isRead) {
+        return false;
+      }
+
+      return true;
+    });
+
+    filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return filtered.slice(0, limit);
+  }
+
+  async findByEventKey(eventKey: string): Promise<NotificationEntity | null> {
+    return Array.from(this.items.values()).find((n) => n.eventKey === eventKey) || null;
+  }
+
+  async markAsRead(id: string, _userId?: string): Promise<NotificationEntity | null> {
+    const notif = this.items.get(id);
+    if (!notif) return null;
+
+    if (notif.isRead) return notif;
+
+    const updated: NotificationEntity = {
+      ...notif,
+      isRead: true,
+      readAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.items.set(id, updated);
+    return updated;
+  }
+
+  async markAllAsRead(options: { userId?: string; role?: UserRole }): Promise<number> {
+    const unread = await this.findForUser({
+      userId: options.userId,
+      role: options.role,
+      unreadOnly: true,
+      limit: 200,
+    });
+
+    if (unread.length === 0) return 0;
+
+    const now = new Date();
+    unread.forEach((n) => {
+      this.items.set(n.id, {
+        ...n,
+        isRead: true,
+        readAt: now,
+        updatedAt: now,
+      });
+    });
+
+    return unread.length;
+  }
+
+  async countUnread(options: { userId?: string; role?: UserRole }): Promise<number> {
+    const unread = await this.findForUser({
+      userId: options.userId,
+      role: options.role,
+      unreadOnly: true,
+      limit: 200,
+    });
+    return unread.length;
+  }
+}
+
 

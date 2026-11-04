@@ -329,4 +329,73 @@ export class BatchController {
       next(error);
     }
   };
+
+  /**
+   * Consultation centralisée de toutes les déclarations d'écarts (Admin et Super Admin).
+   */
+  listAllDiscrepancies = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
+        throw new ForbiddenError('Accès interdit : rôle administrateur requis');
+      }
+
+      const batches = await this.batchService.listAllBatches(context);
+      const allDiscrepancies: Array<Record<string, unknown>> = [];
+
+      const vendorMap = new Map<string, string>();
+      const posMap = new Map<string, string>();
+
+      for (const batch of batches) {
+        if (!batch.discrepancyDeclarations || batch.discrepancyDeclarations.length === 0) continue;
+
+        let vendorName = '';
+        if (batch.assignedVendorId) {
+          if (!vendorMap.has(batch.assignedVendorId)) {
+            const v = await this.vendorRepo.findById(batch.assignedVendorId);
+            vendorMap.set(batch.assignedVendorId, v ? (v.fullName || v.businessName || '') : '');
+          }
+          vendorName = vendorMap.get(batch.assignedVendorId) || '';
+        }
+
+        let posName = '';
+        if (batch.pointOfSaleId) {
+          if (!posMap.has(batch.pointOfSaleId)) {
+            const p = await this.posRepo.findById(batch.pointOfSaleId);
+            posMap.set(batch.pointOfSaleId, p ? p.name : '');
+          }
+          posName = posMap.get(batch.pointOfSaleId) || '';
+        }
+
+        for (const disc of batch.discrepancyDeclarations) {
+          allDiscrepancies.push({
+            ...disc,
+            batchId: batch.id,
+            batchNumber: batch.batchNumber,
+            batchStatus: batch.status,
+            planId: batch.planId,
+            vendorId: batch.assignedVendorId || disc.vendorId || null,
+            vendorName,
+            pointOfSaleId: batch.pointOfSaleId || disc.pointOfSaleId || null,
+            pointOfSaleName: posName,
+            dueAmountXOF: batch.dueAmountXOF,
+          });
+        }
+      }
+
+      const statusFilter = req.query.status as string;
+      const filtered = statusFilter
+        ? allDiscrepancies.filter((d) => d.status === statusFilter)
+        : allDiscrepancies;
+
+      filtered.sort((a, b) => new Date(b.declaredAt as any).getTime() - new Date(a.declaredAt as any).getTime());
+
+      res.status(200).json({
+        success: true,
+        data: filtered,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

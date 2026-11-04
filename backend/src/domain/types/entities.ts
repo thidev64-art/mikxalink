@@ -155,12 +155,16 @@ export interface BatchReturnRecord {
   returnedByUserId: string;
 }
 
-export type DiscrepancyDeclarationStatus = 'pending' | 'approved' | 'rejected';
+export type DiscrepancyDeclarationStatus = 'pending' | 'in_review' | 'approved' | 'resolved' | 'rejected';
 
 export interface BatchDiscrepancyRecord {
   declarationId: string;
   amountXOF: number;
   reason: string;
+  category?: string | null;
+  justification?: string | null;
+  vendorId?: string | null;
+  pointOfSaleId?: string | null;
   declaredByUserId: string;
   declaredByRole: UserRole;
   declaredAt: Date;
@@ -168,6 +172,7 @@ export interface BatchDiscrepancyRecord {
   reviewedByUserId?: string | null;
   reviewedAt?: Date | null;
   reviewNotes?: string | null;
+  updatedAt?: Date | null;
 }
 
 export interface BatchRefundRecord {

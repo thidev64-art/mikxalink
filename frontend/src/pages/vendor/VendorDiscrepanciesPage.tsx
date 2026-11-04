@@ -81,13 +81,14 @@ export function VendorDiscrepanciesPage(): React.JSX.Element {
   const stats = useMemo(() => {
     const totalCount = discrepancies.length;
     const pendingCount = discrepancies.filter((d) => d.status === 'pending').length;
-    const approvedCount = discrepancies.filter((d) => d.status === 'approved').length;
+    const inReviewCount = discrepancies.filter((d) => d.status === 'in_review').length;
+    const approvedCount = discrepancies.filter((d) => d.status === 'approved' || d.status === 'resolved').length;
     const rejectedCount = discrepancies.filter((d) => d.status === 'rejected').length;
     const pendingAmount = discrepancies
-      .filter((d) => d.status === 'pending')
+      .filter((d) => d.status === 'pending' || d.status === 'in_review')
       .reduce((sum, d) => sum + d.amountXOF, 0);
 
-    return { totalCount, pendingCount, approvedCount, rejectedCount, pendingAmount };
+    return { totalCount, pendingCount, inReviewCount, approvedCount, rejectedCount, pendingAmount };
   }, [discrepancies]);
 
   // Lots éligibles à une déclaration (statut assigned ou in_reconciliation)
@@ -202,9 +203,17 @@ export function VendorDiscrepanciesPage(): React.JSX.Element {
       )}
 
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm flex items-center gap-2">
-          <AlertCircleIcon className="w-5 h-5 text-rose-600 shrink-0" />
-          <span>{error}</span>
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <AlertCircleIcon className="w-5 h-5 text-rose-600 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            onClick={() => fetchBatches()}
+            className="text-xs font-bold text-rose-700 hover:text-rose-950 underline shrink-0 ml-4 cursor-pointer"
+          >
+            Réessayer
+          </button>
         </div>
       )}
 
@@ -309,9 +318,9 @@ export function VendorDiscrepanciesPage(): React.JSX.Element {
                     </td>
                     <td className="py-3 px-4">
                       <div className="text-xs font-medium text-slate-900">{d.reason}</div>
-                      {d.decisionNotes && (
-                        <div className="text-[11px] text-slate-500 italic mt-0.5">
-                          Note admin : {d.decisionNotes}
+                      {(d.reviewNotes || d.decisionNotes) && (
+                        <div className="text-[11px] text-blue-800 bg-blue-50/80 p-1.5 rounded-lg border border-blue-100 font-medium mt-1">
+                          Observation Admin : {d.reviewNotes || d.decisionNotes}
                         </div>
                       )}
                     </td>
@@ -322,7 +331,12 @@ export function VendorDiscrepanciesPage(): React.JSX.Element {
                       {d.status === 'pending' && (
                         <Badge variant="yellow" size="sm">En attente</Badge>
                       )}
-                      {d.status === 'approved' && (
+                      {d.status === 'in_review' && (
+                        <Badge variant="outline" size="sm" className="text-blue-800 bg-blue-50 border-blue-200">
+                          En cours
+                        </Badge>
+                      )}
+                      {(d.status === 'approved' || d.status === 'resolved') && (
                         <Badge variant="success" size="sm">Validé</Badge>
                       )}
                       {d.status === 'rejected' && (

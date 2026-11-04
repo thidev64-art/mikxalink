@@ -126,21 +126,23 @@ export const declareDiscrepancySchema = z.object({
     .int('Le montant de l\'écart doit être un entier')
     .positive('Le montant de l\'écart doit être strictement positif'),
   reason: z.string().trim().min(1, 'Le motif de l\'écart est obligatoire').max(500),
+  category: z.string().trim().max(100).optional(),
   justification: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(500).optional(),
 });
 
 export const resolveDiscrepancySchema = z.object({
   declarationId: z.string().min(1, 'L\'identifiant de la déclaration est obligatoire'),
-  decision: z.enum(['approved', 'rejected'], {
-    errorMap: () => ({ message: 'La décision doit être "approved" ou "rejected"' }),
+  decision: z.enum(['in_review', 'approved', 'resolved', 'rejected'], {
+    errorMap: () => ({ message: 'La décision doit être "in_review", "approved", "resolved" ou "rejected"' }),
   }),
   notes: z.string().max(500).nullable().optional(),
+  reviewNotes: z.string().max(500).nullable().optional(),
 });
 
 export const resolveDiscrepancyBodySchema = z.object({
-  decision: z.enum(['approved', 'rejected'], {
-    errorMap: () => ({ message: 'La décision doit être "approved" ou "rejected"' }),
+  decision: z.enum(['in_review', 'approved', 'resolved', 'rejected'], {
+    errorMap: () => ({ message: 'La décision doit être "in_review", "approved", "resolved" ou "rejected"' }),
   }),
   notes: z.string().max(500).nullable().optional(),
   reviewNotes: z.string().max(500).nullable().optional(),

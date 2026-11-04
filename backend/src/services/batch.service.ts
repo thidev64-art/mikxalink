@@ -18,6 +18,7 @@ import {
   BatchCollectionRecord,
   BatchReturnRecord,
   BatchDiscrepancyRecord,
+  DiscrepancyDeclarationStatus,
   BatchRefundRecord,
   PlanSnapshot,
   TicketEntity,
@@ -63,6 +64,7 @@ import {
   generateBatchNumber,
 } from '../domain/utils/id-generator';
 import { TicketService } from './ticket.service';
+import { NotificationService } from './notification.service';
 
 export class BatchService {
   constructor(
@@ -76,7 +78,8 @@ export class BatchService {
     private uniqueLockRepo: IUniqueLockRepository,
     private transactionRunner?: ITransactionRunner,
     protected ticketRepo?: ITicketRepository,
-    private ticketService?: TicketService
+    private ticketService?: TicketService,
+    private notificationService?: NotificationService
   ) {
     if (this.transactionRunner && typeof (this.transactionRunner as any).register === 'function') {
       const runner = this.transactionRunner as any;
@@ -712,6 +715,10 @@ export class BatchService {
         declarationId: generateEntityId('DISC'),
         amountXOF: validated.amountXOF,
         reason: validated.reason.trim(),
+        category: validated.category || null,
+        justification: validated.justification || null,
+        vendorId: batch.assignedVendorId || (context.actorRole === 'vendor' ? context.actorId : null),
+        pointOfSaleId: batch.pointOfSaleId,
         declaredByUserId: context.actorId,
         declaredByRole: context.actorRole,
         declaredAt: now,
@@ -748,14 +755,33 @@ export class BatchService {
         tx
       );
 
+      // Notification asynchrone des administrateurs
+      if (this.notificationService) {
+        Promise.resolve().then(async () => {
+          try {
+            const vendor = batch.assignedVendorId ? await this.vendorRepo.findById(batch.assignedVendorId) : null;
+            const pos = batch.pointOfSaleId ? await this.posRepo.findById(batch.pointOfSaleId) : null;
+            await this.notificationService!.notifyAdminDiscrepancyDeclared({
+              discrepancy: declarationRecord,
+              batch,
+              vendorName: vendor ? (vendor.fullName || vendor.businessName || undefined) : undefined,
+              posName: pos ? pos.name : undefined,
+            });
+          } catch {
+            // Pas d'échec bloquant en cas d'erreur de notification
+          }
+        });
+      }
+
       return updated;
     });
   }
 
   /**
-   * Décision explicite (Approbation ou Rejet) sur une déclaration d'écart par le Super Admin.
-   * Modifie formellement le statut de la déclaration ('approved' ou 'rejected') et réajuste
-   * les soldes financiers (discrepancyAmountXOF, dueAmountXOF, refundDueAmountXOF) si approuvé.
+   * Décision explicite (Prise en charge, Approbation ou Rejet) sur une déclaration d'écart par l'Admin.
+   * - 'in_review' : passe le statut en cours de traitement sans impacter la comptabilité.
+   * - 'approved' / 'resolved' : valide l'écart et réajuste les soldes financiers (discrepancyAmountXOF, dueAmountXOF).
+   * - 'rejected' : refuse l'écart et maintient l'intégralité du montant dû.
    */
   async resolveDiscrepancy(
     batchId: string,
@@ -765,7 +791,10 @@ export class BatchService {
     this.requireSuperAdmin(context);
     const validated = resolveDiscrepancySchema.parse(input);
 
-    return this.executeTx(async (tx) => {
+    let resolvedDeclaration: BatchDiscrepancyRecord | null = null;
+    let resolvedBatch: TicketBatchEntity | null = null;
+
+    const result = await this.executeTx(async (tx) => {
       const batch = await this.batchRepo.findById(batchId, tx);
       if (!batch) {
         throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
@@ -784,31 +813,74 @@ export class BatchService {
       }
 
       const declaration = declarations[declarationIndex];
+      const targetStatus: DiscrepancyDeclarationStatus =
+        validated.decision === 'resolved' ? 'approved' : (validated.decision as DiscrepancyDeclarationStatus);
 
       // Idempotence : si la déclaration porte déjà la même décision
-      if (declaration.status === validated.decision) {
+      if (declaration.status === targetStatus) {
+        resolvedDeclaration = declaration;
+        resolvedBatch = batch;
         return batch;
       }
 
-      if (declaration.status !== 'pending') {
+      // Transitions valides : de pending vers (in_review, approved, rejected) ou de in_review vers (approved, rejected)
+      if (declaration.status !== 'pending' && declaration.status !== 'in_review') {
         throw new ConflictError(
-          `La déclaration "${validated.declarationId}" a déjà été traitée avec la décision "${declaration.status}". Une décision ne peut pas être modifiée silencieusement.`
+          `La déclaration "${validated.declarationId}" a déjà été clôturée avec la décision "${declaration.status}". Une décision finale ne peut pas être modifiée silencieusement.`
         );
       }
 
       const now = new Date();
       const updatedDeclaration: BatchDiscrepancyRecord = {
         ...declaration,
-        status: validated.decision,
+        status: targetStatus,
         reviewedByUserId: context.actorId,
         reviewedAt: now,
         reviewNotes: validated.notes || null,
+        updatedAt: now,
       };
 
       const updatedDeclarations = [...declarations];
       updatedDeclarations[declarationIndex] = updatedDeclaration;
+      resolvedDeclaration = updatedDeclaration;
 
-      // Calcul des totaux approuvés
+      // 1. Cas "in_review" ou "rejected" : aucun impact financier immédiat
+      if (targetStatus === 'in_review' || targetStatus === 'rejected') {
+        const updated = await this.batchRepo.update(
+          batch.id,
+          {
+            discrepancyDeclarations: updatedDeclarations,
+          },
+          tx,
+          batch
+        );
+
+        await this.auditLogRepo.createLog(
+          {
+            action: targetStatus === 'in_review' ? 'batch.discrepancy_in_review' : 'batch.discrepancy_rejected',
+            actorId: context.actorId,
+            actorRole: context.actorRole,
+            targetEntity: 'ticket_batches',
+            targetId: batch.id,
+            changes: {
+              after: {
+                declarationId: declaration.declarationId,
+                decision: targetStatus,
+                amountXOF: declaration.amountXOF,
+                reviewNotes: validated.notes || null,
+              },
+            },
+            ipAddress: context.ipAddress ?? null,
+            userAgent: context.userAgent ?? null,
+          },
+          tx
+        );
+
+        resolvedBatch = updated;
+        return updated;
+      }
+
+      // 2. Cas "approved" : réajustement des soldes financiers
       const totalReturnedValueXOF = (batch.returnHistory || []).reduce((s, r) => s + r.returnedValueXOF, 0);
       const approvedDeclarationsTotal = updatedDeclarations
         .filter((d) => d.status === 'approved')
@@ -845,11 +917,12 @@ export class BatchService {
           changes: {
             after: {
               declarationId: declaration.declarationId,
-              decision: validated.decision,
+              decision: targetStatus,
               amountXOF: declaration.amountXOF,
               newApprovedDiscrepancyXOF: approvedDeclarationsTotal,
               dueAmountXOF: balances.dueAmountXOF,
               refundDueAmountXOF: balances.refundDueAmountXOF,
+              reviewNotes: validated.notes || null,
             },
           },
           ipAddress: context.ipAddress ?? null,
@@ -858,8 +931,35 @@ export class BatchService {
         tx
       );
 
+      resolvedBatch = updated;
       return updated;
     });
+
+    // Notification asynchrone du vendeur
+    if (this.notificationService && resolvedBatch && resolvedDeclaration) {
+      const b: TicketBatchEntity = resolvedBatch;
+      const d: BatchDiscrepancyRecord = resolvedDeclaration;
+      if (b.assignedVendorId) {
+        Promise.resolve().then(async () => {
+          try {
+            const vendor = await this.vendorRepo.findById(b.assignedVendorId!);
+            if (vendor && vendor.userId) {
+              await this.notificationService!.notifyVendorDiscrepancyStatusChanged({
+                discrepancy: d,
+                batch: b,
+                vendorUserId: vendor.userId,
+                newStatus: d.status,
+                adminNotes: validated.notes || null,
+              });
+            }
+          } catch {
+            // Tolérance d'erreur de notification
+          }
+        });
+      }
+    }
+
+    return result;
   }
 
   /**

@@ -4,6 +4,7 @@ import { isClerkConfigured } from '../config/clerk';
 import { env } from '../config/env';
 import { ServiceUnavailableError, UnauthorizedError, ForbiddenError } from '../errors/AppError';
 import { IVendorRepository } from '../repositories/interfaces/repository.interfaces';
+import { FirestoreVendorRepository } from '../repositories/firestore/vendor.repository';
 
 export type UserRole = 'super_admin' | 'admin' | 'vendor' | 'client';
 
@@ -36,17 +37,24 @@ interface CachedIdentity {
 const identityCache = new Map<string, CachedIdentity>();
 const CACHE_TTL_MS = 2 * 60 * 1000;
 
+export function invalidateIdentityCache(userId?: string): void {
+  if (userId) {
+    identityCache.delete(userId);
+  } else {
+    identityCache.clear();
+  }
+}
+
 let defaultVendorRepoInstance: IVendorRepository | null = null;
 function getDefaultVendorRepo(): IVendorRepository | null {
-  if (defaultVendorRepoInstance) return defaultVendorRepoInstance;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { FirestoreVendorRepository } = require('../repositories/firestore');
-    defaultVendorRepoInstance = new FirestoreVendorRepository();
-    return defaultVendorRepoInstance;
-  } catch {
-    return null;
+  if (!defaultVendorRepoInstance) {
+    try {
+      defaultVendorRepoInstance = new FirestoreVendorRepository();
+    } catch {
+      return null;
+    }
   }
+  return defaultVendorRepoInstance;
 }
 
 function getSafeClerkClient() {
@@ -147,14 +155,12 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
         const now = Date.now();
         const cached = !auth.userId.startsWith('usr_') ? identityCache.get(auth.userId) : null;
 
-        if (cached && now - cached.cachedAt < CACHE_TTL_MS) {
+        if (cached && now - cached.cachedAt < CACHE_TTL_MS && cached.metadataRole && cached.metadataRole !== 'client') {
           if (!email && cached.email) {
             email = cached.email;
             isEmailVerified = cached.isVerified;
           }
-          if (cached.metadataRole) {
-            cachedMetadataRole = cached.metadataRole;
-          }
+          cachedMetadataRole = cached.metadataRole;
         } else if (!auth.userId.startsWith('usr_')) {
           // Si l'e-mail ou les rôles manquent dans le jeton JWT, interroger l'API Clerk Backend
           const safeClerk = getSafeClerkClient();
@@ -183,12 +189,14 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
               }
 
               cachedMetadataRole = metadataRole;
-              identityCache.set(auth.userId, {
-                email: fetchedEmail,
-                isVerified: fetchedVerified,
-                metadataRole,
-                cachedAt: now,
-              });
+              if (metadataRole && metadataRole !== 'client') {
+                identityCache.set(auth.userId, {
+                  email: fetchedEmail,
+                  isVerified: fetchedVerified,
+                  metadataRole,
+                  cachedAt: now,
+                });
+              }
             } catch (clerkFetchErr) {
               // En cas d'erreur réseau Clerk, poursuivre avec les claims existants
               // eslint-disable-next-line no-console
@@ -255,7 +263,7 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
           role = (claims.publicMetadata as Record<string, unknown>).role as UserRole;
         } else if (
           cachedMetadataRole &&
-          ['super_admin', 'admin', 'vendor', 'client'].includes(cachedMetadataRole)
+          ['super_admin', 'admin', 'vendor'].includes(cachedMetadataRole)
         ) {
           role = cachedMetadataRole;
         }
@@ -263,8 +271,29 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
         // RÈGLE 4 : Vérification de la liaison vendeur dans Firestore si le compte n'est pas encore admin
         if (role === 'client' && vendorRepo) {
           try {
-            const vendor = await vendorRepo.findByUserId(auth.userId);
-            if (vendor && vendor.status !== 'suspended' && vendor.activationStatus === 'active') {
+            let vendor = await vendorRepo.findByUserId(auth.userId);
+
+            // Auto-réconciliation par adresse e-mail vérifiée si le compte n'était pas encore rattaché par userId
+            if (!vendor && normalizedEmail && isEmailVerified) {
+              const vendorByEmail = await vendorRepo.findByEmail(normalizedEmail);
+              if (vendorByEmail && vendorByEmail.status !== 'suspended') {
+                vendor = vendorByEmail;
+                if (!vendorByEmail.userId || vendorByEmail.userId !== auth.userId) {
+                  await vendorRepo.update(vendorByEmail.id, {
+                    userId: auth.userId,
+                    activationStatus: 'active',
+                  });
+                }
+                const safeClerk = getSafeClerkClient();
+                if (safeClerk && safeClerk.users && typeof safeClerk.users.updateUserMetadata === 'function') {
+                  safeClerk.users.updateUserMetadata(auth.userId, {
+                    publicMetadata: { role: 'vendor', vendorId: vendorByEmail.id },
+                  }).catch(() => {});
+                }
+              }
+            }
+
+            if (vendor && vendor.status !== 'suspended' && (vendor.activationStatus === 'active' || vendor.userId === auth.userId)) {
               role = 'vendor';
               // Mettre en cache pour accélérer les requêtes suivantes
               identityCache.set(auth.userId, {

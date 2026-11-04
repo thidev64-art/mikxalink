@@ -153,7 +153,7 @@ export interface DiscrepancyItemDetail {
   declaredByUserId: string;
   declaredByRole: string;
   declaredAt: Date;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'in_review' | 'approved' | 'resolved' | 'rejected';
   reviewedByUserId?: string | null;
   reviewedAt?: Date | null;
   reviewNotes?: string | null;

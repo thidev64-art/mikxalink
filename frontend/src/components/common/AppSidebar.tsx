@@ -90,6 +90,7 @@ const adminSections: NavSection[] = [
     title: 'Distribution Tickets',
     items: [
       { name: 'Lots de Tickets', href: '/admin/batches', icon: BatchIcon },
+      { name: 'Écarts Vendeurs', href: '/admin/discrepancies', icon: AlertCircle },
       { name: 'Tickets Physiques', href: '/admin/tickets', icon: TicketIcon },
       { name: 'Forfaits Hotspot', href: '/admin/plans', icon: PlanIcon },
     ],

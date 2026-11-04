@@ -18,6 +18,8 @@ import {
   IncidentCategory,
   WithdrawalEntity,
   WithdrawalStatus,
+  NotificationEntity,
+  UserRole,
 } from '../../domain/types';
 
 export type TransactionContext = any;
@@ -134,3 +136,19 @@ export interface IWithdrawalRepository extends IBaseRepository<WithdrawalEntity>
   findByStatus(status: WithdrawalStatus): Promise<WithdrawalEntity[]>;
   findByReference(reference: string): Promise<WithdrawalEntity | null>;
 }
+
+export interface FindNotificationsOptions {
+  userId?: string;
+  role?: UserRole;
+  unreadOnly?: boolean;
+  limit?: number;
+}
+
+export interface INotificationRepository extends IBaseRepository<NotificationEntity> {
+  findForUser(options: FindNotificationsOptions): Promise<NotificationEntity[]>;
+  findByEventKey(eventKey: string): Promise<NotificationEntity | null>;
+  markAsRead(id: string, userId?: string): Promise<NotificationEntity | null>;
+  markAllAsRead(options: { userId?: string; role?: UserRole }): Promise<number>;
+  countUnread(options: { userId?: string; role?: UserRole }): Promise<number>;
+}
+

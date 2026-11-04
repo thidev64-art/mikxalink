@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuthUser } from '@/hooks/useAuthUser';
 import { useApiHealth } from '@/hooks/useApiHealth';
+import { useNotifications } from '@/hooks/useNotifications';
 import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
 import { StatusIndicator } from '@/components/ui/StatusIndicator';
-import { IconButton } from '@/components/ui/IconButton';
 import { Dropdown } from '@/components/ui/Dropdown';
 import {
   MenuIcon,
@@ -12,7 +13,16 @@ import {
   NotificationIcon,
   NetworkOnlineIcon,
 } from '@/components/icons';
-import { LogOut, ArrowRightLeft, User as UserIcon } from 'lucide-react';
+import {
+  LogOut,
+  ArrowRightLeft,
+  User as UserIcon,
+  Check,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Info,
+} from 'lucide-react';
 
 export interface AppNavbarProps {
   onToggleSidebar?: () => void;
@@ -26,8 +36,24 @@ export function AppNavbar({
   isSidebarOpen,
   title,
 }: AppNavbarProps): React.JSX.Element {
+  const navigate = useNavigate();
   const { user, isSuperAdmin, role, signOut, isSignedIn } = useAuthUser();
   const { status: healthStatus } = useApiHealth(20000);
+  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications(15000);
+  const [isNotifOpen, setIsNotifOpen] = useState<boolean>(false);
+  const notifRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setIsNotifOpen(false);
+      }
+    }
+    if (isNotifOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isNotifOpen]);
 
   const getApiIndicator = () => {
     switch (healthStatus) {
@@ -125,15 +151,108 @@ export function AppNavbar({
         </div>
 
         {/* Notifications */}
-        <div className="relative">
-          <IconButton
-            icon={NotificationIcon}
-            variant="ghost"
-            size="sm"
-            ariaLabel="Notifications"
-            className="text-neutral-500 hover:text-neutral-900"
-          />
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-white" />
+        <div className="relative" ref={notifRef}>
+          <button
+            onClick={() => setIsNotifOpen(!isNotifOpen)}
+            className="relative rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 focus:outline-none transition-colors"
+            aria-label="Notifications"
+          >
+            <NotificationIcon className="h-5 w-5" />
+            {unreadCount > 0 ? (
+              <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-500 px-1 text-[11px] font-black text-slate-950 ring-2 ring-white">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            ) : null}
+          </button>
+
+          {isNotifOpen && (
+            <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden animate-in fade-in">
+              <div className="p-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">Notifications</span>
+                  {unreadCount > 0 && (
+                    <Badge variant="yellow" size="sm">
+                      {unreadCount} non lue{unreadCount > 1 ? 's' : ''}
+                    </Badge>
+                  )}
+                </div>
+                {unreadCount > 0 && (
+                  <button
+                    onClick={() => markAllAsRead()}
+                    className="text-[11px] font-bold text-amber-700 hover:text-amber-900 flex items-center gap-1"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    Tout marquer lu
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                {notifications.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    Aucune notification pour le moment.
+                  </div>
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => {
+                        if (!n.isRead) markAsRead(n.id);
+                        if (n.link) {
+                          navigate(n.link);
+                          setIsNotifOpen(false);
+                        }
+                      }}
+                      className={`p-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex gap-3 ${
+                        !n.isRead ? 'bg-amber-50/40' : ''
+                      }`}
+                    >
+                      <div className="shrink-0 mt-0.5">
+                        {n.type === 'discrepancy_declared' || n.type === 'discrepancy_rejected' ? (
+                          <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-900 flex items-center justify-center">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                          </div>
+                        ) : n.type === 'discrepancy_resolved' ? (
+                          <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-900 flex items-center justify-center">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          </div>
+                        ) : n.type === 'discrepancy_in_review' ? (
+                          <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-900 flex items-center justify-center">
+                            <Clock className="w-3.5 h-3.5 text-blue-600" />
+                          </div>
+                        ) : (
+                          <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+                            <Info className="w-3.5 h-3.5" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <p className={`text-xs ${!n.isRead ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}`}>
+                            {n.title}
+                          </p>
+                          {!n.isRead && (
+                            <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5 leading-relaxed">
+                          {n.message}
+                        </p>
+                        <span className="text-[10px] text-slate-400 font-medium mt-1 block">
+                          {new Date(n.createdAt).toLocaleDateString('fr-FR', {
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Profil utilisateur ou état de session */}

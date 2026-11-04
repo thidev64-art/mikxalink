@@ -18,6 +18,7 @@ import { WireguardPage } from '@/pages/super-admin/WireguardPage';
 import { SystemSettingsPage } from '@/pages/super-admin/SystemSettingsPage';
 import { AdminOverviewPage } from '@/pages/admin/AdminOverviewPage';
 import { BatchesPage } from '@/pages/admin/BatchesPage';
+import { AdminDiscrepanciesPage } from '@/pages/admin/AdminDiscrepanciesPage';
 import { TicketsPage } from '@/pages/admin/TicketsPage';
 import { PlansPage } from '@/pages/admin/PlansPage';
 import { PointsOfSalePage } from '@/pages/admin/PointsOfSalePage';
@@ -129,6 +130,9 @@ export function AppRoutes(): React.JSX.Element {
 
         {/* Lots de tickets */}
         <Route path="batches" element={<BatchesPage />} />
+
+        {/* Écarts et régularisations */}
+        <Route path="discrepancies" element={<AdminDiscrepanciesPage />} />
 
         {/* Tickets physiques */}
         <Route path="tickets" element={<TicketsPage />} />

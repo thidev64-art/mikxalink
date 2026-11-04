@@ -12,6 +12,7 @@ import { incidentRoutes } from './incident.routes';
 import { wireguardRoutes } from './wireguard.routes';
 import { withdrawalRoutes } from './withdrawal.routes';
 import { authRoutes } from './auth.routes';
+import { notificationRoutes } from './notification.routes';
 
 const apiRouter = Router();
 
@@ -53,5 +54,8 @@ apiRouter.use('/admin/wireguard', wireguardRoutes);
 
 // Demandes de retraits vendeurs /api/v1/admin/withdrawals
 apiRouter.use('/admin/withdrawals', withdrawalRoutes);
+
+// Notifications utilisateur & admin /api/v1/notifications
+apiRouter.use('/notifications', notificationRoutes);
 
 export const v1Router = apiRouter;

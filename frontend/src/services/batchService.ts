@@ -4,12 +4,29 @@ export interface BatchDiscrepancyRecord {
   declarationId: string;
   amountXOF: number;
   reason: string;
+  category?: string;
+  justification?: string;
+  vendorId?: string;
+  pointOfSaleId?: string;
   declaredByUserId?: string;
   declaredByRole?: string;
   declaredAt: string;
-  status: 'pending' | 'approved' | 'rejected' | 'resolved';
+  status: 'pending' | 'in_review' | 'approved' | 'rejected' | 'resolved';
   decisionNotes?: string;
+  reviewNotes?: string;
+  reviewedByUserId?: string;
+  reviewedAt?: string;
   resolvedAt?: string;
+}
+
+export interface DiscrepancyItemDetail extends BatchDiscrepancyRecord {
+  batchId: string;
+  batchNumber: string;
+  batchStatus: string;
+  planId?: string;
+  vendorName?: string;
+  pointOfSaleName?: string;
+  dueAmountXOF?: number;
 }
 
 export interface TicketBatchItem {
@@ -167,11 +184,24 @@ export const batchService = {
     return apiClient.post<TicketBatchItem>(`/batches/${id}/discrepancies`, payload);
   },
 
+  async listAllDiscrepancies(status?: string): Promise<DiscrepancyItemDetail[]> {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return apiClient.get<DiscrepancyItemDetail[]>(`/batches/discrepancies/all${qs}`);
+  },
+
   async resolveDiscrepancy(
     batchId: string,
     discrepancyId: string,
-    payload: { decision?: 'approved' | 'rejected'; action?: 'approve_loss' | 'vendor_debt' | 'reject'; resolutionNotes?: string; notes?: string }
-  ): Promise<TicketBatchItem> {
-    return apiClient.post<TicketBatchItem>(`/batches/${batchId}/discrepancies/${discrepancyId}/resolve`, payload);
+    payload: {
+      decision?: 'in_review' | 'approved' | 'rejected' | 'resolved';
+      notes?: string;
+      reviewNotes?: string;
+      resolutionNotes?: string;
+    }
+  ): Promise<{ declaration?: BatchDiscrepancyRecord; batch?: TicketBatchItem }> {
+    return apiClient.post<{ declaration?: BatchDiscrepancyRecord; batch?: TicketBatchItem }>(
+      `/batches/${batchId}/discrepancies/${discrepancyId}/resolve`,
+      payload
+    );
   },
 };
