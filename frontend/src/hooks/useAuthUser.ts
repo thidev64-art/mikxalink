@@ -41,8 +41,10 @@ export function useAuthUser(): AuthContextState {
   const { signOut } = useClerk();
 
   const [backendProfile, setBackendProfile] = useState<UserProfileData | null>(null);
+  const [isVerifyingBackend, setIsVerifyingBackend] = useState(false);
   const [hasVerifiedBackend, setHasVerifiedBackend] = useState(false);
 
+  // Synchronisation du token provider Clerk avec le client API REST
   // Synchronisation du token provider Clerk avec le client API REST et consolidation backend
   useEffect(() => {
     let isMounted = true;
@@ -51,10 +53,13 @@ export function useAuthUser(): AuthContextState {
         return getToken();
       });
 
+      // Interrogation du backend pour consolidation autoritaire du rôle et des données vendeur
+      setIsVerifyingBackend(true);
       // Interrogation autoritaire du backend pour consolidation du profil et rôle
       authService
         .getMe()
         .then((profile) => {
+          setBackendProfile(profile);
           if (isMounted) {
             setBackendProfile(profile);
             setHasVerifiedBackend(true);
@@ -63,6 +68,9 @@ export function useAuthUser(): AuthContextState {
         .catch((err) => {
           // eslint-disable-next-line no-console
           console.warn('[useAuthUser] Vérification backend /auth/me en attente ou échouée:', err?.message);
+        })
+        .finally(() => {
+          setIsVerifyingBackend(false);
           if (isMounted) {
             setHasVerifiedBackend(true);
           }
@@ -87,6 +95,7 @@ export function useAuthUser(): AuthContextState {
       return backendProfile.role;
     }
 
+    // Priorité 2 : Les métadonnées Clerk publiques
     const normalizedEmail = user.primaryEmailAddress?.emailAddress?.trim().toLowerCase() || null;
     const isEmailVerified = user.primaryEmailAddress?.verification?.status === 'verified';
 
@@ -133,6 +142,8 @@ export function useAuthUser(): AuthContextState {
     };
   }, [isSignedIn, user, effectiveRole, backendProfile]);
 
+  // L'état est chargé quand Clerk est initialisé et que la vérification backend a répondu
+  const isLoaded = isUserLoaded && isAuthLoaded && (!isSignedIn || !isVerifyingBackend);
   // L'état est chargé quand Clerk est initialisé ET que :
   // - l'utilisateur n'est pas connecté, OU
   // - un rôle privilégié est déjà identifié (email fondateur ou metadata), OU

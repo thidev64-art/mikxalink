@@ -1,3 +1,4 @@
+import React, { useState } from 'react';
 import React, { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -12,6 +13,7 @@ import {
 } from '@/components/icons';
 
 export function UnassignedAccountPage(): React.JSX.Element {
+  const { user, signOut } = useAuthUser();
   const { user, role, isSignedIn, isLoaded, signOut } = useAuthUser();
   const navigate = useNavigate();
   const [invitationToken, setInvitationToken] = useState('');

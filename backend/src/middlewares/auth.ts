@@ -56,6 +56,7 @@ function getSafeClerkClient() {
  * - Si Clerk n'est pas configuré : renvoie 503 Service Unavailable (aucun faux succès).
  * - Si le jeton est absent ou invalide : renvoie 401 Unauthorized.
  * - Résolution dynamique du rôle avec contrôle strict d'email vérifié :
+ *   1. SUPER_ADMIN_EMAILS (t29077864@gmail.com) -> super_admin
  *   1. SUPER_ADMIN_EMAILS (thidev64@gmail.com) -> super_admin
  *   2. ADMIN_EMAILS (passbay42@gmail.com) -> admin
  *   3. Fiche Vendeur active Firestore -> vendor
