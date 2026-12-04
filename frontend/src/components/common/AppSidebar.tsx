@@ -23,6 +23,8 @@ import {
   AlertCircle,
   User,
   ArrowRightLeft,
+  FolderSearch,
+  Palette,
 } from 'lucide-react';
 import { useAuthUser } from '@/hooks/useAuthUser';
 import type { UserRole } from '@/types/auth';
@@ -102,6 +104,21 @@ const adminSections: NavSection[] = [
       { name: 'Zones Wi-Fi', href: '/admin/wifi-zones', icon: WifiZoneIcon },
       { name: 'Équipe Vendeurs', href: '/admin/vendors', icon: VendorIcon },
       { name: 'Routeurs MikroTik (Parc)', href: '/admin/routers', icon: RouterIcon },
+    ],
+  },
+  {
+    title: 'Portails captifs',
+    items: [
+      {
+        name: 'Explorateur de fichiers',
+        href: '/admin/captive-portals/files',
+        icon: FolderSearch,
+      },
+      {
+        name: 'Éditeur de portail',
+        href: '/admin/captive-portals/editor',
+        icon: Palette,
+      },
     ],
   },
 ];

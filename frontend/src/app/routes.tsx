@@ -27,6 +27,9 @@ import { VendorsPage } from '@/pages/admin/VendorsPage';
 import { AccountingPage } from '@/pages/admin/AccountingPage';
 import { CommissionsPage } from '@/pages/admin/CommissionsPage';
 import { AdminRoutersPage } from '@/pages/admin/AdminRoutersPage';
+import { AdminRouterMonitoringPage } from '@/pages/admin/AdminRouterMonitoringPage';
+import { AdminCaptivePortalExplorerPage } from '@/pages/admin/AdminCaptivePortalExplorerPage';
+import { AdminCaptivePortalEditorPage } from '@/pages/admin/AdminCaptivePortalEditorPage';
 import { VendorDashboardPage } from '@/pages/vendor/VendorDashboardPage';
 import { VendorPointsOfSalePage } from '@/pages/vendor/VendorPointsOfSalePage';
 import { VendorBatchesPage } from '@/pages/vendor/VendorBatchesPage';
@@ -37,9 +40,16 @@ import { VendorProfilePage } from '@/pages/vendor/VendorProfilePage';
 import { UnauthorizedPage } from '@/pages/common/UnauthorizedPage';
 import { NotFoundPage } from '@/pages/common/NotFoundPage';
 import { UnassignedAccountPage } from '@/pages/auth/UnassignedAccountPage';
+import { PublicBuyLayout } from '@/layouts/PublicBuyLayout';
+import { PublicCatalogPage } from '@/pages/public/PublicCatalogPage';
+import { PublicCheckoutPage } from '@/pages/public/PublicCheckoutPage';
+import { PublicPaymentPage } from '@/pages/public/PublicPaymentPage';
+import { PublicOrderStatusPage } from '@/pages/public/PublicOrderStatusPage';
+import { PublicPointsOfSalePage } from '@/pages/public/PublicPointsOfSalePage';
+import { LandingPage } from '@/pages/public/LandingPage';
 import { useAuthUser } from '@/hooks/useAuthUser';
 
-function RootRedirect(): React.JSX.Element {
+function RoleDashboardRedirect(): React.JSX.Element {
   const { isLoaded, isSignedIn, role } = useAuthUser();
 
   if (!isLoaded) {
@@ -76,8 +86,11 @@ function RootRedirect(): React.JSX.Element {
 export function AppRoutes(): React.JSX.Element {
   return (
     <Routes>
-      {/* Redirection racine dynamique selon le profil actif */}
-      <Route path="/" element={<RootRedirect />} />
+      {/* Landing page publique officielle TikWiFi */}
+      <Route path="/" element={<LandingPage />} />
+
+      {/* Redirection dynamique post-connexion selon le profil actif */}
+      <Route path="/dashboard" element={<RoleDashboardRedirect />} />
 
       {/* Espace Authentification */}
       <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
@@ -91,6 +104,21 @@ export function AppRoutes(): React.JSX.Element {
 
       {/* Page publique Erreur 403 */}
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
+
+      {/* =================================================================== */}
+      {/* 0. PARCOURS PUBLIC D'ACHAT DE TICKET WI-FI (SANS COMPTE CLIENT)     */}
+      {/* =================================================================== */}
+      <Route path="/buy" element={<PublicBuyLayout />}>
+        <Route index element={<PublicCatalogPage />} />
+        <Route path="checkout" element={<PublicCheckoutPage />} />
+        <Route path="payment" element={<PublicPaymentPage />} />
+        <Route path="order/:reference" element={<PublicOrderStatusPage />} />
+      </Route>
+
+      {/* Page publique d'information Points de Vente (Mission 05.16-A) */}
+      <Route path="/points-de-vente" element={<PublicBuyLayout />}>
+        <Route index element={<PublicPointsOfSalePage />} />
+      </Route>
 
       {/* =================================================================== */}
       {/* 1. ESPACE SUPER ADMIN — PROPRIÉTAIRE TECHNIQUE & DEVOPS              */}
@@ -157,6 +185,12 @@ export function AppRoutes(): React.JSX.Element {
 
         {/* Routeurs MikroTik en service */}
         <Route path="routers" element={<AdminRoutersPage />} />
+        <Route path="routers/:id/monitor" element={<AdminRouterMonitoringPage />} />
+
+        {/* Portails captifs — Explorateur et Éditeur */}
+        <Route path="captive-portals/files" element={<AdminCaptivePortalExplorerPage />} />
+        <Route path="captive-portals/editor" element={<AdminCaptivePortalEditorPage />} />
+        <Route path="captive-portals/editor/:routerId" element={<AdminCaptivePortalEditorPage />} />
       </Route>
 
       {/* =================================================================== */}

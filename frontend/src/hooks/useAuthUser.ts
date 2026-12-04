@@ -4,10 +4,13 @@ import { useEffect, useMemo, useState, useCallback } from 'react';
 import { apiClient } from '@/services/apiClient';
 import { authService, UserProfileData } from '@/services/authService';
 
-export const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || '';
+export const CLERK_PUBLISHABLE_KEY = (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || '')
+  .trim()
+  .replace(/^[\uFEFF\u200B\u200C\u200D\u00A0]+/, '');
+
 export const isClerkConfigured = Boolean(
   CLERK_PUBLISHABLE_KEY &&
-  CLERK_PUBLISHABLE_KEY.trim() !== '' &&
+  (CLERK_PUBLISHABLE_KEY.startsWith('pk_test_') || CLERK_PUBLISHABLE_KEY.startsWith('pk_live_')) &&
   !CLERK_PUBLISHABLE_KEY.includes('pk_test_...')
 );
 

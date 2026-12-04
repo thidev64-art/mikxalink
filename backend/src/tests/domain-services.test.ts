@@ -365,6 +365,7 @@ describe('MISSION 04 — Services Métier & Persistance TikWiFi', () => {
         adminCtx
       );
       activePlanId = plan.id;
+      await planRepo.update(plan.id, { profileSynced: true });
 
       const pos = await posService.createPointOfSale(
         {

@@ -17,6 +17,7 @@ import {
   IIncidentRepository,
   IWithdrawalRepository,
   INotificationRepository,
+  IOrderRepository,
   FindNotificationsOptions,
   ITransactionRunner,
   PaginatedResult,
@@ -28,6 +29,7 @@ import {
   TicketEntity,
   SaleEntity,
   PaymentEntity,
+  PaymentRelatedEntityType,
   CommissionEntity,
   RouterEntity,
   PointOfSaleEntity,
@@ -43,7 +45,15 @@ import {
   WithdrawalStatus,
   NotificationEntity,
   UserRole,
+  PublicOrderEntity,
+  GatewayAgentEntity,
 } from '../../domain/types';
+import { IGatewayAgentRepository } from '../../repositories/interfaces/gateway-agent.repository.interface';
+import {
+  IRouterGatewayLeaseRepository,
+  RouterGatewayLeaseEntity,
+  LeaseAcquisitionResult,
+} from '../../repositories/interfaces/router-gateway-lease.repository.interface';
 import { generateEntityId } from '../../domain/utils/id-generator';
 import { sanitizeForAudit } from '../../domain/utils/security.utils';
 import { ConflictError } from '../../errors/AppError';
@@ -160,9 +170,23 @@ export class InMemoryPlanRepository
     return Array.from(this.items.values()).filter((p) => p.status === 'active');
   }
 
-  async findByMikrotikProfile(profile: string): Promise<PlanEntity | null> {
-    const plan = Array.from(this.items.values()).find((p) => p.mikrotikProfile === profile);
+  async findByMikrotikProfile(profile: string, routerId?: string | null): Promise<PlanEntity | null> {
+    const plan = Array.from(this.items.values()).find((p) => {
+      if (p.mikrotikProfile !== profile) return false;
+      if (routerId !== undefined && routerId !== null) {
+        return p.routerId === routerId;
+      }
+      return true;
+    });
     return plan ? { ...plan } : null;
+  }
+
+  async findByRouterId(routerId: string): Promise<PlanEntity[]> {
+    return Array.from(this.items.values()).filter((p) => p.routerId === routerId);
+  }
+
+  async findByZoneId(zoneId: string): Promise<PlanEntity[]> {
+    return Array.from(this.items.values()).filter((p) => p.zoneId === zoneId);
   }
 }
 
@@ -206,6 +230,12 @@ export class InMemoryTicketRepository
   async findByCode(code: string, tx?: any): Promise<TicketEntity | null> {
     tx?.recordRead?.('findByCode');
     const item = Array.from(this.items.values()).find((t) => t.code === code);
+    return item ? { ...item } : null;
+  }
+
+  async findByOrderId(orderId: string, tx?: any): Promise<TicketEntity | null> {
+    tx?.recordRead?.('findByOrderId');
+    const item = Array.from(this.items.values()).find((t) => t.orderId === orderId);
     return item ? { ...item } : null;
   }
 
@@ -277,6 +307,15 @@ export class InMemoryPaymentRepository
     const item = Array.from(this.items.values()).find((p) => p.providerTransactionId === providerTxId);
     return item ? { ...item } : null;
   }
+
+  async findByRelatedEntity(
+    relatedEntityType: PaymentRelatedEntityType,
+    relatedEntityId: string
+  ): Promise<PaymentEntity[]> {
+    return Array.from(this.items.values()).filter(
+      (p) => p.relatedEntityType === relatedEntityType && p.relatedEntityId === relatedEntityId
+    );
+  }
 }
 
 export class InMemoryCommissionRepository
@@ -312,12 +351,18 @@ export class InMemoryPointOfSaleRepository
   extends InMemoryBaseRepository<PointOfSaleEntity>
   implements IPointOfSaleRepository
 {
-  async findByZoneId(zoneId: string): Promise<PointOfSaleEntity[]> {
-    return Array.from(this.items.values()).filter((p) => p.zoneId === zoneId);
+  async findByZoneId(zoneId: string, tx?: any): Promise<PointOfSaleEntity[]> {
+    tx?.recordRead?.('findByZoneId');
+    return Array.from(this.items.values())
+      .filter((p) => p.zoneId === zoneId)
+      .map((p) => ({ ...p }));
   }
 
-  async findByVendorId(vendorId: string): Promise<PointOfSaleEntity[]> {
-    return Array.from(this.items.values()).filter((p) => p.assignedVendorId === vendorId);
+  async findByVendorId(vendorId: string, tx?: any): Promise<PointOfSaleEntity[]> {
+    tx?.recordRead?.('findByVendorId');
+    return Array.from(this.items.values())
+      .filter((p) => p.assignedVendorId === vendorId)
+      .map((p) => ({ ...p }));
   }
 }
 
@@ -512,6 +557,9 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
         'batch_generation',
         'batch_sync',
         'ticket_first_login',
+        'order_payment_initiation',
+        'order_ticket',
+        'order_ticket_provisioning',
       ];
       if (!nonReentrantTypes.includes(entityType) && existing.entityId === entityId) {
         return true; // Déjà détenu par la même entité pour les ressources modifiables
@@ -552,6 +600,12 @@ export class InMemoryUniqueLockRepository implements IUniqueLockRepository {
     const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
     const lock = this.locks.get(lockKey);
     return lock ? lock.entityId : null;
+  }
+
+  async writeLock(entityType: string, value: string, entityId: string, tx?: any): Promise<void> {
+    tx?.recordWrite?.(`writeLock:set:${entityType}`);
+    const lockKey = `${entityType}__${value.trim().toUpperCase()}`;
+    this.locks.set(lockKey, { entityId, lockedAt: new Date() });
   }
 
   clear(): void {
@@ -742,5 +796,157 @@ export class InMemoryNotificationRepository
     return unread.length;
   }
 }
+
+export class InMemoryOrderRepository
+  extends InMemoryBaseRepository<PublicOrderEntity>
+  implements IOrderRepository
+{
+  async findByReference(reference: string, tx?: any): Promise<PublicOrderEntity | null> {
+    tx?.recordRead?.('findByReference');
+    for (const order of this.items.values()) {
+      if (order.orderReference === reference) {
+        return { ...order };
+      }
+    }
+    return null;
+  }
+
+  async findByIdempotencyKey(key: string): Promise<PublicOrderEntity | null> {
+    for (const order of this.items.values()) {
+      if (order.idempotencyKey === key) {
+        return { ...order };
+      }
+    }
+    return null;
+  }
+
+  async findPendingExpired(cutoffDate: Date, limit = 50): Promise<PublicOrderEntity[]> {
+    const results: PublicOrderEntity[] = [];
+    for (const order of this.items.values()) {
+      if (order.status === 'pending_payment' && order.expiresAt <= cutoffDate) {
+        results.push({ ...order });
+        if (results.length >= limit) break;
+      }
+    }
+    return results;
+  }
+
+  async findPendingFulfillment(limit = 50): Promise<PublicOrderEntity[]> {
+    const results: PublicOrderEntity[] = [];
+    for (const order of this.items.values()) {
+      if (order.status === 'paid' || order.status === 'ticket_provisioning') {
+        results.push({ ...order });
+        if (results.length >= limit) break;
+      }
+    }
+    return results;
+  }
+}
+
+export class InMemoryGatewayAgentRepository implements IGatewayAgentRepository {
+  private agents = new Map<string, GatewayAgentEntity>();
+
+  async findById(id: string): Promise<GatewayAgentEntity | null> {
+    const a = this.agents.get(id);
+    return a ? { ...a } : null;
+  }
+
+  async findByRouterId(routerId: string): Promise<GatewayAgentEntity | null> {
+    for (const agent of this.agents.values()) {
+      if (agent.assignedRouterIds.includes(routerId)) {
+        return { ...agent };
+      }
+    }
+    return null;
+  }
+
+  async create(agent: GatewayAgentEntity): Promise<GatewayAgentEntity> {
+    this.agents.set(agent.id, { ...agent });
+    return { ...agent };
+  }
+
+  async update(id: string, patch: Partial<GatewayAgentEntity>): Promise<GatewayAgentEntity> {
+    const existing = this.agents.get(id);
+    if (!existing) throw new Error(`Agent introuvable: ${id}`);
+    const updated = { ...existing, ...patch, updatedAt: new Date() };
+    this.agents.set(id, updated);
+    return { ...updated };
+  }
+
+  async list(): Promise<GatewayAgentEntity[]> {
+    return Array.from(this.agents.values()).map(a => ({ ...a }));
+  }
+
+  async delete(id: string): Promise<void> {
+    this.agents.delete(id);
+  }
+}
+
+export class InMemoryRouterGatewayLeaseRepository implements IRouterGatewayLeaseRepository {
+  private leases = new Map<string, RouterGatewayLeaseEntity>();
+
+  async acquireLease(
+    routerId: string,
+    agentId: string,
+    instanceId: string,
+    leaseTtlMs: number
+  ): Promise<LeaseAcquisitionResult> {
+    const now = new Date();
+    const existing = this.leases.get(routerId);
+
+    if (existing && existing.expiresAt > now && existing.agentId !== agentId) {
+      return {
+        acquired: false,
+        currentOwner: existing.agentId,
+        expiresAt: existing.expiresAt,
+      };
+    }
+
+    const expiresAt = new Date(now.getTime() + leaseTtlMs);
+    const lease: RouterGatewayLeaseEntity = {
+      routerId,
+      agentId,
+      instanceId,
+      acquiredAt: existing && existing.agentId === agentId ? existing.acquiredAt : now,
+      heartbeatAt: now,
+      expiresAt,
+    };
+    this.leases.set(routerId, lease);
+
+    return {
+      acquired: true,
+      currentOwner: agentId,
+      expiresAt,
+    };
+  }
+
+  async renewLeases(agentId: string, routerIds: string[], leaseTtlMs: number): Promise<void> {
+    const now = new Date();
+    for (const rId of routerIds) {
+      const existing = this.leases.get(rId);
+      if (existing && existing.agentId === agentId) {
+        existing.heartbeatAt = now;
+        existing.expiresAt = new Date(now.getTime() + leaseTtlMs);
+      }
+    }
+  }
+
+  async releaseLeases(agentId: string, routerIds: string[]): Promise<void> {
+    for (const rId of routerIds) {
+      const existing = this.leases.get(rId);
+      if (existing && existing.agentId === agentId) {
+        this.leases.delete(rId);
+      }
+    }
+  }
+
+  async getLease(routerId: string): Promise<RouterGatewayLeaseEntity | null> {
+    const existing = this.leases.get(routerId);
+    return existing ? { ...existing } : null;
+  }
+}
+
+
+
 
 

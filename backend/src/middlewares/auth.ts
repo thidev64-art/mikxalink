@@ -85,9 +85,14 @@ function getSafeClerkClient() {
  */
 export const requireAuth = (customVendorRepo?: IVendorRepository) => {
   return (req: Request, res: Response, next: NextFunction): void => {
+    // Autoriser le passage du jeton Bearer dans le paramètre query auth_token (ex: tags <img>, <link>, <script>)
+    if (!req.headers['authorization'] && typeof req.query.auth_token === 'string' && req.query.auth_token.trim()) {
+      req.headers['authorization'] = `Bearer ${req.query.auth_token.trim()}`;
+    }
+
     const vendorRepo = customVendorRepo || getDefaultVendorRepo();
-    // 0. Dérogation locale contrôlée (développement/tests automatisés)
-    if (process.env.NODE_ENV !== 'production') {
+    // 0. Dérogation locale contrôlée (développement/staging/tests automatisés)
+    if (process.env.NODE_ENV !== 'production' || env.APP_ENV === 'staging') {
       const authHeader = req.headers['authorization'];
       if (authHeader && authHeader.startsWith('Bearer dev_')) {
         const raw = authHeader.replace('Bearer dev_', '').trim();
@@ -268,40 +273,48 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
           role = cachedMetadataRole;
         }
 
-        // RÈGLE 4 : Vérification de la liaison vendeur dans Firestore si le compte n'est pas encore admin
-        if (role === 'client' && vendorRepo) {
+        // RÈGLE 4 : Vérification de la liaison vendeur dans Firestore (activation, auto-réconciliation et blocage des vendeurs suspendus/archivés)
+        if ((role === 'client' || role === 'vendor') && vendorRepo) {
           try {
             let vendor = await vendorRepo.findByUserId(auth.userId);
 
-            // Auto-réconciliation par adresse e-mail vérifiée si le compte n'était pas encore rattaché par userId
-            if (!vendor && normalizedEmail && isEmailVerified) {
-              const vendorByEmail = await vendorRepo.findByEmail(normalizedEmail);
-              if (vendorByEmail && vendorByEmail.status !== 'suspended') {
-                vendor = vendorByEmail;
-                if (!vendorByEmail.userId || vendorByEmail.userId !== auth.userId) {
-                  await vendorRepo.update(vendorByEmail.id, {
-                    userId: auth.userId,
-                    activationStatus: 'active',
-                  });
-                }
-                const safeClerk = getSafeClerkClient();
-                if (safeClerk && safeClerk.users && typeof safeClerk.users.updateUserMetadata === 'function') {
-                  safeClerk.users.updateUserMetadata(auth.userId, {
-                    publicMetadata: { role: 'vendor', vendorId: vendorByEmail.id },
-                  }).catch(() => {});
+            // Si Clerk portait encore le rôle 'vendor' mais que le vendeur a été suspendu/archivé en base, révoquer l'accès vendeur
+            if (role === 'vendor') {
+              if (vendor && vendor.status !== 'active') {
+                role = 'client';
+                identityCache.delete(auth.userId);
+              }
+            } else {
+              // Auto-réconciliation par adresse e-mail vérifiée si le compte n'était pas encore rattaché par userId
+              if (!vendor && normalizedEmail && isEmailVerified) {
+                const vendorByEmail = await vendorRepo.findByEmail(normalizedEmail);
+                if (vendorByEmail && vendorByEmail.status === 'active') {
+                  vendor = vendorByEmail;
+                  if (!vendorByEmail.userId || vendorByEmail.userId !== auth.userId) {
+                    await vendorRepo.update(vendorByEmail.id, {
+                      userId: auth.userId,
+                      activationStatus: 'active',
+                    });
+                  }
+                  const safeClerk = getSafeClerkClient();
+                  if (safeClerk && safeClerk.users && typeof safeClerk.users.updateUserMetadata === 'function') {
+                    safeClerk.users.updateUserMetadata(auth.userId, {
+                      publicMetadata: { role: 'vendor', vendorId: vendorByEmail.id },
+                    }).catch(() => {});
+                  }
                 }
               }
-            }
 
-            if (vendor && vendor.status !== 'suspended' && (vendor.activationStatus === 'active' || vendor.userId === auth.userId)) {
-              role = 'vendor';
-              // Mettre en cache pour accélérer les requêtes suivantes
-              identityCache.set(auth.userId, {
-                email: normalizedEmail || email,
-                isVerified: isEmailVerified,
-                metadataRole: 'vendor',
-                cachedAt: Date.now(),
-              });
+              if (vendor && vendor.status === 'active' && (vendor.activationStatus === 'active' || vendor.userId === auth.userId)) {
+                role = 'vendor';
+                // Mettre en cache pour accélérer les requêtes suivantes
+                identityCache.set(auth.userId, {
+                  email: normalizedEmail || email,
+                  isVerified: isEmailVerified,
+                  metadataRole: 'vendor',
+                  cachedAt: Date.now(),
+                });
+              }
             }
           } catch (vendorLookupErr) {
             // eslint-disable-next-line no-console

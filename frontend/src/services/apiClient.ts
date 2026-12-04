@@ -22,8 +22,11 @@ class ApiClient {
   private tokenProvider: TokenProvider | null = null;
 
   constructor() {
-    // URL configurable par variable d'environnement (défaut : http://localhost:5000/api/v1)
-    this.baseUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1').replace(/\/$/, '');
+    // URL configurable par variable d'environnement (défaut intelligent : staging distant en production, localhost en dev)
+    const defaultApiUrl = import.meta.env.PROD
+      ? 'https://tikwifi-backend-staging.fly.dev/api/v1'
+      : 'http://localhost:5000/api/v1';
+    this.baseUrl = (import.meta.env.VITE_API_URL || defaultApiUrl).replace(/\/$/, '');
   }
 
   /**
@@ -153,8 +156,62 @@ class ApiClient {
     });
   }
 
+  public async put<T>(endpoint: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+    return this.request<T>(endpoint, {
+      method: 'PUT',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers,
+    });
+  }
+
   public async delete<T>(endpoint: string, headers?: Record<string, string>): Promise<T> {
     return this.request<T>(endpoint, { method: 'DELETE', headers });
+  }
+
+  public async downloadBlob(endpoint: string): Promise<{ blob: Blob; fileName?: string }> {
+    const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    const url = `${this.baseUrl}${cleanEndpoint}`;
+
+    const headers: Record<string, string> = {
+      Accept: '*/*',
+    };
+
+    if (this.tokenProvider) {
+      try {
+        const token = await this.tokenProvider();
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+      } catch {
+        // Ignorer
+      }
+    }
+
+    const response = await fetch(url, { method: 'GET', headers });
+    if (!response.ok) {
+      let errorMsg = `Erreur de téléchargement (${response.status})`;
+      try {
+        const json = await response.json();
+        errorMsg = json?.error?.message || json?.message || errorMsg;
+      } catch {
+        // Ignorer
+      }
+      throw new ApiError(errorMsg, response.status, 'DOWNLOAD_FAILED');
+    }
+
+    const disposition = response.headers.get('content-disposition') || '';
+    let fileName: string | undefined;
+    const match = disposition.match(/filename="?([^";]+)"?/);
+    if (match && match[1]) {
+      try {
+        fileName = decodeURIComponent(match[1]);
+      } catch {
+        fileName = match[1];
+      }
+    }
+
+    const blob = await response.blob();
+    return { blob, fileName };
   }
 }
 

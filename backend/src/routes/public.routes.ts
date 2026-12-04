@@ -1,0 +1,405 @@
+import { Router, Request, Response } from 'express';
+import { PublicController } from '../controllers/public.controller';
+import { PublicOrderController } from '../controllers/public-order.controller';
+import { PaymentController } from '../controllers/payment.controller';
+import { PublicCatalogService } from '../services/public-catalog.service';
+import { PublicOrderService } from '../services/public-order.service';
+import { PaymentService } from '../services/payment.service';
+import { TicketService } from '../services/ticket.service';
+import { OrderFulfillmentService } from '../services/order-fulfillment.service';
+import { SimulatedPaymentGateway } from '../services/gateways/simulated-payment.gateway';
+import { MoneyFusionPaymentGateway } from '../services/gateways/moneyfusion-payment.gateway';
+import { IPaymentGateway } from '../services/interfaces/payment-gateway.interface';
+import { env, isPaymentTestModeEnabled, isProductionEnvironment } from '../config/env';
+import { IMikrotikClientFactory, RouterOSBinaryClientFactory } from '../network/mikrotik';
+import { FirestoreTransactionRunner } from '../repositories/firestore/transaction-runner';
+import {
+  FirestorePlanRepository,
+  FirestoreRouterRepository,
+  FirestoreWifiZoneRepository,
+  FirestoreOrderRepository,
+  FirestoreIdempotencyRepository,
+  FirestoreAuditLogRepository,
+  FirestorePaymentRepository,
+  FirestoreUniqueLockRepository,
+  FirestoreTicketRepository,
+  FirestoreTicketBatchRepository,
+  FirestoreSaleRepository,
+  FirestoreVendorRepository,
+  FirestorePointOfSaleRepository,
+} from '../repositories/firestore';
+import {
+  IPlanRepository,
+  IRouterRepository,
+  IWifiZoneRepository,
+  IOrderRepository,
+  IIdempotencyRepository,
+  IAuditLogRepository,
+  IPaymentRepository,
+  IUniqueLockRepository,
+  ITransactionRunner,
+  ITicketRepository,
+  ISaleRepository,
+} from '../repositories/interfaces/repository.interfaces';
+import { validateRequest } from '../middlewares/validateRequest';
+import { createRateLimiter } from '../middlewares/rateLimiter';
+import {
+  publicPlansQuerySchema,
+  publicHotspotInfoQuerySchema,
+} from '../domain/schemas/public.schema';
+import {
+  createPublicOrderSchema,
+  orderReferenceParamSchema,
+} from '../domain/schemas/order.schema';
+import { initiateOrderPaymentSchema } from '../domain/schemas/order-payment.schema';
+import { idParamSchema } from '../domain/schemas/common.schema';
+
+// Instances par défaut pour l'environnement d'exécution de production
+const defaultPlanRepo = new FirestorePlanRepository();
+const defaultRouterRepo = new FirestoreRouterRepository();
+const defaultZoneRepo = new FirestoreWifiZoneRepository();
+const defaultOrderRepo = new FirestoreOrderRepository();
+const defaultIdempotencyRepo = new FirestoreIdempotencyRepository();
+const defaultAuditLogRepo = new FirestoreAuditLogRepository();
+const defaultPaymentRepo = new FirestorePaymentRepository();
+const defaultUniqueLockRepo = new FirestoreUniqueLockRepository();
+const defaultTicketRepo = new FirestoreTicketRepository();
+const defaultBatchRepo = new FirestoreTicketBatchRepository();
+const defaultSaleRepo = new FirestoreSaleRepository();
+const defaultVendorRepo = new FirestoreVendorRepository();
+const defaultPosRepo = new FirestorePointOfSaleRepository();
+const defaultTransactionRunner = new FirestoreTransactionRunner();
+const defaultMikrotikFactory = new RouterOSBinaryClientFactory();
+
+export const defaultTicketService = new TicketService(
+  defaultTicketRepo,
+  defaultBatchRepo,
+  defaultPlanRepo,
+  defaultUniqueLockRepo,
+  defaultAuditLogRepo,
+  defaultSaleRepo,
+  defaultTransactionRunner,
+  defaultVendorRepo,
+  defaultRouterRepo,
+  defaultPosRepo,
+  defaultZoneRepo,
+  defaultMikrotikFactory
+);
+
+export const defaultOrderFulfillmentService = new OrderFulfillmentService(
+  defaultOrderRepo,
+  defaultTicketRepo,
+  defaultUniqueLockRepo,
+  defaultAuditLogRepo,
+  defaultTicketService,
+  defaultSaleRepo,
+  defaultTransactionRunner
+);
+
+export const defaultPublicCatalogService = new PublicCatalogService(
+  defaultPlanRepo,
+  defaultRouterRepo,
+  defaultZoneRepo
+);
+
+export const defaultPublicOrderService = new PublicOrderService(
+  defaultOrderRepo,
+  defaultPlanRepo,
+  defaultRouterRepo,
+  defaultZoneRepo,
+  defaultIdempotencyRepo,
+  defaultAuditLogRepo,
+  defaultTicketRepo,
+  defaultOrderFulfillmentService
+);
+
+const createUnconfiguredGateway = (): IPaymentGateway => ({
+  providerName: 'none',
+  initiatePayment: async () => {
+    throw new Error('Aucun prestataire de paiement configuré en production');
+  },
+  verifyWebhook: async () => ({
+    isValid: false,
+    orderReference: '',
+    providerTransactionId: '',
+    amountXOF: 0,
+    currency: 'XOF',
+    status: 'failed',
+    rawPayload: {},
+    failureReason: 'Aucun prestataire en production',
+  }),
+  checkPaymentStatus: async () => ({ status: 'pending', amountXOF: 0 }),
+});
+
+export const resolveDefaultPaymentGateway = (): IPaymentGateway => {
+  const configuredProvider = process.env.PAYMENT_PROVIDER || env.PAYMENT_PROVIDER;
+  const apiUrl = (process.env.MONEYFUSION_API_URL ?? env.MONEYFUSION_API_URL ?? '').trim();
+
+  if (configuredProvider === 'moneyfusion' || (configuredProvider === 'auto' && apiUrl.length > 0)) {
+    return new MoneyFusionPaymentGateway({
+      apiUrl,
+      statusBaseUrl: process.env.MONEYFUSION_STATUS_URL || env.MONEYFUSION_STATUS_URL,
+      timeoutMs: env.MONEYFUSION_TIMEOUT_MS,
+    });
+  }
+
+  if (process.env.NODE_ENV !== 'production') {
+    return new SimulatedPaymentGateway();
+  }
+
+  return createUnconfiguredGateway();
+};
+
+// Passerelle par défaut (MoneyFusion si configuré ; simulateur autorisé en dev/test uniquement)
+export const defaultPaymentGateway: IPaymentGateway = resolveDefaultPaymentGateway();
+
+export const defaultPaymentService = new PaymentService(
+  defaultOrderRepo,
+  defaultPaymentRepo,
+  defaultPaymentGateway,
+  defaultIdempotencyRepo,
+  defaultAuditLogRepo,
+  defaultUniqueLockRepo,
+  defaultTransactionRunner,
+  { orderFulfillmentService: defaultOrderFulfillmentService }
+);
+
+export const createPublicRouter = (
+  customService?: PublicCatalogService,
+  customPlanRepo?: IPlanRepository,
+  customRouterRepo?: IRouterRepository,
+  customZoneRepo?: IWifiZoneRepository,
+  customOrderService?: PublicOrderService,
+  customOrderRepo?: IOrderRepository,
+  customIdempotencyRepo?: IIdempotencyRepository,
+  customAuditLogRepo?: IAuditLogRepository,
+  customPaymentService?: PaymentService,
+  customPaymentRepo?: IPaymentRepository,
+  customPaymentGateway?: IPaymentGateway,
+  customUniqueLockRepo?: IUniqueLockRepository,
+  customTransactionRunner?: ITransactionRunner,
+  customTicketRepo?: ITicketRepository,
+  customSaleRepo?: ISaleRepository,
+  customMikrotikFactory?: IMikrotikClientFactory,
+  customFulfillmentService?: OrderFulfillmentService
+): Router => {
+  const router = Router();
+
+  const planRepo = customPlanRepo || defaultPlanRepo;
+  const routerRepo = customRouterRepo || defaultRouterRepo;
+  const zoneRepo = customZoneRepo || defaultZoneRepo;
+  const orderRepo = customOrderRepo || defaultOrderRepo;
+  const idempotencyRepo = customIdempotencyRepo || defaultIdempotencyRepo;
+  const auditLogRepo = customAuditLogRepo || defaultAuditLogRepo;
+  const paymentRepo = customPaymentRepo || defaultPaymentRepo;
+  const uniqueLockRepo = customUniqueLockRepo || defaultUniqueLockRepo;
+  const paymentGateway = customPaymentGateway || defaultPaymentGateway;
+  const txRunner = customTransactionRunner || defaultTransactionRunner;
+  const ticketRepo = customTicketRepo || defaultTicketRepo;
+
+  const fulfillmentService =
+    customFulfillmentService ||
+    (customTicketRepo || customSaleRepo || customMikrotikFactory
+      ? new OrderFulfillmentService(
+          orderRepo,
+          ticketRepo,
+          uniqueLockRepo,
+          auditLogRepo,
+          new TicketService(
+            ticketRepo,
+            defaultBatchRepo,
+            planRepo,
+            uniqueLockRepo,
+            auditLogRepo,
+            customSaleRepo || defaultSaleRepo,
+            txRunner,
+            defaultVendorRepo,
+            routerRepo,
+            defaultPosRepo,
+            zoneRepo,
+            customMikrotikFactory || defaultMikrotikFactory
+          ),
+          customSaleRepo || defaultSaleRepo,
+          txRunner
+        )
+      : undefined);
+
+  const service =
+    customService ||
+    (customPlanRepo || customRouterRepo || customZoneRepo
+      ? new PublicCatalogService(planRepo, routerRepo, zoneRepo)
+      : defaultPublicCatalogService);
+  const controller = new PublicController(service);
+
+  const orderService =
+    customOrderService ||
+    (customOrderRepo ||
+    customPlanRepo ||
+    customRouterRepo ||
+    customZoneRepo ||
+    customIdempotencyRepo ||
+    customAuditLogRepo ||
+    customTicketRepo ||
+    fulfillmentService
+      ? new PublicOrderService(
+          orderRepo,
+          planRepo,
+          routerRepo,
+          zoneRepo,
+          idempotencyRepo,
+          auditLogRepo,
+          ticketRepo,
+          fulfillmentService
+        )
+      : defaultPublicOrderService);
+  const orderController = new PublicOrderController(orderService);
+
+  const paymentService =
+    customPaymentService ||
+    (customPaymentRepo ||
+    customPaymentGateway ||
+    customUniqueLockRepo ||
+    customTransactionRunner ||
+    fulfillmentService
+      ? new PaymentService(
+          orderRepo,
+          paymentRepo,
+          paymentGateway,
+          idempotencyRepo,
+          auditLogRepo,
+          uniqueLockRepo,
+          txRunner,
+          fulfillmentService ? { orderFulfillmentService: fulfillmentService } : undefined
+        )
+      : defaultPaymentService);
+  const paymentController = new PaymentController(paymentService);
+
+  // Protection contre le déni de service et le scraping agressif
+  const publicRateLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 60,
+  });
+  router.use(publicRateLimiter);
+
+  // 1. Catalogue et points d'accès
+  // GET /api/v1/public/plans (Catalogue des forfaits disponibles en ligne)
+  router.get(
+    '/plans',
+    validateRequest({ query: publicPlansQuerySchema }),
+    controller.listPlans
+  );
+
+  // GET /api/v1/public/plans/:id (Fiche d'un forfait disponible en ligne)
+  router.get(
+    '/plans/:id',
+    validateRequest({ params: idParamSchema }),
+    controller.getPlanById
+  );
+
+  // GET /api/v1/public/zones (Liste des zones Wi-Fi commerciales actives)
+  router.get('/zones', controller.listZones);
+
+  // GET /api/v1/public/zones/:id (Informations publiques d'une zone Wi-Fi)
+  router.get(
+    '/zones/:id',
+    validateRequest({ params: idParamSchema }),
+    controller.getZoneById
+  );
+
+  // GET /api/v1/public/hotspot/info (Synthèse du point d'accès pour visiteur captive portal)
+  router.get(
+    '/hotspot/info',
+    validateRequest({ query: publicHotspotInfoQuerySchema }),
+    controller.getHotspotInfo
+  );
+
+  // 2. Commandes publiques
+  // POST /api/v1/public/orders (Création d'une commande publique)
+  router.post(
+    '/orders',
+    validateRequest({ body: createPublicOrderSchema }),
+    orderController.createOrder
+  );
+
+  // GET /api/v1/public/orders/:reference/status (Consultation sécurisée du statut de la commande)
+  router.get(
+    '/orders/:reference/status',
+    validateRequest({
+      params: orderReferenceParamSchema,
+    }),
+    orderController.getOrderStatus
+  );
+
+  // GET /api/v1/public/orders/:reference/ticket (Récupération sécurisée du ticket Hotspot — Mission 05.13-C3)
+  router.get(
+    '/orders/:reference/ticket',
+    validateRequest({
+      params: orderReferenceParamSchema,
+    }),
+    orderController.getOrderTicket
+  );
+
+  // 3. Moteur de Paiement Public (Mission 05.13-C2)
+  // POST /api/v1/public/orders/:reference/pay (Initialisation sécurisée du paiement)
+  router.post(
+    '/orders/:reference/pay',
+    validateRequest({
+      params: orderReferenceParamSchema,
+      body: initiateOrderPaymentSchema,
+    }),
+    paymentController.initiatePayment
+  );
+
+  // GET /api/v1/public/payments/test-mode (État du mode test côté serveur — false en production)
+  router.get('/payments/test-mode', paymentController.getTestModeStatus);
+
+  // POST /api/v1/public/orders/:reference/pay/simulate (Déclenchement local/staging du webhook simulé)
+  router.post(
+    '/orders/:reference/pay/simulate',
+    (_req: Request, res: Response, next) => {
+      const isTestEnv = (process.env.APP_ENV || process.env.NODE_ENV) === 'test';
+      if (isProductionEnvironment() || (!isPaymentTestModeEnabled() && !isTestEnv)) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'FORBIDDEN',
+            message:
+              'Le simulateur de paiement est désactivé ou strictement interdit en environnement de production',
+          },
+        });
+      }
+      return next();
+    },
+    validateRequest({
+      params: orderReferenceParamSchema,
+    }),
+    paymentController.simulatePayment
+  );
+
+  // POST /api/v1/public/payments/webhook (Réception webhook générique)
+  router.post(
+    '/payments/webhook',
+    paymentController.handleWebhook
+  );
+
+  // POST /api/v1/public/payments/webhook/:provider (Variante par prestataire avec garde de production)
+  router.post(
+    '/payments/webhook/:provider',
+    (req: Request, res: Response, next) => {
+      if (req.params.provider === 'simulator' && isProductionEnvironment()) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'FORBIDDEN',
+            message: 'Le simulateur de paiement est strictement interdit en production',
+          },
+        });
+      }
+      return paymentController.handleWebhook(req, res, next);
+    }
+  );
+
+  return router;
+};
+
+export const publicRoutes = createPublicRouter();

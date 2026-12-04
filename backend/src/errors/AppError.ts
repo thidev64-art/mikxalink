@@ -56,6 +56,12 @@ export class ConflictError extends AppError {
   }
 }
 
+export class TooManyRequestsError extends AppError {
+  constructor(message = 'Trop de requêtes, veuillez réessayer ultérieurement', details?: AppErrorDetails | unknown[]) {
+    super(429, 'TOO_MANY_REQUESTS', message, true, details);
+  }
+}
+
 export class ServiceUnavailableError extends AppError {
   constructor(message = 'Service temporairement indisponible', details?: AppErrorDetails | unknown[]) {
     super(503, 'SERVICE_UNAVAILABLE', message, true, details);

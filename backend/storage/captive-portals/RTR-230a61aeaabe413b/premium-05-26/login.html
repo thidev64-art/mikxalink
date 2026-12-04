@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#fdf6f0" />
+  <title id="page-title">TikWiFi • Connexion</title>
+  <link rel="icon" href="favicon.ico" />
+  <link rel="stylesheet" href="css/portal.css" />
+</head>
+<body>
+  $(if chap-id)
+  <form name="sendin" action="$(link-login-only)" method="post">
+    <input type="hidden" name="username" />
+    <input type="hidden" name="password" />
+    <input type="hidden" name="dst" value="$(link-orig)" />
+    <input type="hidden" name="popup" value="true" />
+  </form>
+  <script type="text/javascript" src="md5.js"></script>
+  <script type="text/javascript">
+    function doLogin() {
+      var u = document.login.username.value;
+      var p = document.login.password.type === 'hidden' ? u : document.login.password.value;
+      document.sendin.username.value = u;
+      document.sendin.password.value = hexMD5('$(chap-id)' + p + '$(chap-challenge)');
+      document.sendin.submit();
+      return false;
+    }
+  </script>
+  $(endif)
+
+  <div class="page-shell">
+    <div class="container">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark">TW</div>
+          <span class="brand-name">TikWiFi • THOLA_WIFI</span>
+        </div>
+        <div class="zone-pill">
+          <span class="zone-dot"></span>
+          Wi-Fi actif
+        </div>
+      </header>
+
+      <main class="auth-stage" id="login-section">
+        <div class="auth-col">
+          <h1 class="auth-title">Bienvenue !</h1>
+          <p id="login-hint" class="auth-subtitle">Saisissez votre code ticket pour vous connecter.</p>
+
+          $(if error)
+          <div class="alert-error">$(error)</div>
+          $(endif)
+
+          <div class="mode-tabs" role="tablist">
+            <button type="button" id="tab-voucher" class="mode-tab active" onclick="setLoginMode('voucher')">
+              Code Ticket
+            </button>
+            <button type="button" id="tab-member" class="mode-tab" onclick="setLoginMode('member')">
+              Compte
+            </button>
+          </div>
+
+          <form autocomplete="off" name="login" action="$(link-login-only)" method="post" $(if chap-id) onSubmit="return doLogin()" $(endif)>
+            <input type="hidden" name="dst" value="$(link-orig)" />
+            <input type="hidden" name="popup" value="true" />
+
+            <div class="pill-field">
+              <label class="pill-label" for="username-input" id="username-label">Code Ticket</label>
+              <div class="pill-input-wrap">
+                <span class="pill-icon">🎫</span>
+                <input
+                  id="username-input"
+                  class="pill-input"
+                  name="username"
+                  type="text"
+                  value="$(username)"
+                  placeholder="Ex : TIK-892147"
+                  required
+                />
+              </div>
+            </div>
+
+            <div id="password-field" class="pill-field is-hidden">
+              <label class="pill-label" for="password-input">Mot de passe</label>
+              <div class="pill-input-wrap">
+                <span class="pill-icon">🔒</span>
+                <input
+                  id="password-input"
+                  class="pill-input"
+                  name="password"
+                  type="hidden"
+                  placeholder="Entrez votre mot de passe"
+                />
+                <button type="button" id="toggle-pass" class="toggle-pass">Afficher</button>
+              </div>
+            </div>
+
+            <div class="helper-row">
+              <a class="helper-link" href="#plans-section">Voir les forfaits</a>
+            </div>
+
+            <button type="submit" class="btn btn-peach btn-full">
+              Se connecter
+            </button>
+          </form>
+
+          <div class="or-divider">ou</div>
+
+          <div class="quick-actions">
+            <a
+              class="btn btn-outline"
+              href="https://tikwifi.vercel.app/buy?routerId=RTR-230a61aeaabe413b&amp;zoneId=ZON-68ee12f4c0004584"
+              data-btn-id="btn-buy-online"
+              data-btn-type="buy_online"
+            >
+              Acheter un ticket
+            </a>
+            <a
+              class="btn btn-outline"
+              href="https://tikwifi.vercel.app/points-de-vente?routerId=RTR-230a61aeaabe413b&amp;zoneId=ZON-68ee12f4c0004584"
+              data-btn-id="btn-find-vendor"
+              data-btn-type="find_vendor"
+            >
+              Points de vente
+            </a>
+          </div>
+
+          <p class="signup-line">
+            Pas encore de ticket ?
+            <a href="https://tikwifi.vercel.app/buy?routerId=RTR-230a61aeaabe413b&amp;zoneId=ZON-68ee12f4c0004584">
+              Acheter en ligne
+            </a>
+          </p>
+        </div>
+
+        <div class="arch-col">
+          <div class="arch-box" aria-label="Présentation TikWiFi">
+            <div class="carousel-track" id="carousel-track">
+              <div class="carousel-slide">
+                <img src="img/slide-1.svg" alt="Connexion Wi-Fi rapide" onerror="this.style.display='none';this.parentNode.classList.add('is-fallback');" />
+                <div class="slide-fallback">
+                  <h3>Wi-Fi Haut Débit</h3>
+                  <p>Navigation fluide dès 100 FCFA.</p>
+                </div>
+              </div>
+              <div class="carousel-slide">
+                <img src="img/slide-2.svg" alt="Achat Mobile Money instantané" onerror="this.style.display='none';this.parentNode.classList.add('is-fallback');" />
+                <div class="slide-fallback">
+                  <h3>Achat en ligne 24/7</h3>
+                  <p>Ticket instantané par Mobile Money.</p>
+                </div>
+              </div>
+              <div class="carousel-slide">
+                <img src="img/slide-3.svg" alt="Points de vente et support" onerror="this.style.display='none';this.parentNode.classList.add('is-fallback');" />
+                <div class="slide-fallback">
+                  <h3>Support &amp; Vendeurs</h3>
+                  <p>Tickets disponibles près de chez vous.</p>
+                </div>
+              </div>
+            </div>
+            <div class="carousel-dots">
+              <button type="button" class="carousel-dot active" aria-label="Slide 1"></button>
+              <button type="button" class="carousel-dot" aria-label="Slide 2"></button>
+              <button type="button" class="carousel-dot" aria-label="Slide 3"></button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <section id="plans-section" class="section">
+        <div class="section-head">
+          <h2>Nos forfaits Wi-Fi</h2>
+          <span id="plans-status">Tarifs de la zone</span>
+        </div>
+
+        <div id="plans-grid" class="plans-grid">
+          <article class="plan-card">
+            <div>
+              <h3 class="plan-name">Pass 6 Heures</h3>
+              <p class="plan-meta">6H • Validité 1 Jour</p>
+              <div class="plan-price">100 <span>FCFA</span></div>
+            </div>
+            <a class="btn btn-outline btn-full" href="https://tikwifi.vercel.app/buy?routerId=RTR-230a61aeaabe413b&amp;zoneId=ZON-68ee12f4c0004584">Choisir</a>
+          </article>
+
+          <article class="plan-card popular">
+            <div>
+              <span class="plan-badge">Populaire</span>
+              <h3 class="plan-name">Pass 24 Heures</h3>
+              <p class="plan-meta">24H • Validité 1 Jour</p>
+              <div class="plan-price">200 <span>FCFA</span></div>
+            </div>
+            <a class="btn btn-peach btn-full" href="https://tikwifi.vercel.app/buy?routerId=RTR-230a61aeaabe413b&amp;zoneId=ZON-68ee12f4c0004584">Choisir</a>
+          </article>
+
+          <article class="plan-card">
+            <div>
+              <h3 class="plan-name">Pass 15 Jours</h3>
+              <p class="plan-meta">15 Jours • Illimité</p>
+              <div class="plan-price">1 000 <span>FCFA</span></div>
+            </div>
+            <a class="btn btn-outline btn-full" href="https://tikwifi.vercel.app/buy?routerId=RTR-230a61aeaabe413b&amp;zoneId=ZON-68ee12f4c0004584">Choisir</a>
+          </article>
+
+          <article class="plan-card">
+            <div>
+              <h3 class="plan-name">Pass 30 Jours</h3>
+              <p class="plan-meta">30 Jours • Illimité</p>
+              <div class="plan-price">2 000 <span>FCFA</span></div>
+            </div>
+            <a class="btn btn-outline btn-full" href="https://tikwifi.vercel.app/buy?routerId=RTR-230a61aeaabe413b&amp;zoneId=ZON-68ee12f4c0004584">Choisir</a>
+          </article>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p>
+          Portail <strong>thola.tg</strong> • Alimentation générale, produits cosmétiques &amp; divers
+        </p>
+        <p>
+          Support technique : <a href="https://wa.me/22899703399"><strong>98 17 16 51 / 91 92 59 63</strong></a>
+        </p>
+      </footer>
+    </div>
+  </div>
+
+  <script type="text/javascript" src="js/portal.js"></script>
+</body>
+</html>

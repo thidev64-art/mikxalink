@@ -392,7 +392,7 @@ describe('MISSION 04.4-A — API REST Forfaits & Points de Vente (Express, Clerk
       const newPosPayload = {
         name: 'Kiosque Fass Paillote',
         zoneId: 'ZON_DAKAR_1',
-        assignedVendorId: 'VND_FATOU',
+        assignedVendorId: null,
         location: {
           address: 'Avenue Malick Sy',
           city: 'Dakar',

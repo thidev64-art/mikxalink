@@ -1,0 +1,12 @@
+[
+  {
+    "routerId": "rtr-230a61aeaabe413b",
+    "vpnIp": "10.200.1.10",
+    "port": 8728,
+    "authorizedCertCNs": [
+      "TikWiFi Backend Staging",
+      "TikWiFi Backend Production"
+    ],
+    "isRevoked": false
+  }
+]

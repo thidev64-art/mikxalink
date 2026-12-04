@@ -17,18 +17,21 @@ export class FirestoreRouterRepository
 
   override async create(
     data: Omit<RouterEntity, 'id' | 'createdAt' | 'updatedAt'>,
-    customId?: string
+    customId?: string,
+    tx?: admin.firestore.Transaction
   ): Promise<RouterEntity> {
     createRouterSchema.parse(data);
-    return super.create(data, customId);
+    return super.create(data, customId, tx);
   }
 
   override async update(
     id: string,
-    data: Partial<Omit<RouterEntity, 'id' | 'createdAt'>>
+    data: Partial<Omit<RouterEntity, 'id' | 'createdAt'>>,
+    tx?: admin.firestore.Transaction,
+    currentSnapshot?: RouterEntity
   ): Promise<RouterEntity> {
     updateRouterSchema.parse(data);
-    return super.update(id, data);
+    return super.update(id, data, tx, currentSnapshot);
   }
 
   async findByIpAddress(ipAddress: string): Promise<RouterEntity | null> {

@@ -16,6 +16,11 @@ export class FirestoreTicketRepository
     return tickets.length > 0 ? tickets[0] : null;
   }
 
+  async findByOrderId(orderId: string, tx?: admin.firestore.Transaction): Promise<TicketEntity | null> {
+    const tickets = await this.findWhere('orderId', '==', orderId, 1, tx);
+    return tickets.length > 0 ? tickets[0] : null;
+  }
+
   async findByBatchId(batchId: string, limit = 1000, tx?: admin.firestore.Transaction): Promise<TicketEntity[]> {
     return this.findWhere('batchId', '==', batchId, limit, tx);
   }

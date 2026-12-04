@@ -104,7 +104,9 @@ export const createBatchRouter = (
       txRunner,
       ticketRepo,
       ticketService,
-      notifService
+      notifService,
+      routerRepo,
+      zoneRepo
     );
 
   const controller = new BatchController(

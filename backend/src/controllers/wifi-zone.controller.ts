@@ -128,4 +128,46 @@ export class WifiZoneController {
       next(error);
     }
   };
+
+  getDependencies = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const report = await this.zoneService.getDependencies(id, context);
+      res.status(200).json({
+        success: true,
+        data: report,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  archiveZone = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const zone = await this.zoneService.archiveZone(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: zone,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteZone = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const result = await this.zoneService.deleteZone(id, context);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

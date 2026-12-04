@@ -4,6 +4,7 @@ import { initializeFirebase } from './config/firebase';
 import { configureSecurityMiddlewares } from './middlewares/security';
 import { v1Router } from './routes';
 import { notFoundHandler, errorHandler } from './middlewares/errorHandler';
+import { redactSensitiveText } from './domain/utils/security.utils';
 
 export const createApp = (): Express => {
   const app = express();
@@ -20,8 +21,9 @@ export const createApp = (): Express => {
       const start = Date.now();
       res.on('finish', () => {
         const duration = Date.now() - start;
+        const safeUrl = redactSensitiveText(req.originalUrl || req.url);
         // eslint-disable-next-line no-console
-        console.log(`[HTTP] ${req.method} ${req.originalUrl} ${res.statusCode} - ${duration}ms`);
+        console.log(`[HTTP] ${req.method} ${safeUrl} ${res.statusCode} - ${duration}ms`);
       });
       next();
     });

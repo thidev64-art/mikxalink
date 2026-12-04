@@ -81,5 +81,122 @@ export class RouterController {
       next(error);
     }
   };
+
+  getMonitoringOverview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const result = await this.routerService.getRouterMonitoringOverview(id, context);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getMonitoringInterfaces = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const interfaces = await this.routerService.getRouterInterfaces(id, context);
+      res.status(200).json({
+        success: true,
+        data: interfaces,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getMonitoringTraffic = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const iface = req.query.interface as string;
+      const traffic = await this.routerService.getRouterInterfaceTraffic(id, iface, context);
+      res.status(200).json({
+        success: true,
+        data: traffic,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getMonitoringHotspot = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const hotspot = await this.routerService.getRouterHotspotMonitoring(id, context);
+      res.status(200).json({
+        success: true,
+        data: hotspot,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * GET /api/v1/routers/:id/purchase-journey/readiness
+   * Évalue l'état de préparation du Walled Garden pour le parcours d'achat public (Mission 05.20-D).
+   */
+  getPurchaseJourneyReadiness = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const readiness = await this.routerService.getPurchaseJourneyReadiness(id, context);
+      res.status(200).json({
+        success: true,
+        data: readiness,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getDependencies = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const report = await this.routerService.getDependencies(id, context);
+      res.status(200).json({
+        success: true,
+        data: report,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  archiveRouter = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const router = await this.routerService.archiveRouter(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: router,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteRouter = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const result = await this.routerService.deleteRouter(id, context);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }
 

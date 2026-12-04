@@ -17,25 +17,28 @@ export class FirestorePointOfSaleRepository
 
   override async create(
     data: Omit<PointOfSaleEntity, 'id' | 'createdAt' | 'updatedAt'>,
-    customId?: string
+    customId?: string,
+    tx?: admin.firestore.Transaction
   ): Promise<PointOfSaleEntity> {
     createPointOfSaleSchema.parse(data);
-    return super.create(data, customId);
+    return super.create(data, customId, tx);
   }
 
   override async update(
     id: string,
-    data: Partial<Omit<PointOfSaleEntity, 'id' | 'createdAt'>>
+    data: Partial<Omit<PointOfSaleEntity, 'id' | 'createdAt'>>,
+    tx?: admin.firestore.Transaction,
+    currentSnapshot?: PointOfSaleEntity
   ): Promise<PointOfSaleEntity> {
     updatePointOfSaleSchema.parse(data);
-    return super.update(id, data);
+    return super.update(id, data, tx, currentSnapshot);
   }
 
-  async findByZoneId(zoneId: string): Promise<PointOfSaleEntity[]> {
-    return this.findWhere('zoneId', '==', zoneId);
+  async findByZoneId(zoneId: string, tx?: admin.firestore.Transaction): Promise<PointOfSaleEntity[]> {
+    return this.findWhere('zoneId', '==', zoneId, 100, tx);
   }
 
-  async findByVendorId(vendorId: string): Promise<PointOfSaleEntity[]> {
-    return this.findWhere('assignedVendorId', '==', vendorId);
+  async findByVendorId(vendorId: string, tx?: admin.firestore.Transaction): Promise<PointOfSaleEntity[]> {
+    return this.findWhere('assignedVendorId', '==', vendorId, 100, tx);
   }
 }

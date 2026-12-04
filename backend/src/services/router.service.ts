@@ -3,16 +3,29 @@ import {
   IAuditLogRepository,
   IUniqueLockRepository,
   IWifiZoneRepository,
+  IPlanRepository,
+  ITicketBatchRepository,
+  ITicketRepository,
+  IOrderRepository,
+  IPointOfSaleRepository,
 } from '../repositories/interfaces/repository.interfaces';
+import { IGatewayAgentRepository } from '../repositories/interfaces/gateway-agent.repository.interface';
 import { RouterEntity, RouterStatus } from '../domain/types';
 import {
   createRouterInputSchema,
   updateRouterInputSchema,
   listRoutersQuerySchema,
+  archiveEntitySchema,
   CreateRouterInput,
   UpdateRouterInput,
   ListRoutersQueryInput,
 } from '../domain/schemas/infrastructure.schema';
+import {
+  ACTIVE_BATCH_STATUSES,
+  ACTIVE_ORDER_STATUSES,
+  DependencyDetail,
+  EntityDependenciesReport,
+} from './commercial-relations.helper';
 import { ExecutionContext } from './interfaces/context.interface';
 import {
   ForbiddenError,
@@ -25,11 +38,62 @@ import { generateEntityId } from '../domain/utils/id-generator';
 import { sanitizeRouterForApi, RouterPublicDto } from '../domain/utils/security.utils';
 import { RouterCryptoUtil } from '../domain/utils/router-crypto.utils';
 import {
+  IMikrotikClient,
   IMikrotikClientFactory,
   MikrotikConnectionTestResult,
   MikrotikUnreachableError,
   MikrotikTimeoutError,
+  MikrotikNetworkInterface,
+  MikrotikInterfaceTraffic,
+  MikrotikLiveMonitoringOverview,
+  MikrotikActiveSession,
 } from '../network/mikrotik';
+import {
+  MikrotikWalledGardenService,
+  PurchaseJourneyConfigOptions,
+} from './mikrotik-walled-garden.service';
+
+export type PurchaseJourneyDisplayStatus = 'ready' | 'incomplete' | 'blocked';
+
+export interface PurchaseJourneyDomainDetail {
+  category: 'frontend' | 'backend' | 'cdn_assets' | 'payment_gateway';
+  categoryLabel: string;
+  host: string;
+  status: 'allowed' | 'missing' | 'conflict' | 'divergent';
+  statusLabel: string;
+  isTikWiFiOwned: boolean;
+  description: string;
+}
+
+export interface RouterPurchaseJourneyReadinessDto {
+  routerId: string;
+  routerName: string;
+  status: PurchaseJourneyDisplayStatus;
+  statusLabel: string;
+  statusVariant: 'success' | 'warning' | 'error';
+  humanExplanation: string;
+  canSync: boolean;
+  checkedAt: string;
+  isReachable: boolean;
+  summary: {
+    totalRequired: number;
+    presentCount: number;
+    missingCount: number;
+    needsUpdateCount: number;
+    conflictCount: number;
+  };
+  domains: {
+    allowed: string[];
+    missing: string[];
+    conflicting: string[];
+  };
+  details: PurchaseJourneyDomainDetail[];
+  detectedIssues: Array<{
+    severity: 'info' | 'warning' | 'error';
+    message: string;
+    actionableAdvice: string;
+  }>;
+}
 
 export interface PaginatedRoutersResult {
   page: number;
@@ -45,6 +109,17 @@ export interface RouterConnectionTestResponse {
   connection: MikrotikConnectionTestResult;
 }
 
+export interface RouterMonitoringOverviewResponse extends MikrotikLiveMonitoringOverview {
+  router: RouterPublicDto;
+}
+
+export interface RouterHotspotMonitoringResponse {
+  profilesCount: number;
+  configuredUsersCount: number;
+  activeSessionsCount: number;
+  activeSessions: MikrotikActiveSession[];
+}
+
 export class RouterService {
   constructor(
     private routerRepo: IRouterRepository,
@@ -52,11 +127,18 @@ export class RouterService {
     private uniqueLockRepo?: IUniqueLockRepository,
     private zoneRepo?: IWifiZoneRepository,
     private mikrotikClientFactory?: IMikrotikClientFactory,
-    private masterKeyHexOverride?: string
+    private masterKeyHexOverride?: string,
+    private walledGardenService?: MikrotikWalledGardenService,
+    private planRepo?: IPlanRepository,
+    private batchRepo?: ITicketBatchRepository,
+    private ticketRepo?: ITicketRepository,
+    private orderRepo?: IOrderRepository,
+    private posRepo?: IPointOfSaleRepository,
+    private gatewayAgentRepo?: IGatewayAgentRepository
   ) {}
 
   private requireSuperAdmin(context: ExecutionContext): void {
-    if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
+    if (!context || (context.actorRole !== 'super_admin' && context.actorRole !== 'admin')) {
       throw new ForbiddenError(
         'Seul le Super Admin et l\'Administrateur sont autorisés à gérer et administrer les routeurs MikroTik'
       );
@@ -315,7 +397,14 @@ export class RouterService {
 
     if (validated.apiPort !== undefined) updatePayload.apiPort = validated.apiPort;
     if (validated.rosVersion !== undefined) updatePayload.rosVersion = validated.rosVersion;
-    if (validated.status !== undefined) updatePayload.status = validated.status;
+    if (validated.status !== undefined) {
+      if (validated.status === 'archived') {
+        throw new BadRequestError(
+          'Utilisez l’action dédiée d’archivage pour retirer un routeur avec contrôle de ses dépendances.'
+        );
+      }
+      updatePayload.status = validated.status;
+    }
     if (validated.macAddress !== undefined) updatePayload.macAddress = validated.macAddress;
     if (validated.model !== undefined) updatePayload.model = validated.model;
     if (validated.notes !== undefined) updatePayload.notes = validated.notes;
@@ -371,6 +460,12 @@ export class RouterService {
     const router = await this.routerRepo.findById(id);
     if (!router) {
       throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    if (router.status === 'archived') {
+      throw new BadRequestError(
+        `Le routeur "${router.name}" est archivé et ne peut plus être testé en ligne.`
+      );
     }
 
     if (!this.mikrotikClientFactory) {
@@ -457,6 +552,679 @@ export class RouterService {
 
       throw error;
     }
+  }
+
+  /**
+   * Instancie le client RouterOS approprié avec identifiants déchiffrés à la volée.
+   */
+  private getClientForRouter(router: RouterEntity): IMikrotikClient {
+    if (router.status === 'archived') {
+      throw new BadRequestError(
+        `Le routeur "${router.name}" est archivé et ne peut plus recevoir de commandes RouterOS.`
+      );
+    }
+
+    if (!this.mikrotikClientFactory) {
+      throw new ServiceUnavailableError(
+        'Service de communication MikroTik non configuré'
+      );
+    }
+
+    const decryptedCredentials = RouterCryptoUtil.decryptCredentials(
+      router.credentialsEncrypted,
+      this.masterKeyHexOverride
+    );
+
+    return this.mikrotikClientFactory.createClient({
+      routerId: router.id,
+      host: router.ipAddress,
+      port: router.apiPort,
+      username: decryptedCredentials.username,
+      password: decryptedCredentials.password,
+      expectedRosVersion: router.rosVersion,
+    });
+  }
+
+  /**
+   * Récupère la vue d'ensemble de supervision en direct d'un routeur via une session TCP RouterOS unique.
+   * Consolide identité, CPU, RAM, HDD, interfaces et sessions Hotspot en temps réel.
+   */
+  async getRouterMonitoringOverview(
+    id: string,
+    context: ExecutionContext
+  ): Promise<RouterMonitoringOverviewResponse> {
+    this.requireSuperAdmin(context);
+
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    const client = this.getClientForRouter(router);
+
+    try {
+      const overview = await client.getLiveMonitoringOverview();
+
+      // Mise à jour de l'état observé en direct
+      const updatedRouter = await this.routerRepo.update(router.id, {
+        status: 'online',
+        lastSeenAt: overview.testedAt,
+        uptimeSeconds: overview.resources.uptimeSeconds ?? router.uptimeSeconds,
+        model: overview.resources.boardName || router.model,
+      });
+
+      return {
+        ...overview,
+        router: sanitizeRouterForApi(updatedRouter),
+      };
+    } catch (error: any) {
+      const failureStatus: RouterStatus =
+        error instanceof MikrotikUnreachableError || error instanceof MikrotikTimeoutError
+          ? 'unreachable'
+          : 'offline';
+
+      await this.routerRepo.update(router.id, {
+        status: failureStatus,
+      });
+
+      throw error;
+    }
+  }
+
+  /**
+   * Récupère la liste exhaustive des interfaces réseau physiques et virtuelles (/interface/print).
+   */
+  async getRouterInterfaces(
+    id: string,
+    context: ExecutionContext
+  ): Promise<MikrotikNetworkInterface[]> {
+    this.requireSuperAdmin(context);
+
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    const client = this.getClientForRouter(router);
+    return client.listNetworkInterfaces();
+  }
+
+  /**
+   * Mesure instantanée du débit TX / RX d'une interface spécifique (/interface/monitor-traffic).
+   */
+  async getRouterInterfaceTraffic(
+    id: string,
+    interfaceName: string,
+    context: ExecutionContext
+  ): Promise<MikrotikInterfaceTraffic> {
+    this.requireSuperAdmin(context);
+
+    if (!interfaceName || !interfaceName.trim()) {
+      throw new BadRequestError('Le paramètre interface est obligatoire pour mesurer le trafic');
+    }
+
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    const client = this.getClientForRouter(router);
+    return client.getInterfaceTraffic(interfaceName.trim());
+  }
+
+  /**
+   * Récupère la supervision détaillée du service Hotspot (profils, utilisateurs configurés, sessions actives).
+   */
+  async getRouterHotspotMonitoring(
+    id: string,
+    context: ExecutionContext
+  ): Promise<RouterHotspotMonitoringResponse> {
+    this.requireSuperAdmin(context);
+
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    const client = this.getClientForRouter(router);
+    const profiles = await client.listHotspotProfiles();
+    const users = await client.listHotspotUsers();
+    const activeSessions = await client.listActiveHotspotSessions();
+
+    return {
+      profilesCount: profiles.length,
+      configuredUsersCount: users.length,
+      activeSessionsCount: activeSessions.length,
+      activeSessions,
+    };
+  }
+
+  /**
+   * Évalue l'état de préparation du Walled Garden pour le parcours d'achat public (Mission 05.20-D).
+   * Fournit un diagnostic clair, structuré et humain pour l'administrateur sans modifier la configuration du routeur.
+   */
+  async getPurchaseJourneyReadiness(
+    id: string,
+    context: ExecutionContext,
+    options?: PurchaseJourneyConfigOptions
+  ): Promise<RouterPurchaseJourneyReadinessDto> {
+    this.requireSuperAdmin(context);
+
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    if (!this.mikrotikClientFactory && !this.walledGardenService) {
+      throw new ServiceUnavailableError(
+        'Service de communication MikroTik non configuré'
+      );
+    }
+
+    const walledGardenService =
+      this.walledGardenService ||
+      new MikrotikWalledGardenService({
+        routerRepo: this.routerRepo,
+        clientFactory: this.mikrotikClientFactory!,
+        masterKeyHexOverride: this.masterKeyHexOverride,
+      });
+
+    const checkedAt = new Date().toISOString();
+
+    try {
+      const report = await walledGardenService.assessPurchaseJourneyReadiness(
+        router.id,
+        options
+      );
+
+      // Détection des incohérences de domaines d'environnement (Mission 05.20-D Section 5)
+      const detectedIssues: Array<{
+        severity: 'info' | 'warning' | 'error';
+        message: string;
+        actionableAdvice: string;
+      }> = [];
+
+      const frontendHost = report.categories.frontend.host;
+      const backendHost = report.categories.backend.host;
+
+      const isDevEnv =
+        process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+
+      if (!isDevEnv) {
+        if (frontendHost.includes('localhost') || frontendHost.includes('127.0.0.1')) {
+          detectedIssues.push({
+            severity: 'warning',
+            message: `Le domaine frontend configuré (${frontendHost}) utilise localhost.`,
+            actionableAdvice:
+              "Configurez un domaine public accessible aux téléphones connectés au Hotspot (ex: tikwifi.vercel.app).",
+          });
+        }
+        if (backendHost.includes('localhost') || backendHost.includes('127.0.0.1')) {
+          detectedIssues.push({
+            severity: 'warning',
+            message: `L'API backend (${backendHost}) utilise localhost.`,
+            actionableAdvice:
+              "Configurez l'URL publique de l'API (ex: tikwifi-backend-staging.fly.dev) pour que le portail puisse communiquer avec le backend.",
+          });
+        }
+      }
+
+      if (report.categories.paymentGateway.status === 'not_configured') {
+        detectedIssues.push({
+          severity: 'info',
+          message: 'Aucun prestataire de paiement en ligne réel n\'est activé pour le moment.',
+          actionableAdvice:
+            'Les visiteurs pourront consulter le catalogue et les forfaits gratuits, mais le paiement Mobile Money nécessite la configuration d\'un partenaire.',
+        });
+      }
+
+      // Construction des listes de domaines
+      const allowedDomains: string[] = [];
+      const missingDomains: string[] = [];
+      const conflictingDomains: string[] = [];
+
+      const details: PurchaseJourneyDomainDetail[] = report.evaluations.map((evalItem) => {
+        let domainStatus: 'allowed' | 'missing' | 'conflict' | 'divergent';
+        let domainStatusLabel: string;
+
+        if (evalItem.status === 'present') {
+          domainStatus = 'allowed';
+          domainStatusLabel = 'Autorisé';
+          if (!allowedDomains.includes(evalItem.requirement.dstHost)) {
+            allowedDomains.push(evalItem.requirement.dstHost);
+          }
+        } else if (evalItem.status === 'missing') {
+          domainStatus = 'missing';
+          domainStatusLabel = 'Manquant';
+          if (!missingDomains.includes(evalItem.requirement.dstHost)) {
+            missingDomains.push(evalItem.requirement.dstHost);
+          }
+        } else if (evalItem.status === 'needs_update') {
+          domainStatus = 'divergent';
+          domainStatusLabel = 'À actualiser';
+          if (!missingDomains.includes(evalItem.requirement.dstHost)) {
+            missingDomains.push(evalItem.requirement.dstHost);
+          }
+        } else {
+          domainStatus = 'conflict';
+          domainStatusLabel = 'En conflit';
+          if (!conflictingDomains.includes(evalItem.requirement.dstHost)) {
+            conflictingDomains.push(evalItem.requirement.dstHost);
+          }
+        }
+
+        const categoryLabels: Record<string, string> = {
+          frontend: "Portail d'achat client",
+          backend: 'API TikWiFi Direct',
+          cdn_assets: "Polices & ressources visuelles",
+          payment_gateway: 'Passerelle de paiement',
+        };
+
+        return {
+          category: evalItem.requirement.category,
+          categoryLabel: categoryLabels[evalItem.requirement.category] || evalItem.requirement.category,
+          host: evalItem.requirement.dstHost,
+          status: domainStatus,
+          statusLabel: domainStatusLabel,
+          isTikWiFiOwned: Boolean(evalItem.isOwnedByTikWiFi),
+          description: evalItem.requirement.description,
+        };
+      });
+
+      // Formulation des explications humaines
+      let humanExplanation: string;
+      let statusLabel: string;
+      let statusVariant: 'success' | 'warning' | 'error';
+
+      if (report.status === 'ready') {
+        statusLabel = 'Prêt';
+        statusVariant = 'success';
+        humanExplanation =
+          'Le point d\'accès Wi-Fi est parfaitement configuré pour la vente. Les visiteurs non connectés ont accès au portail pour choisir et acheter leur forfait sans encombre.';
+      } else if (report.status === 'incomplete') {
+        statusLabel = 'Incomplet';
+        statusVariant = 'warning';
+        humanExplanation =
+          `Certaines autorisations nécessaires à la vente en ligne ne sont pas encore actives sur ce routeur (${missingDomains.length} destination(s) manquante(s)). Une synchronisation permettra de les ajouter sans perturber vos autres règles.`;
+      } else {
+        statusLabel = 'Bloqué';
+        statusVariant = 'error';
+        humanExplanation =
+          'Des règles de filtrage préexistantes ou des conflits empêchent d\'ouvrir l\'accès au portail de vente. Pour protéger votre équipement, aucune modification automatique n\'est effectuée sans votre intervention.';
+      }
+
+      // Si le rapport a des conflits non résolus, ajouter aux issues
+      for (const conflict of report.syncPlan.unresolvableConflicts) {
+        detectedIssues.push({
+          severity: 'error',
+          message: conflict,
+          actionableAdvice:
+            'Inspectez les règles de filtrage Walled Garden créées manuellement sur ce routeur afin de lever le blocage.',
+        });
+      }
+
+      const canSync = report.status === 'incomplete' && report.syncPlan.unresolvableConflicts.length === 0;
+
+      return {
+        routerId: router.id,
+        routerName: router.name,
+        status: report.status,
+        statusLabel,
+        statusVariant,
+        humanExplanation,
+        canSync,
+        checkedAt,
+        isReachable: true,
+        summary: report.summary,
+        domains: {
+          allowed: allowedDomains,
+          missing: missingDomains,
+          conflicting: conflictingDomains,
+        },
+        details,
+        detectedIssues,
+      };
+    } catch (err: unknown) {
+      // Gestion bienveillante des erreurs de transport RouterOS / Gateway Hub
+      const isUnreachable =
+        err instanceof MikrotikUnreachableError ||
+        err instanceof MikrotikTimeoutError ||
+        (err instanceof Error &&
+          (err.message.includes('injoignable') ||
+            err.message.includes('ECONNREFUSED') ||
+            err.message.includes('ETIMEDOUT') ||
+            err.message.includes('timeout') ||
+            err.message.includes('offline')));
+
+      if (isUnreachable) {
+        return {
+          routerId: router.id,
+          routerName: router.name,
+          status: 'blocked',
+          statusLabel: 'Inaccessible',
+          statusVariant: 'error',
+          humanExplanation:
+            'Le routeur ne répond pas sur le réseau. Le boîtier MikroTik est peut-être hors tension ou l\'agent Gateway Hub n\'est pas connecté.',
+          canSync: false,
+          checkedAt,
+          isReachable: false,
+          summary: {
+            totalRequired: 0,
+            presentCount: 0,
+            missingCount: 0,
+            needsUpdateCount: 0,
+            conflictCount: 0,
+          },
+          domains: {
+            allowed: [],
+            missing: [],
+            conflicting: [],
+          },
+          details: [],
+          detectedIssues: [
+            {
+              severity: 'error',
+              message: err instanceof Error ? err.message : 'Routeur MikroTik injoignable',
+              actionableAdvice:
+                'Vérifiez que le boîtier MikroTik est allumé, que son câble réseau est branché et que l\'agent local Gateway Hub est actif.',
+            },
+          ],
+        };
+      }
+
+      throw err;
+    }
+  }
+
+  private requireAdminOrSuperAdmin(context: ExecutionContext): void {
+    if (context.actorRole !== 'super_admin' && context.actorRole !== 'admin') {
+      throw new ForbiddenError('Accès réservé aux administrateurs TikWiFi');
+    }
+  }
+
+  /**
+   * Calcule l'état complet des dépendances d'un routeur MikroTik avant archivage ou suppression physique.
+   */
+  private async computeDependencies(router: RouterEntity): Promise<EntityDependenciesReport> {
+    const dependencies: DependencyDetail[] = [];
+
+    const allZones = this.zoneRepo ? await this.zoneRepo.findAll(1000) : [];
+    const linkedZones = allZones.filter(
+      (z) => router.zoneIds.includes(z.id) || (z.routerIds || []).includes(router.id)
+    );
+    const activeLinkedZones = linkedZones.filter((z) => z.status !== 'archived');
+
+    let linkedPosCount = 0;
+    if (this.posRepo && linkedZones.length > 0) {
+      const zoneIdSet = new Set(linkedZones.map((z) => z.id));
+      const allPos = await this.posRepo.findAll(1000);
+      const posInZones = allPos.filter((p) => zoneIdSet.has(p.zoneId));
+      linkedPosCount = posInZones.length;
+    }
+
+    const allPlans = this.planRepo ? await this.planRepo.findAll(1000) : [];
+    const routerPlans = allPlans.filter((p) => p.routerId === router.id);
+    const activeRouterPlans = routerPlans.filter((p) => p.status === 'active');
+
+    const allBatches = this.batchRepo ? await this.batchRepo.findAll(1000) : [];
+    const routerBatches = allBatches.filter((b) => b.targetRouterId === router.id);
+    const activeRouterBatches = routerBatches.filter((b) => ACTIVE_BATCH_STATUSES.has(b.status));
+
+    const allTickets = this.ticketRepo ? await this.ticketRepo.findAll(1000) : [];
+    const routerTickets = allTickets.filter(
+      (t) => t.targetRouterId === router.id || t.provisionedRouterId === router.id
+    );
+
+    const allOrders = this.orderRepo ? await this.orderRepo.findAll(1000) : [];
+    const routerOrders = allOrders.filter((o) => o.routerId === router.id);
+    const activeRouterOrders = routerOrders.filter((o) => ACTIVE_ORDER_STATUSES.has(o.status));
+
+    const allAgents = this.gatewayAgentRepo ? await this.gatewayAgentRepo.list() : [];
+    const linkedAgents = allAgents.filter((a) => (a.assignedRouterIds || []).includes(router.id));
+
+    if (linkedZones.length > 0) {
+      dependencies.push({
+        type: 'zones',
+        label: 'Zones Wi-Fi rattachées',
+        count: linkedZones.length,
+        blockingForArchive: activeLinkedZones.length > 0,
+        blockingForDelete: true,
+        items: linkedZones.slice(0, 10).map((z) => ({
+          id: z.id,
+          name: `${z.name} (${z.status})`,
+          status: z.status,
+        })),
+      });
+    }
+
+    if (linkedPosCount > 0) {
+      dependencies.push({
+        type: 'points_of_sale',
+        label: 'Points de vente dans les zones du routeur',
+        count: linkedPosCount,
+        blockingForArchive: false,
+        blockingForDelete: true,
+      });
+    }
+
+    if (routerPlans.length > 0) {
+      dependencies.push({
+        type: 'plans',
+        label: 'Forfaits ciblant ce routeur',
+        count: routerPlans.length,
+        blockingForArchive: activeRouterPlans.length > 0,
+        blockingForDelete: true,
+        items: routerPlans.slice(0, 10).map((p) => ({
+          id: p.id,
+          name: p.name,
+          status: p.status,
+        })),
+      });
+    }
+
+    if (routerBatches.length > 0) {
+      dependencies.push({
+        type: 'batches',
+        label: 'Lots de tickets associés',
+        count: routerBatches.length,
+        blockingForArchive: activeRouterBatches.length > 0,
+        blockingForDelete: true,
+        items: routerBatches.slice(0, 10).map((b) => ({
+          id: b.id,
+          name: b.batchNumber,
+          status: b.status,
+        })),
+      });
+    }
+
+    if (routerTickets.length > 0) {
+      dependencies.push({
+        type: 'tickets',
+        label: 'Tickets associés (traçabilité)',
+        count: routerTickets.length,
+        blockingForArchive: false,
+        blockingForDelete: true,
+      });
+    }
+
+    if (routerOrders.length > 0) {
+      dependencies.push({
+        type: 'orders',
+        label: 'Commandes en ligne associées',
+        count: routerOrders.length,
+        blockingForArchive: activeRouterOrders.length > 0,
+        blockingForDelete: true,
+      });
+    }
+
+    if (linkedAgents.length > 0) {
+      dependencies.push({
+        type: 'gateway_agents',
+        label: 'Agents Gateway Hub assignés',
+        count: linkedAgents.length,
+        blockingForArchive: true,
+        blockingForDelete: true,
+        items: linkedAgents.map((a) => ({
+          id: a.id,
+          name: a.name || a.id,
+          status: a.status,
+        })),
+      });
+    }
+
+    const archiveBlockReasons = dependencies
+      .filter((d) => d.blockingForArchive)
+      .map((d) => `${d.label} (${d.count})`);
+    const deleteBlockReasons = dependencies
+      .filter((d) => d.blockingForDelete)
+      .map((d) => `${d.label} (${d.count})`);
+
+    const hasHistoricalData =
+      routerBatches.length > 0 ||
+      routerTickets.length > 0 ||
+      routerOrders.length > 0 ||
+      routerPlans.length > 0;
+
+    let recommendedAction: 'delete' | 'archive' | 'resolve_dependencies' = 'delete';
+    if (archiveBlockReasons.length > 0) {
+      recommendedAction = 'resolve_dependencies';
+    } else if (deleteBlockReasons.length > 0 || hasHistoricalData) {
+      recommendedAction = 'archive';
+    }
+
+    return {
+      entityId: router.id,
+      entityType: 'router',
+      entityName: `${router.name} (${router.ipAddress})`,
+      currentStatus: router.status,
+      canArchive: router.status !== 'archived' && archiveBlockReasons.length === 0,
+      canDelete: deleteBlockReasons.length === 0,
+      hasHistoricalData,
+      archiveBlockReasons,
+      deleteBlockReasons,
+      recommendedAction,
+      dependencies,
+    };
+  }
+
+  /**
+   * Retourne le détail des dépendances du routeur pour affichage en modale admin.
+   */
+  async getDependencies(
+    id: string,
+    context: ExecutionContext
+  ): Promise<EntityDependenciesReport> {
+    this.requireAdminOrSuperAdmin(context);
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+    return this.computeDependencies(router);
+  }
+
+  /**
+   * Retire/archive logiquement un routeur MikroTik lorsque aucune dépendance active ne bloque l'opération.
+   * Conserve l'historique des tickets, lots, commandes et journaux d'audit.
+   */
+  async archiveRouter(
+    id: string,
+    rawInput: unknown,
+    context: ExecutionContext
+  ): Promise<RouterPublicDto> {
+    this.requireSuperAdmin(context);
+    const validated = archiveEntitySchema.parse(rawInput || {});
+
+    const existing = await this.routerRepo.findById(id);
+    if (!existing) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    if (existing.status === 'archived') {
+      return sanitizeRouterForApi(existing);
+    }
+
+    const report = await this.computeDependencies(existing);
+    if (!report.canArchive) {
+      throw new ConflictError(
+        `Impossible de retirer/archiver le routeur "${existing.name}" : dépendances actives détectées (${report.archiveBlockReasons.join(', ')}). Détachez ou désactivez ces éléments d'abord.`
+      );
+    }
+
+    const now = new Date();
+    const updated = await this.routerRepo.update(existing.id, {
+      status: 'archived',
+      archivedAt: now,
+      archivedBy: context.actorId,
+      archiveReason: validated.reason ?? null,
+      updatedAt: now,
+    });
+
+    if (this.uniqueLockRepo) {
+      await this.uniqueLockRepo.releaseLock('router_ip', existing.ipAddress, existing.id);
+      await this.uniqueLockRepo.releaseLock('router_name', existing.name, existing.id);
+    }
+
+    await this.auditLogRepo.createLog({
+      action: 'router.archive',
+      actorId: context.actorId,
+      actorRole: context.actorRole,
+      targetEntity: 'routers',
+      targetId: existing.id,
+      changes: {
+        before: sanitizeRouterForApi(existing) as unknown as Record<string, unknown>,
+        after: sanitizeRouterForApi(updated) as unknown as Record<string, unknown>,
+      },
+      ipAddress: context.ipAddress ?? null,
+      userAgent: context.userAgent ?? null,
+    });
+
+    return sanitizeRouterForApi(updated);
+  }
+
+  /**
+   * Supprime physiquement un routeur uniquement s'il ne possède aucune dépendance (ni active ni historique).
+   * Sinon oriente vers l'archivage pour préserver la traçabilité.
+   */
+  async deleteRouter(
+    id: string,
+    context: ExecutionContext
+  ): Promise<{ deleted: true; id: string }> {
+    this.requireSuperAdmin(context);
+
+    const existing = await this.routerRepo.findById(id);
+    if (!existing) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    const report = await this.computeDependencies(existing);
+    if (!report.canDelete) {
+      throw new ConflictError(
+        `Suppression physique bloquée pour le routeur "${existing.name}" : éléments liés présents (${report.deleteBlockReasons.join(', ')}). Utilisez l'archivage/retrait afin de conserver la traçabilité historique.`
+      );
+    }
+
+    if (this.uniqueLockRepo) {
+      await this.uniqueLockRepo.releaseLock('router_ip', existing.ipAddress, existing.id);
+      await this.uniqueLockRepo.releaseLock('router_name', existing.name, existing.id);
+    }
+
+    await this.routerRepo.delete(existing.id);
+
+    await this.auditLogRepo.createLog({
+      action: 'router.delete',
+      actorId: context.actorId,
+      actorRole: context.actorRole,
+      targetEntity: 'routers',
+      targetId: existing.id,
+      changes: {
+        before: sanitizeRouterForApi(existing) as unknown as Record<string, unknown>,
+        after: { deleted: true },
+      },
+      ipAddress: context.ipAddress ?? null,
+      userAgent: context.userAgent ?? null,
+    });
+
+    return { deleted: true, id: existing.id };
   }
 }
 

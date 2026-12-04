@@ -7,3 +7,5 @@ export * from './vendor.service';
 export * from './batch.service';
 export * from './ticket.service';
 export * from './dashboard.service';
+export * from './mikrotik-walled-garden.service';
+

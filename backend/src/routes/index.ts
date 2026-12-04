@@ -13,8 +13,14 @@ import { wireguardRoutes } from './wireguard.routes';
 import { withdrawalRoutes } from './withdrawal.routes';
 import { authRoutes } from './auth.routes';
 import { notificationRoutes } from './notification.routes';
+import { publicRoutes } from './public.routes';
+import { captivePortalRoutes } from './captive-portal.routes';
+import { createAdminGatewayRouter } from './admin-gateway.routes';
 
 const apiRouter = Router();
+
+// Endpoints publics (visiteurs non connectés & portail captif) /api/v1/public
+apiRouter.use('/public', publicRoutes);
 
 // Authentification & Profil /api/v1/auth
 apiRouter.use('/auth', authRoutes);
@@ -54,6 +60,12 @@ apiRouter.use('/admin/wireguard', wireguardRoutes);
 
 // Demandes de retraits vendeurs /api/v1/admin/withdrawals
 apiRouter.use('/admin/withdrawals', withdrawalRoutes);
+
+// Gestionnaire de fichiers Hotspot / Portails captifs MikroTik /api/v1/admin/captive-portals
+apiRouter.use('/admin/captive-portals', captivePortalRoutes);
+
+// Administration Gateway Hub & Agents /api/v1/admin/gateway
+apiRouter.use('/admin/gateway', createAdminGatewayRouter());
 
 // Notifications utilisateur & admin /api/v1/notifications
 apiRouter.use('/notifications', notificationRoutes);

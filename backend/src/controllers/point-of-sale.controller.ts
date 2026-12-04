@@ -87,4 +87,88 @@ export class PointOfSaleController {
       next(error);
     }
   };
+
+  getDependencies = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const report = await this.posService.getDependencies(id, context);
+      res.status(200).json({
+        success: true,
+        data: report,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  assignVendor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const pos = await this.posService.assignVendor(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: pos,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  replaceVendor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const pos = await this.posService.replaceVendor(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: pos,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  unassignVendor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const pos = await this.posService.unassignVendor(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: pos,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  archivePointOfSale = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const pos = await this.posService.archivePointOfSale(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: pos,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deletePointOfSale = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const result = await this.posService.deletePointOfSale(id, context);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

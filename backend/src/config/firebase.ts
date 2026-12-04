@@ -29,6 +29,33 @@ export const initializeFirebase = (): void => {
   }
 
   try {
+    // 0. Compte de service encodé en Base64
+    if (env.FIREBASE_SERVICE_ACCOUNT_BASE64) {
+      try {
+        const decoded = Buffer.from(env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('utf8');
+        const serviceAccount = JSON.parse(decoded);
+        const projectId = serviceAccount.project_id || env.FIREBASE_PROJECT_ID;
+
+        admin.initializeApp({
+          credential: admin.credential.cert(serviceAccount),
+          projectId,
+          storageBucket: env.FIREBASE_STORAGE_BUCKET || (projectId ? `${projectId}.firebasestorage.app` : undefined),
+        });
+        firestoreInstance = admin.firestore();
+        initStatus = {
+          status: 'connected',
+          message: 'Firebase Admin SDK connecté via FIREBASE_SERVICE_ACCOUNT_BASE64.',
+          projectId,
+        };
+        // eslint-disable-next-line no-console
+        console.log(`[Firebase] Initialisé avec succès via Base64 (Projet: ${initStatus.projectId})`);
+        return;
+      } catch (decodeErr) {
+        // eslint-disable-next-line no-console
+        console.error('[Firebase] Échec du décodage de FIREBASE_SERVICE_ACCOUNT_BASE64:', decodeErr);
+      }
+    }
+
     // 1. Recherche du fichier de clé de compte de service
     const candidatePaths = [
       env.GOOGLE_APPLICATION_CREDENTIALS
@@ -66,7 +93,11 @@ export const initializeFirebase = (): void => {
 
     // 2. Vérification par variables d'environnement directes
     if (env.FIREBASE_PROJECT_ID && env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY) {
-      const privateKey = env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n');
+      let privateKey = env.FIREBASE_PRIVATE_KEY.trim();
+      if ((privateKey.startsWith('"') && privateKey.endsWith('"')) || (privateKey.startsWith("'") && privateKey.endsWith("'"))) {
+        privateKey = privateKey.slice(1, -1);
+      }
+      privateKey = privateKey.replace(/\\n/g, '\n');
 
       admin.initializeApp({
         credential: admin.credential.cert({

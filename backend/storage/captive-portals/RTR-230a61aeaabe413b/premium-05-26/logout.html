@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TikWiFi • Déconnexion</title>
+  <link rel="stylesheet" href="css/portal.css" />
+</head>
+
+<body>
+  <div class="center-shell">
+    <div class="status-card">
+      <h2 style="margin:0 0 6px;">Vous êtes déconnecté</h2>
+      <p class="info-hint">Merci d’avoir utilisé TikWiFi. Voici le résumé de votre session :</p>
+      <table class="stat-table">
+        <tr>
+          <td>Utilisateur</td>
+          <td>$(username)</td>
+        </tr>
+        <tr>
+          <td>Adresse IP</td>
+          <td>$(ip)</td>
+        </tr>
+        <tr>
+          <td>Durée de session</td>
+          <td>$(uptime)</td>
+        </tr>
+        <tr>
+          <td>Données échangées</td>
+          <td>$(bytes-in-nice) / $(bytes-out-nice)</td>
+        </tr>
+      </table>
+      <a class="btn btn-peach btn-full" href="$(link-login)">Se reconnecter</a>
+    </div>
+  </div>
+</body>
+
+</html>

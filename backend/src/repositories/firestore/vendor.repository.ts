@@ -17,18 +17,21 @@ export class FirestoreVendorRepository
 
   override async create(
     data: Omit<VendorEntity, 'id' | 'createdAt' | 'updatedAt'>,
-    customId?: string
+    customId?: string,
+    tx?: admin.firestore.Transaction
   ): Promise<VendorEntity> {
     createVendorSchema.parse(data);
-    return super.create(data, customId);
+    return super.create(data, customId, tx);
   }
 
   override async update(
     id: string,
-    data: Partial<Omit<VendorEntity, 'id' | 'createdAt'>>
+    data: Partial<Omit<VendorEntity, 'id' | 'createdAt'>>,
+    tx?: admin.firestore.Transaction,
+    currentSnapshot?: VendorEntity
   ): Promise<VendorEntity> {
     updateVendorSchema.parse(data);
-    return super.update(id, data);
+    return super.update(id, data, tx, currentSnapshot);
   }
 
   async findByUserId(userId: string): Promise<VendorEntity | null> {

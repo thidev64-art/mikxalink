@@ -9,6 +9,8 @@ import {
   IUniqueLockRepository,
   ITransactionRunner,
   ITicketRepository,
+  IRouterRepository,
+  IWifiZoneRepository,
 } from '../repositories/interfaces/repository.interfaces';
 import {
   TicketBatchEntity,
@@ -79,7 +81,9 @@ export class BatchService {
     private transactionRunner?: ITransactionRunner,
     protected ticketRepo?: ITicketRepository,
     private ticketService?: TicketService,
-    private notificationService?: NotificationService
+    private notificationService?: NotificationService,
+    private routerRepo?: IRouterRepository,
+    private zoneRepo?: IWifiZoneRepository
   ) {
     if (this.transactionRunner && typeof (this.transactionRunner as any).register === 'function') {
       const runner = this.transactionRunner as any;
@@ -90,6 +94,17 @@ export class BatchService {
       if (this.assignmentRepo && typeof (this.assignmentRepo as any).snapshot === 'function') runner.register(this.assignmentRepo);
       if (this.auditLogRepo && typeof (this.auditLogRepo as any).snapshot === 'function') runner.register(this.auditLogRepo);
     }
+  }
+
+  /**
+   * Active la validation stricte multi-MikroTik (Mission 05.14-B) sur les créations de lots.
+   */
+  configureMultiMikrotik(
+    routerRepo: IRouterRepository,
+    zoneRepo: IWifiZoneRepository
+  ): void {
+    this.routerRepo = routerRepo;
+    this.zoneRepo = zoneRepo;
   }
 
   private async executeTx<T>(operation: (tx?: any) => Promise<T>): Promise<T> {
@@ -162,6 +177,13 @@ export class BatchService {
       throw new BadRequestError(`Le point de vente "${pos.name}" est inactif ou fermé`);
     }
 
+    const effectiveZoneId = validated.zoneId || pos.zoneId;
+    if (validated.zoneId && pos.zoneId !== validated.zoneId) {
+      throw new BadRequestError(
+        `Le point de vente "${pos.name}" (${pos.id}) n'appartient pas à la zone Wi-Fi sélectionnée (${validated.zoneId})`
+      );
+    }
+
     // 2. Vérifier le forfait
     const plan = await this.planRepo.findById(validated.planId);
     if (!plan) {
@@ -173,6 +195,85 @@ export class BatchService {
     if (!plan.availablePhysical) {
       throw new BadRequestError(`Le forfait "${plan.name}" n'est pas disponible pour la vente physique par lot`);
     }
+    if (plan.profileSynced === false) {
+      throw new BadRequestError(
+        `Le forfait "${plan.name}" n'a pas encore été validé sur son routeur MikroTik cible`
+      );
+    }
+    if (plan.zoneId && plan.zoneId !== effectiveZoneId) {
+      throw new BadRequestError(
+        `Le forfait "${plan.name}" appartient à une autre zone Wi-Fi (${plan.zoneId}) et n'est pas compatible avec la zone "${effectiveZoneId}"`
+      );
+    }
+
+    // 2bis. Vérification multi-MikroTik (Mission 05.14-B)
+    const activeRouterRepo =
+      this.routerRepo || this.ticketService?.getNetworkRepositories().routerRepo;
+    const activeZoneRepo =
+      this.zoneRepo || this.ticketService?.getNetworkRepositories().zoneRepo;
+
+    const explicitRouterId = validated.targetRouterId || validated.routerId || null;
+    const requiresExplicitMultiMikrotik = Boolean(
+      (this.routerRepo && this.zoneRepo) || plan.routerId || validated.zoneId
+    );
+
+    if (requiresExplicitMultiMikrotik && !explicitRouterId) {
+      throw new BadRequestError(
+        'La sélection explicite du routeur MikroTik cible (targetRouterId) est obligatoire lors de la création du lot.'
+      );
+    }
+
+    if (explicitRouterId) {
+      if (!activeRouterRepo) {
+        throw new InternalServerError(
+          'Dépôt de routeurs non configuré pour valider le routeur MikroTik cible du lot'
+        );
+      }
+
+      const router = await activeRouterRepo.findById(explicitRouterId);
+      if (!router) {
+        throw new NotFoundError(
+          `Routeur MikroTik cible introuvable avec l'identifiant "${explicitRouterId}"`
+        );
+      }
+
+      const zone = activeZoneRepo ? await activeZoneRepo.findById(effectiveZoneId) : null;
+      if (validated.zoneId && activeZoneRepo && !zone) {
+        throw new NotFoundError(
+          `Zone Wi-Fi introuvable avec l'identifiant "${effectiveZoneId}"`
+        );
+      }
+      if (zone && zone.status !== 'active') {
+        throw new BadRequestError(
+          `La zone Wi-Fi "${zone.name}" (${zone.id}) est inactive`
+        );
+      }
+
+      const inRouterZones =
+        Array.isArray(router.zoneIds) && router.zoneIds.includes(effectiveZoneId);
+      const inZoneRouters = Boolean(
+        zone && Array.isArray(zone.routerIds) && zone.routerIds.includes(router.id)
+      );
+      if (!inRouterZones && !inZoneRouters) {
+        throw new BadRequestError(
+          `Le routeur MikroTik "${router.name}" (${router.id}) ne dessert pas la zone Wi-Fi "${effectiveZoneId}"`
+        );
+      }
+
+      if (plan.routerId && plan.routerId !== router.id) {
+        throw new BadRequestError(
+          `Le forfait "${plan.name}" appartient au routeur "${plan.routerId}" et n'est pas compatible avec le routeur sélectionné "${router.id}"`
+        );
+      }
+
+      if (this.ticketService) {
+        await this.ticketService.verifyPlanProfileCompatibilityOnRouter(plan, router);
+      } else if (router.status === 'maintenance') {
+        throw new ConflictError(
+          `Le routeur MikroTik "${router.name}" (${router.id}) est en maintenance`
+        );
+      }
+    }
 
     // 3. Calculs financiers
     const financials = calculateBatchFinancials(
@@ -180,6 +281,8 @@ export class BatchService {
       plan.priceAmountXOF,
       validated.commissionRule
     );
+
+    const resolvedTargetRouterId = explicitRouterId ?? plan.routerId ?? null;
 
     const planSnapshot: PlanSnapshot = {
       planId: plan.id,
@@ -194,6 +297,8 @@ export class BatchService {
       expirationMode: plan.expirationMode ?? 'remove',
       lockToMacOnFirstLogin: plan.lockToMacOnFirstLogin ?? true,
       sharedUsers: plan.sharedUsers ?? 1,
+      zoneId: plan.zoneId ?? effectiveZoneId,
+      routerId: plan.routerId ?? resolvedTargetRouterId,
     };
 
     // 4. Génération de référence et réservation de verrou d'unicité avec boucle de réessai
@@ -219,6 +324,8 @@ export class BatchService {
       planId: plan.id,
       planSnapshot,
       pointOfSaleId: pos.id,
+      zoneId: effectiveZoneId,
+      targetRouterId: resolvedTargetRouterId,
       quantity: validated.quantity,
       batchGenerationOptions: {
         codeLength: validated.codeLength,

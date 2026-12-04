@@ -1,6 +1,6 @@
 import * as admin from 'firebase-admin';
 import { BaseFirestoreRepository } from '../base.repository';
-import { PaymentEntity } from '../../domain/types';
+import { PaymentEntity, PaymentRelatedEntityType } from '../../domain/types';
 import { IPaymentRepository } from '../interfaces/repository.interfaces';
 
 export class FirestorePaymentRepository
@@ -24,5 +24,16 @@ export class FirestorePaymentRepository
   async findByProviderTransactionId(providerTxId: string): Promise<PaymentEntity | null> {
     const payments = await this.findWhere('providerTransactionId', '==', providerTxId, 1);
     return payments.length > 0 ? payments[0] : null;
+  }
+
+  async findByRelatedEntity(
+    relatedEntityType: PaymentRelatedEntityType,
+    relatedEntityId: string
+  ): Promise<PaymentEntity[]> {
+    const query = this.collection
+      .where('relatedEntityType', '==', relatedEntityType)
+      .where('relatedEntityId', '==', relatedEntityId);
+    const snapshot = await query.get();
+    return snapshot.docs.map((doc) => this.mapDoc(doc));
   }
 }

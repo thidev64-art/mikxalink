@@ -14,18 +14,21 @@ export class FirestoreWifiZoneRepository
 
   override async create(
     data: Omit<WifiZoneEntity, 'id' | 'createdAt' | 'updatedAt'>,
-    customId?: string
+    customId?: string,
+    tx?: admin.firestore.Transaction
   ): Promise<WifiZoneEntity> {
     createWifiZoneSchema.parse(data);
-    return super.create(data, customId);
+    return super.create(data, customId, tx);
   }
 
   override async update(
     id: string,
-    data: Partial<Omit<WifiZoneEntity, 'id' | 'createdAt'>>
+    data: Partial<Omit<WifiZoneEntity, 'id' | 'createdAt'>>,
+    tx?: admin.firestore.Transaction,
+    currentSnapshot?: WifiZoneEntity
   ): Promise<WifiZoneEntity> {
     updateWifiZoneSchema.parse(data);
-    return super.update(id, data);
+    return super.update(id, data, tx, currentSnapshot);
   }
 
   async findActive(): Promise<WifiZoneEntity[]> {

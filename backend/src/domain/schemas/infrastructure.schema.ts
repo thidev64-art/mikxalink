@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 // ROUTERS
-export const routerStatusEnum = z.enum(['online', 'offline', 'unreachable', 'maintenance'], {
+export const routerStatusEnum = z.enum(['online', 'offline', 'unreachable', 'maintenance', 'archived'], {
   errorMap: () => ({
-    message: 'Statut de routeur invalide (attendu : online, offline, unreachable, maintenance)',
+    message: 'Statut de routeur invalide (attendu : online, offline, unreachable, maintenance, archived)',
   }),
 });
 
@@ -69,6 +69,9 @@ export const createRouterSchema = z.object({
   model: z.string().max(64).nullable().optional().default(null),
   uptimeSeconds: z.number().int().nonnegative().nullable().optional().default(null),
   notes: z.string().max(500).nullable().optional().default(null),
+  archivedAt: z.date().nullable().optional().default(null),
+  archivedBy: z.string().max(128).nullable().optional().default(null),
+  archiveReason: z.string().max(500).nullable().optional().default(null),
 });
 
 export const updateRouterSchema = createRouterSchema.partial();
@@ -162,20 +165,63 @@ export type CreateRouterInput = z.input<typeof createRouterInputSchema>;
 export type UpdateRouterInput = z.input<typeof updateRouterInputSchema>;
 export type ListRoutersQueryInput = z.input<typeof listRoutersQuerySchema>;
 
+export const routerTrafficQuerySchema = z.object({
+  interface: z
+    .string({ required_error: "Le nom de l'interface est requis" })
+    .trim()
+    .min(1, "Le nom de l'interface réseau ne peut pas être vide"),
+});
+export type RouterTrafficQueryInput = z.infer<typeof routerTrafficQuerySchema>;
+
+// ARCHIVING & ASSIGNMENT METADATA
+export const commercialAssignmentHistoryEntrySchema = z.object({
+  vendorId: z.string().nullable(),
+  vendorName: z.string().nullable().optional(),
+  pointOfSaleId: z.string().min(1),
+  pointOfSaleName: z.string().nullable().optional(),
+  action: z.enum(['assigned', 'replaced', 'unassigned']),
+  previousVendorId: z.string().nullable().optional(),
+  previousVendorName: z.string().nullable().optional(),
+  reason: z.string().max(500).nullable().optional(),
+  actorId: z.string().min(1),
+  changedAt: z.union([z.date(), z.string()]),
+});
+
+export const archiveEntitySchema = z.object({
+  reason: z.string().trim().max(500, 'La raison ne peut pas dépasser 500 caractères').optional(),
+});
+
+export const assignVendorToPosSchema = z.object({
+  vendorId: z.string({ required_error: 'L\'identifiant du vendeur est obligatoire' }).trim().min(1, 'L\'identifiant du vendeur est obligatoire'),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const replaceVendorOnPosSchema = z.object({
+  vendorId: z.string({ required_error: 'L\'identifiant du nouveau vendeur est obligatoire' }).trim().min(1, 'L\'identifiant du nouveau vendeur est obligatoire'),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const unassignVendorFromPosSchema = z.object({
+  reason: z.string().trim().max(300).optional(),
+});
+
 // WIFI ZONES
-export const wifiZoneStatusEnum = z.enum(['active', 'inactive']);
+export const wifiZoneStatusEnum = z.enum(['active', 'inactive', 'archived']);
 
 export const createWifiZoneSchema = z.object({
   name: z.string().min(2).max(100),
   description: z.string().max(500).nullable().optional(),
   routerIds: z.array(z.string()).default([]),
   status: wifiZoneStatusEnum.default('active'),
+  archivedAt: z.date().nullable().optional(),
+  archivedBy: z.string().max(128).nullable().optional(),
+  archiveReason: z.string().max(500).nullable().optional(),
 });
 
 export const updateWifiZoneSchema = createWifiZoneSchema.partial();
 
 // POINTS OF SALE
-export const pointOfSaleStatusEnum = z.enum(['active', 'suspended', 'closed']);
+export const pointOfSaleStatusEnum = z.enum(['active', 'suspended', 'closed', 'archived']);
 
 export const createPointOfSaleSchema = z.object({
   name: z.string().min(2).max(100),
@@ -194,12 +240,16 @@ export const createPointOfSaleSchema = z.object({
     notes: z.string().max(500).nullable().optional(),
   }),
   status: pointOfSaleStatusEnum.default('active'),
+  assignmentHistory: z.array(commercialAssignmentHistoryEntrySchema).optional(),
+  archivedAt: z.date().nullable().optional(),
+  archivedBy: z.string().max(128).nullable().optional(),
+  archiveReason: z.string().max(500).nullable().optional(),
 });
 
 export const updatePointOfSaleSchema = createPointOfSaleSchema.partial();
 
 // VENDORS
-export const vendorStatusEnum = z.enum(['active', 'suspended', 'inactive']);
+export const vendorStatusEnum = z.enum(['active', 'suspended', 'inactive', 'archived']);
 export const vendorActivationStatusEnum = z.enum(['pending_activation', 'active', 'suspended']);
 
 export const vendorInvitationSchema = z.object({
@@ -228,9 +278,39 @@ export const createVendorSchema = z
       .optional()
       .or(z.literal(''))
       .transform((val) => (val && val.trim() !== '' ? val.trim() : null)),
-    pointOfSaleIds: z.array(z.string()).default([]),
+    assignedPointOfSaleId: z
+      .string()
+      .nullable()
+      .optional()
+      .transform((val) => (val && val.trim() !== '' ? val.trim() : null)),
+    pointOfSaleIds: z.array(z.string().trim().min(1)).default([]),
     status: vendorStatusEnum.default('active'),
     activationStatus: vendorActivationStatusEnum.default('pending_activation'),
+    assignmentHistory: z.array(commercialAssignmentHistoryEntrySchema).optional(),
+    archivedAt: z.date().nullable().optional(),
+    archivedBy: z.string().max(128).nullable().optional(),
+    archiveReason: z.string().max(500).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const uniquePosIds = Array.from(new Set((data.pointOfSaleIds || []).filter((id) => id.trim() !== '')));
+    if (uniquePosIds.length > 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Un vendeur ne peut être affecté qu\'à un seul point de vente à la fois',
+        path: ['pointOfSaleIds'],
+      });
+    }
+    if (
+      data.assignedPointOfSaleId &&
+      uniquePosIds.length === 1 &&
+      uniquePosIds[0] !== data.assignedPointOfSaleId
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Incohérence entre assignedPointOfSaleId et pointOfSaleIds',
+        path: ['assignedPointOfSaleId'],
+      });
+    }
   })
   .transform((data) => {
     const resolvedFullName =
@@ -239,6 +319,10 @@ export const createVendorSchema = z
       (data.businessName && data.businessName.trim()) ||
       'Vendeur Partenaire';
 
+    const uniquePosIds = Array.from(new Set((data.pointOfSaleIds || []).filter((id) => id.trim() !== '')));
+    const resolvedPosId =
+      data.assignedPointOfSaleId ?? (uniquePosIds.length === 1 ? uniquePosIds[0] : null);
+
     return {
       ...data,
       fullName: resolvedFullName,
@@ -246,31 +330,68 @@ export const createVendorSchema = z
       contactName: data.contactName?.trim() || resolvedFullName,
       email: data.email ?? null,
       userId: data.userId ?? null,
+      assignedPointOfSaleId: resolvedPosId,
+      pointOfSaleIds: resolvedPosId ? [resolvedPosId] : [],
       activationStatus: data.activationStatus ?? (data.userId ? 'active' : 'pending_activation'),
     };
   });
 
-export const updateVendorSchema = z.object({
-  fullName: z.string().min(2).max(100).optional(),
-  businessName: z.string().min(1).max(100).optional(),
-  contactName: z.string().min(1).max(100).optional(),
-  phone: z
-    .string()
-    .min(8)
-    .max(20)
-    .regex(/^\+?[0-9\s-]+$/)
-    .optional(),
-  email: z
-    .string()
-    .email()
-    .nullable()
-    .optional()
-    .or(z.literal(''))
-    .transform((val) => (val && val.trim() !== '' ? val.trim() : null)),
-  pointOfSaleIds: z.array(z.string()).optional(),
-  status: vendorStatusEnum.optional(),
-  activationStatus: vendorActivationStatusEnum.optional(),
-});
+export const updateVendorSchema = z
+  .object({
+    fullName: z.string().min(2).max(100).optional(),
+    businessName: z.string().min(1).max(100).optional(),
+    contactName: z.string().min(1).max(100).optional(),
+    phone: z
+      .string()
+      .min(8)
+      .max(20)
+      .regex(/^\+?[0-9\s-]+$/)
+      .optional(),
+    email: z
+      .string()
+      .email()
+      .nullable()
+      .optional()
+      .or(z.literal(''))
+      .transform((val) => (val && val.trim() !== '' ? val.trim() : null)),
+    assignedPointOfSaleId: z
+      .string()
+      .nullable()
+      .optional()
+      .transform((val) => (val === undefined ? undefined : val && val.trim() !== '' ? val.trim() : null)),
+    pointOfSaleIds: z.array(z.string().trim().min(1)).optional(),
+    status: vendorStatusEnum.optional(),
+    activationStatus: vendorActivationStatusEnum.optional(),
+    invitation: vendorInvitationSchema.nullable().optional(),
+    assignmentHistory: z.array(commercialAssignmentHistoryEntrySchema).optional(),
+    archivedAt: z.date().nullable().optional(),
+    archivedBy: z.string().max(128).nullable().optional(),
+    archiveReason: z.string().max(500).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.pointOfSaleIds !== undefined) {
+      const uniquePosIds = Array.from(new Set(data.pointOfSaleIds.filter((id) => id.trim() !== '')));
+      if (uniquePosIds.length > 1) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Un vendeur ne peut être affecté qu\'à un seul point de vente à la fois',
+          path: ['pointOfSaleIds'],
+        });
+      }
+      if (
+        data.assignedPointOfSaleId !== undefined &&
+        data.assignedPointOfSaleId !== null &&
+        uniquePosIds.length === 1 &&
+        uniquePosIds[0] !== data.assignedPointOfSaleId
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Incohérence entre assignedPointOfSaleId et pointOfSaleIds',
+          path: ['assignedPointOfSaleId'],
+        });
+      }
+    }
+  });
 
 export const acceptVendorInvitationSchema = z.object({
   token: z.string().min(16, "Le jeton d'invitation est invalide"),

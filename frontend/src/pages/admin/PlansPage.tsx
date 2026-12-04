@@ -12,13 +12,20 @@ import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
 import { planService, PlanItem, CreatePlanPayload } from '@/services/planService';
+import { infrastructureService, WifiZoneItem } from '@/services/infrastructureService';
+import { routerService, RouterItem } from '@/services/routerService';
 
 export function PlansPage(): React.JSX.Element {
   const [plans, setPlans] = useState<PlanItem[]>([]);
+  const [zones, setZones] = useState<WifiZoneItem[]>([]);
+  const [routers, setRouters] = useState<RouterItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterZoneId, setFilterZoneId] = useState('');
+  const [filterRouterId, setFilterRouterId] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [syncingPlanId, setSyncingPlanId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const [form, setForm] = useState<CreatePlanPayload>({
@@ -28,16 +35,25 @@ export function PlansPage(): React.JSX.Element {
     timeAccountingMode: 'calendar_validity',
     durationMinutes: 60,
     rateLimit: '2M/1M',
-    mikrotikProfile: 'default',
+    mikrotikProfile: '',
+    sharedUsers: 1,
     availableOnline: true,
     availablePhysical: true,
+    zoneId: '',
+    routerId: '',
   });
 
-  const fetchPlans = useCallback(async () => {
+  const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await planService.listPlans();
-      setPlans(data);
+      const [plansData, zonesData, routersData] = await Promise.all([
+        planService.listPlans(),
+        infrastructureService.listWifiZones().catch(() => []),
+        routerService.listRouters().catch(() => []),
+      ]);
+      setPlans(plansData);
+      setZones(zonesData);
+      setRouters(routersData);
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Erreur lors du chargement des forfaits' });
     } finally {
@@ -46,13 +62,32 @@ export function PlansPage(): React.JSX.Element {
   }, []);
 
   useEffect(() => {
-    fetchPlans();
-  }, [fetchPlans]);
+    fetchAll();
+  }, [fetchAll]);
+
+  const getRoutersForZone = (zoneId?: string): RouterItem[] => {
+    if (!zoneId) return [];
+    const zone = zones.find((z) => z.id === zoneId);
+    return routers.filter(
+      (r) =>
+        (Array.isArray(r.zoneIds) && r.zoneIds.includes(zoneId)) ||
+        (zone && Array.isArray(zone.routerIds) && zone.routerIds.includes(r.id))
+    );
+  };
+
+  const compatibleFormRouters = getRoutersForZone(form.zoneId);
 
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name || form.priceAmountXOF <= 0 || form.durationMinutes <= 0) {
-      setFeedback({ type: 'error', message: 'Veuillez renseigner tous les champs obligatoires' });
+    if (!form.zoneId || !form.routerId) {
+      setFeedback({
+        type: 'error',
+        message: 'Veuillez sélectionner explicitement la zone Wi-Fi et le routeur MikroTik cible.',
+      });
+      return;
+    }
+    if (!form.name || form.priceAmountXOF <= 0 || form.durationMinutes <= 0 || !form.mikrotikProfile.trim()) {
+      setFeedback({ type: 'error', message: 'Veuillez renseigner tous les champs obligatoires du forfait.' });
       return;
     }
 
@@ -60,10 +95,15 @@ export function PlansPage(): React.JSX.Element {
     try {
       await planService.createPlan({
         ...form,
+        mikrotikProfile: form.mikrotikProfile.trim(),
         priceAmountXOF: Number(form.priceAmountXOF),
         durationMinutes: Number(form.durationMinutes),
+        sharedUsers: Number(form.sharedUsers || 1),
       });
-      setFeedback({ type: 'success', message: `Forfait "${form.name}" créé avec succès !` });
+      setFeedback({
+        type: 'success',
+        message: `Forfait "${form.name}" créé et profil Hotspot "${form.mikrotikProfile}" validé sur le MikroTik cible !`,
+      });
       setIsCreateModalOpen(false);
       setForm({
         name: '',
@@ -72,13 +112,16 @@ export function PlansPage(): React.JSX.Element {
         timeAccountingMode: 'calendar_validity',
         durationMinutes: 60,
         rateLimit: '2M/1M',
-        mikrotikProfile: 'default',
+        mikrotikProfile: '',
+        sharedUsers: 1,
         availableOnline: true,
         availablePhysical: true,
+        zoneId: '',
+        routerId: '',
       });
-      fetchPlans();
+      fetchAll();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Échec de création du forfait' });
+      setFeedback({ type: 'error', message: err.message || 'Échec de création ou de validation MikroTik du forfait' });
     } finally {
       setActionLoading(false);
     }
@@ -89,16 +132,42 @@ export function PlansPage(): React.JSX.Element {
     try {
       await planService.updatePlan(plan.id, { status: nextStatus });
       setFeedback({ type: 'success', message: `Statut du forfait mis à jour vers "${nextStatus}"` });
-      fetchPlans();
+      fetchAll();
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Erreur lors de la modification' });
     }
   };
 
-  const filteredPlans = plans.filter((p) =>
-    p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    p.rateLimit.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const handleSyncProfile = async (plan: PlanItem) => {
+    setSyncingPlanId(plan.id);
+    try {
+      await planService.syncPlanProfile(plan.id);
+      setFeedback({
+        type: 'success',
+        message: `Profil Hotspot "${plan.mikrotikProfile}" vérifié et synchronisé sur le MikroTik cible.`,
+      });
+      fetchAll();
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err.message || 'Échec de synchronisation du profil sur le routeur MikroTik',
+      });
+    } finally {
+      setSyncingPlanId(null);
+    }
+  };
+
+  const filteredPlans = plans.filter((p) => {
+    if (filterZoneId && p.zoneId !== filterZoneId) return false;
+    if (filterRouterId && p.routerId !== filterRouterId) return false;
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.rateLimit.toLowerCase().includes(q) ||
+      p.mikrotikProfile.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="space-y-6">
@@ -106,7 +175,9 @@ export function PlansPage(): React.JSX.Element {
       {feedback && (
         <div
           className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
-            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
+            feedback.type === 'success'
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-red-50 text-red-800 border border-red-200'
           }`}
         >
           <span>{feedback.message}</span>
@@ -121,14 +192,14 @@ export function PlansPage(): React.JSX.Element {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
             <PlanIcon className="w-6 h-6 text-yellow-500" />
-            Catalogue des Forfaits Wi-Fi
+            Catalogue des Forfaits Wi-Fi (Multi-MikroTik)
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Tarifs, quotas de temps, profils de bande passante MikroTik et conditions de décompte.
+            Chaque forfait est associé à sa zone Wi-Fi, son routeur MikroTik cible et son profil Hotspot RouterOS.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchPlans} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={fetchAll} disabled={loading}>
             <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             Actualiser
           </Button>
@@ -139,17 +210,49 @@ export function PlansPage(): React.JSX.Element {
         </div>
       </div>
 
-      {/* Search & Counter */}
-      <div className="flex items-center justify-between bg-white p-3 rounded-xl border border-slate-200">
-        <div className="relative w-full sm:w-72">
-          <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Rechercher un forfait, débit..."
-            className="pl-9 text-xs h-9"
-          />
+      {/* Filters & Search */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64">
+            <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Forfait, profil, débit..."
+              className="pl-9 text-xs h-9"
+            />
+          </div>
+
+          <select
+            value={filterZoneId}
+            onChange={(e) => {
+              setFilterZoneId(e.target.value);
+              setFilterRouterId('');
+            }}
+            className="h-9 px-3 rounded-lg border border-slate-200 text-xs bg-white text-slate-700"
+          >
+            <option value="">Toutes les zones Wi-Fi</option>
+            {zones.map((z) => (
+              <option key={z.id} value={z.id}>
+                Zone : {z.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filterRouterId}
+            onChange={(e) => setFilterRouterId(e.target.value)}
+            className="h-9 px-3 rounded-lg border border-slate-200 text-xs bg-white text-slate-700"
+          >
+            <option value="">Tous les MikroTik</option>
+            {(filterZoneId ? getRoutersForZone(filterZoneId) : routers).map((r) => (
+              <option key={r.id} value={r.id}>
+                MikroTik : {r.name} ({r.status})
+              </option>
+            ))}
+          </select>
         </div>
+
         <span className="text-xs text-slate-500 font-medium">
           {filteredPlans.length} forfait{filteredPlans.length > 1 ? 's' : ''} configuré{filteredPlans.length > 1 ? 's' : ''}
         </span>
@@ -165,70 +268,119 @@ export function PlansPage(): React.JSX.Element {
         <div className="text-center py-16 bg-white border border-slate-200 rounded-xl">
           <PlanIcon className="w-10 h-10 mx-auto mb-2 text-slate-300" />
           <p className="text-sm font-semibold text-slate-700">Aucun forfait trouvé</p>
-          <p className="text-xs text-slate-400 mt-1">Cliquez sur « Nouveau Forfait » pour créer votre première offre commerciale.</p>
+          <p className="text-xs text-slate-400 mt-1">
+            Cliquez sur « Nouveau Forfait » pour associer un forfait à une zone et un routeur MikroTik.
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredPlans.map((plan) => (
-            <Card key={plan.id} className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
-              <div>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">{plan.name}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">{plan.description || 'Sans description'}</p>
+          {filteredPlans.map((plan) => {
+            const zone = zones.find((z) => z.id === plan.zoneId);
+            const router = routers.find((r) => r.id === plan.routerId);
+            const isSyncing = syncingPlanId === plan.id;
+
+            return (
+              <Card
+                key={plan.id}
+                className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">{plan.name}</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">{plan.description || 'Sans description'}</p>
+                    </div>
+                    <Badge variant={plan.status === 'active' ? 'success' : 'outline'}>
+                      {plan.status === 'active' ? 'Actif' : 'Inactif'}
+                    </Badge>
                   </div>
-                  <Badge variant={plan.status === 'active' ? 'success' : 'outline'}>
-                    {plan.status === 'active' ? 'Actif' : 'Inactif'}
-                  </Badge>
+
+                  <div className="mt-4 flex items-baseline gap-1">
+                    <span className="text-2xl font-extrabold text-slate-900">
+                      {plan.priceAmountXOF.toLocaleString()}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-500 uppercase">{plan.currency || 'FCFA'}</span>
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-slate-100 space-y-2 text-xs text-slate-600">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Zone Wi-Fi</span>
+                      <span className="font-semibold text-slate-800">
+                        {zone ? zone.name : plan.zoneId || 'Non assignée'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">MikroTik cible</span>
+                      <span className="font-semibold text-slate-800">
+                        {router ? `${router.name} (${router.rosVersion})` : plan.routerId || 'Non assigné'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Profil Hotspot RouterOS</span>
+                      <span className="font-mono font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
+                        {plan.mikrotikProfile}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Durée allouée</span>
+                      <span className="font-semibold text-slate-800">
+                        {plan.durationMinutes >= 60
+                          ? `${Math.floor(plan.durationMinutes / 60)}h${
+                              plan.durationMinutes % 60 ? ` ${plan.durationMinutes % 60}m` : ''
+                            }`
+                          : `${plan.durationMinutes} min`}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-slate-500">
+                        <NetworkOnlineIcon className="w-3.5 h-3.5 text-yellow-500" />
+                        Bande passante (rx/tx)
+                      </span>
+                      <span className="font-mono font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
+                        {plan.rateLimit}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Validation RouterOS</span>
+                      <Badge variant={plan.profileSynced === false ? 'warning' : 'success'}>
+                        {plan.profileSynced === false ? 'Non synchronisé' : 'Profil validé'}
+                      </Badge>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="mt-4 flex items-baseline gap-1">
-                  <span className="text-2xl font-extrabold text-slate-900">
-                    {plan.priceAmountXOF.toLocaleString()}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-500 uppercase">{plan.currency || 'FCFA'}</span>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 space-y-2 text-xs text-slate-600">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Durée allouée</span>
-                    <span className="font-semibold text-slate-800">
-                      {plan.durationMinutes >= 60 ? `${Math.floor(plan.durationMinutes / 60)}h${plan.durationMinutes % 60 ? ` ${plan.durationMinutes % 60}m` : ''}` : `${plan.durationMinutes} min`}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-slate-500">
-                      <NetworkOnlineIcon className="w-3.5 h-3.5 text-yellow-500" />
-                      Bande passante (rx/tx)
-                    </span>
-                    <span className="font-mono font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
-                      {plan.rateLimit}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Mode de décompte</span>
-                    <span className="font-medium text-slate-700">
-                      {plan.timeAccountingMode === 'calendar_validity' ? 'Validité calendaire' : 'Uptime cumulé'}
-                    </span>
+                <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-400 font-mono">ID: {plan.id.slice(-8)}</span>
+                  <div className="flex items-center gap-1.5">
+                    {plan.routerId && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleSyncProfile(plan)}
+                        disabled={isSyncing}
+                        className="text-xs h-8"
+                      >
+                        {isSyncing ? 'Vérif...' : 'Vérifier MikroTik'}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleToggleStatus(plan)}
+                      className="text-xs h-8"
+                    >
+                      {plan.status === 'active' ? 'Désactiver' : 'Activer'}
+                    </Button>
                   </div>
                 </div>
-              </div>
-
-              <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-[11px] text-slate-400 font-mono">ID: {plan.id.slice(-8)}</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleToggleStatus(plan)}
-                  className="text-xs h-8"
-                >
-                  {plan.status === 'active' ? 'Désactiver' : 'Activer'}
-                </Button>
-              </div>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -236,18 +388,73 @@ export function PlansPage(): React.JSX.Element {
       <Modal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
-        title="Créer un Nouveau Forfait Hotspot"
-        description="Définissez les caractéristiques commerciales et techniques de l'offre Wi-Fi."
+        title="Créer un Nouveau Forfait Hotspot Multi-MikroTik"
+        description="Sélectionnez la zone Wi-Fi, le routeur MikroTik cible et les paramètres RouterOS du forfait."
       >
         <form onSubmit={handleCreatePlan} className="space-y-4 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                1. Zone Wi-Fi *
+              </label>
+              <select
+                value={form.zoneId || ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    zoneId: e.target.value,
+                    routerId: '',
+                  })
+                }
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                required
+              >
+                <option value="">Sélectionnez une zone...</option>
+                {zones
+                  .filter((z) => z.status === 'active')
+                  .map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                2. MikroTik Cible *
+              </label>
+              <select
+                value={form.routerId || ''}
+                onChange={(e) => setForm({ ...form, routerId: e.target.value })}
+                disabled={!form.zoneId}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white disabled:bg-slate-100"
+                required
+              >
+                <option value="">
+                  {!form.zoneId
+                    ? "Choisissez d'abord une zone"
+                    : compatibleFormRouters.length === 0
+                    ? 'Aucun routeur dans cette zone'
+                    : 'Sélectionnez le MikroTik cible...'}
+                </option>
+                {compatibleFormRouters.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} ({r.rosVersion} — {r.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Nom du Forfait *
+              3. Nom du Forfait *
             </label>
             <Input
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Ex: Pass 2 Heures Ultra, Pass Journée 1000..."
+              placeholder="Ex: Pass 10 Heures 100 FCFA (MikroTik A)"
               required
             />
           </div>
@@ -259,8 +466,8 @@ export function PlansPage(): React.JSX.Element {
               </label>
               <Input
                 type="number"
-                min="50"
-                step="50"
+                min="1"
+                step="5"
                 value={form.priceAmountXOF}
                 onChange={(e) => setForm({ ...form, priceAmountXOF: Number(e.target.value) })}
                 required
@@ -272,7 +479,7 @@ export function PlansPage(): React.JSX.Element {
               </label>
               <Input
                 type="number"
-                min="5"
+                min="1"
                 value={form.durationMinutes}
                 onChange={(e) => setForm({ ...form, durationMinutes: Number(e.target.value) })}
                 required
@@ -294,12 +501,12 @@ export function PlansPage(): React.JSX.Element {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Profil MikroTik *
+                4. Profil Hotspot RouterOS *
               </label>
               <Input
                 value={form.mikrotikProfile}
                 onChange={(e) => setForm({ ...form, mikrotikProfile: e.target.value })}
-                placeholder="Ex: default"
+                placeholder="Ex: PROF_100F_10H"
                 required
               />
             </div>
@@ -326,7 +533,7 @@ export function PlansPage(): React.JSX.Element {
             <Input
               value={form.description || ''}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Ex: Idéal pour visionnage streaming et appels vocaux"
+              placeholder="Ex: Forfait 100 FCFA valable 10h sur ce routeur"
             />
           </div>
 
@@ -334,8 +541,8 @@ export function PlansPage(): React.JSX.Element {
             <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
               Annuler
             </Button>
-            <Button type="submit" disabled={actionLoading}>
-              {actionLoading ? 'Enregistrement...' : 'Enregistrer le forfait'}
+            <Button type="submit" disabled={actionLoading || !form.zoneId || !form.routerId}>
+              {actionLoading ? 'Vérification MikroTik...' : 'Valider et créer le forfait'}
             </Button>
           </div>
         </form>

@@ -61,6 +61,21 @@ export const basePlanSchema = z.object({
     .default(1),
   availableOnline: z.boolean().default(true),
   availablePhysical: z.boolean().default(true),
+  zoneId: z
+    .string()
+    .trim()
+    .min(1, 'La zone Wi-Fi ne peut pas être vide')
+    .nullable()
+    .optional(),
+  routerId: z
+    .string()
+    .trim()
+    .min(1, 'Le routeur MikroTik cible ne peut pas être vide')
+    .nullable()
+    .optional(),
+  profileSynced: z.boolean().optional(),
+  lastProfileSyncedAt: z.coerce.date().nullable().optional(),
+  lastProfileSyncError: z.string().nullable().optional(),
   status: z.enum(['active', 'inactive', 'archived']).default('active'),
 });
 

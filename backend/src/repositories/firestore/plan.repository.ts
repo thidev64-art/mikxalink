@@ -32,8 +32,20 @@ export class FirestorePlanRepository
     return this.findWhere('status', '==', 'active');
   }
 
-  async findByMikrotikProfile(profile: string): Promise<PlanEntity | null> {
-    const plans = await this.findWhere('mikrotikProfile', '==', profile, 1);
+  async findByMikrotikProfile(profile: string, routerId?: string | null): Promise<PlanEntity | null> {
+    const plans = await this.findWhere('mikrotikProfile', '==', profile, 50);
+    if (routerId !== undefined && routerId !== null) {
+      const matched = plans.find((p) => p.routerId === routerId);
+      return matched || null;
+    }
     return plans.length > 0 ? plans[0] : null;
+  }
+
+  async findByRouterId(routerId: string): Promise<PlanEntity[]> {
+    return this.findWhere('routerId', '==', routerId, 200);
+  }
+
+  async findByZoneId(zoneId: string): Promise<PlanEntity[]> {
+    return this.findWhere('zoneId', '==', zoneId, 200);
   }
 }

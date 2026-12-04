@@ -7,8 +7,12 @@ export interface MikrotikClientConnectionConfig {
   username: string;
   password: string;
   expectedRosVersion: RouterOSVersion;
+  ftpPort?: number;
   useTls?: boolean;
   timeoutMs?: number;
+  connectionMode?: 'direct' | 'gateway' | 'mtls-relay';
+  agentId?: string | null;
+  allowDirectTcp?: boolean;
 }
 
 export interface MikrotikSystemIdentity {
@@ -32,6 +36,11 @@ export interface MikrotikConnectionTestResult {
   uptimeSeconds: number | null;
   latencyMs: number;
   testedAt: Date;
+  cpuLoad?: number | null;
+  freeMemoryBytes?: number | null;
+  totalMemoryBytes?: number | null;
+  freeHddSpaceBytes?: number | null;
+  architecture?: string | null;
 }
 
 export interface MikrotikHotspotProfile {
@@ -104,6 +113,195 @@ export interface MikrotikActiveSession {
   loginBy: string | null;
 }
 
+export interface MikrotikNetworkInterface {
+  id: string;
+  name: string;
+  type: string;
+  macAddress: string | null;
+  mtu: number;
+  running: boolean;
+  disabled: boolean;
+  comment: string | null;
+  rxBytes: number;
+  txBytes: number;
+  rxPackets: number;
+  txPackets: number;
+}
+
+export interface MikrotikInterfaceTraffic {
+  interfaceName: string;
+  rxBitsPerSecond: number;
+  txBitsPerSecond: number;
+  rxPacketsPerSecond: number;
+  txPacketsPerSecond: number;
+  measuredAt: Date;
+}
+
+export interface MikrotikSystemResources {
+  identity: string;
+  boardName: string;
+  model: string | null;
+  version: string;
+  rosMajorVersion: RouterOSVersion;
+  architecture: string;
+  cpuLoad: number;
+  cpuCount: number;
+  cpuFrequencyMHz: number;
+  totalMemoryBytes: number;
+  freeMemoryBytes: number;
+  usedMemoryBytes: number;
+  memoryUsagePercent: number;
+  totalHddBytes: number | null;
+  freeHddBytes: number | null;
+  usedHddBytes: number | null;
+  hddUsagePercent: number | null;
+  uptimeSeconds: number;
+  uptimeFormatted: string;
+  lastSeenAt: Date;
+}
+
+export interface MikrotikLiveMonitoringOverview {
+  resources: MikrotikSystemResources;
+  interfaces: MikrotikNetworkInterface[];
+  hotspot: {
+    profilesCount: number;
+    configuredUsersCount: number;
+    activeSessionsCount: number;
+    activeSessions: MikrotikActiveSession[];
+  };
+  testedAt: Date;
+}
+
+export type HotspotFileCategory =
+  | 'directory'
+  | 'html'
+  | 'css'
+  | 'javascript'
+  | 'image'
+  | 'json'
+  | 'xml'
+  | 'text'
+  | 'font'
+  | 'other';
+
+export interface MikrotikHotspotDirectoryInfo {
+  hotspotDirectory: string;
+  serverProfileName: string;
+  hotspotServerName: string | null;
+  exists: boolean;
+}
+
+export interface MikrotikHotspotFileEntry {
+  id: string;
+  name: string;
+  relativePath: string;
+  parentPath: string;
+  baseName: string;
+  type: 'directory' | 'file';
+  rawRouterOsType: string;
+  category: HotspotFileCategory;
+  extension: string | null;
+  mimeType: string;
+  sizeBytes: number;
+  creationTime: string | null;
+  isMainLoginFile: boolean;
+  isTextPreviewable: boolean;
+  isAllowedResource: boolean;
+  apiRetrievable: boolean;
+  apiLimitationReason: string | null;
+}
+
+export interface MikrotikHotspotFileContent {
+  name: string;
+  relativePath: string;
+  sizeBytes: number;
+  contentBuffer: Buffer;
+  sha256: string;
+  mimeType: string;
+  category: HotspotFileCategory;
+  isBinary: boolean;
+  creationTime: string | null;
+}
+
+export interface MikrotikHotspotWriteResult {
+  name: string;
+  relativePath: string;
+  sizeBytes: number;
+  sha256: string;
+  transportUsed: 'ftp' | 'routeros_api_v7' | 'routeros_api_v6' | 'simulator';
+}
+
+export type MikrotikWalledGardenWebAction = 'allow' | 'deny';
+export type MikrotikWalledGardenIpAction = 'accept' | 'drop' | 'reject';
+
+export interface MikrotikWalledGardenWebRule {
+  id: string;
+  action: MikrotikWalledGardenWebAction;
+  dstHost: string | null;
+  dstPort: string | null;
+  path: string | null;
+  method?: string | null;
+  server?: string | null;
+  comment: string | null;
+  disabled: boolean;
+}
+
+export interface CreateMikrotikWalledGardenWebRuleInput {
+  action?: MikrotikWalledGardenWebAction;
+  dstHost?: string | null;
+  dstPort?: string | number | null;
+  path?: string | null;
+  method?: string | null;
+  server?: string | null;
+  comment?: string | null;
+  disabled?: boolean;
+}
+
+export interface UpdateMikrotikWalledGardenWebRuleInput {
+  action?: MikrotikWalledGardenWebAction;
+  dstHost?: string | null;
+  dstPort?: string | number | null;
+  path?: string | null;
+  method?: string | null;
+  server?: string | null;
+  comment?: string | null;
+  disabled?: boolean;
+}
+
+export interface MikrotikWalledGardenIpRule {
+  id: string;
+  action: MikrotikWalledGardenIpAction;
+  dstHost: string | null;
+  dstAddress: string | null;
+  dstPort: string | null;
+  protocol: string | null;
+  server: string | null;
+  comment: string | null;
+  disabled: boolean;
+}
+
+export interface CreateMikrotikWalledGardenIpRuleInput {
+  action?: MikrotikWalledGardenIpAction;
+  dstHost?: string | null;
+  dstAddress?: string | null;
+  dstPort?: string | number | null;
+  protocol?: string | null;
+  server?: string | null;
+  comment?: string | null;
+  disabled?: boolean;
+}
+
+export interface UpdateMikrotikWalledGardenIpRuleInput {
+  action?: MikrotikWalledGardenIpAction;
+  dstHost?: string | null;
+  dstAddress?: string | null;
+  dstPort?: string | number | null;
+  protocol?: string | null;
+  server?: string | null;
+  comment?: string | null;
+  disabled?: boolean;
+}
+
 /**
  * Abstraction unifiée et indépendante du protocole binaire RouterOS (v6 et v7).
  * Aucun service métier ne manipule de trames ou commandes bas niveau MikroTik.
@@ -123,6 +321,33 @@ export interface IMikrotikClient {
   disableHotspotUser(username: string): Promise<void>;
   removeHotspotUser(username: string): Promise<void>;
   listActiveHotspotSessions(): Promise<MikrotikActiveSession[]>;
+  listNetworkInterfaces(): Promise<MikrotikNetworkInterface[]>;
+  getInterfaceTraffic(interfaceName: string): Promise<MikrotikInterfaceTraffic>;
+  getSystemResources(): Promise<MikrotikSystemResources>;
+  getLiveMonitoringOverview(): Promise<MikrotikLiveMonitoringOverview>;
+  getHotspotDirectoryInfo(): Promise<MikrotikHotspotDirectoryInfo>;
+  listHotspotFiles(hotspotDirectory?: string): Promise<MikrotikHotspotFileEntry[]>;
+  readHotspotFile(
+    filePath: string,
+    options?: { hotspotDirectory?: string; maxSizeBytes?: number }
+  ): Promise<MikrotikHotspotFileContent>;
+  writeHotspotFile(
+    filePath: string,
+    contentBuffer: Buffer,
+    options?: { hotspotDirectory?: string; maxSizeBytes?: number }
+  ): Promise<MikrotikHotspotWriteResult>;
+  removeHotspotFile(
+    filePath: string,
+    options?: { hotspotDirectory?: string }
+  ): Promise<void>;
+  listWalledGardenWebRules(): Promise<MikrotikWalledGardenWebRule[]>;
+  createWalledGardenWebRule(input: CreateMikrotikWalledGardenWebRuleInput): Promise<MikrotikWalledGardenWebRule>;
+  updateWalledGardenWebRule(id: string, update: UpdateMikrotikWalledGardenWebRuleInput): Promise<MikrotikWalledGardenWebRule>;
+  removeWalledGardenWebRule(id: string): Promise<void>;
+  listWalledGardenIpRules(): Promise<MikrotikWalledGardenIpRule[]>;
+  createWalledGardenIpRule(input: CreateMikrotikWalledGardenIpRuleInput): Promise<MikrotikWalledGardenIpRule>;
+  updateWalledGardenIpRule(id: string, update: UpdateMikrotikWalledGardenIpRuleInput): Promise<MikrotikWalledGardenIpRule>;
+  removeWalledGardenIpRule(id: string): Promise<void>;
 }
 
 export interface IMikrotikClientFactory {

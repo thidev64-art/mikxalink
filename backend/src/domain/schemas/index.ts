@@ -10,3 +10,6 @@ export * from './dashboard.schema';
 export * from './common.schema';
 export * from './incident.schema';
 export * from './withdrawal.schema';
+export * from './public.schema';
+export * from './order.schema';
+export * from './order-payment.schema';

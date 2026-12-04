@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  $(if refresh-timeout)
+  <meta http-equiv="refresh" content="$(refresh-timeout-secs)" />
+  $(endif)
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TikWiFi • État de la session</title>
+  <link rel="stylesheet" href="css/portal.css" />
+  <script type="text/javascript">
+    function openLogout() {
+      if (window.name !== 'hotspot_status') return true;
+      open('$(link-logout)', 'hotspot_logout', 'toolbar=0,location=0,directories=0,status=0,menubars=0,resizable=1,width=340,height=320');
+      window.close();
+      return false;
+    }
+  </script>
+</head>
+<body>
+  <div class="center-shell">
+    <div class="status-card">
+      <div class="status-pill" style="margin-bottom:12px;">
+        <span class="status-dot"></span>
+      <div class="zone-pill" style="margin-bottom:12px;">
+        <span class="zone-dot"></span>
+        Session Wi-Fi active
+      </div>
+      <h2 style="margin:0 0 4px;">Bienvenue, $(username)</h2>
+      <p class="info-hint">Votre accès Internet TikWiFi est actuellement actif.</p>
+
+      <table class="stat-table">
+        <tr><td>Adresse IP</td><td>$(ip)</td></tr>
+        <tr><td>Adresse MAC</td><td>$(mac)</td></tr>
+        <tr><td>Durée connectée</td><td>$(uptime)</td></tr>
+        <tr><td>Données reçues / envoyées</td><td>$(bytes-in-nice) / $(bytes-out-nice)</td></tr>
+        $(if session-time-left)
+        <tr><td>Temps restant</td><td>$(session-time-left)</td></tr>
+        $(endif)
+      </table>
+
+      <form action="$(link-logout)" name="logout" onsubmit="return openLogout()">
+        <input type="hidden" name="erase-cookie" value="on" />
+        <button type="submit" class="btn btn-outline btn-full">Se déconnecter</button>
+      </form>
+    </div>
+  </div>
+</body>
+</html>
+

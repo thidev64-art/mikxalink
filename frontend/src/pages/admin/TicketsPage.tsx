@@ -32,6 +32,8 @@ export function TicketsPage(): React.JSX.Element {
   const [selectedTicket, setSelectedTicket] = useState<TicketItem | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isPrintSheetOpen, setIsPrintSheetOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const fetchBatchesAndTickets = useCallback(async () => {
     setLoading(true);
@@ -78,6 +80,29 @@ export function TicketsPage(): React.JSX.Element {
       setTickets([]);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSyncBatch = async () => {
+    if (!selectedBatchId) return;
+    setSyncing(true);
+    setSyncFeedback(null);
+    try {
+      const res = await batchService.syncBatchTickets(selectedBatchId);
+      setSyncFeedback({
+        type: 'success',
+        message: `Synchronisation MikroTik réussie : ${res.syncedCount} ticket(s) actif(s) sur le routeur.`,
+      });
+      // Recharger les tickets du lot avec leurs statuts de synchro actualisés
+      const ticketsRes = await batchService.listBatchTickets(selectedBatchId, { limit: 200 });
+      setTickets(ticketsRes.items || []);
+    } catch (err: any) {
+      setSyncFeedback({
+        type: 'error',
+        message: err.message || 'Erreur lors de la synchronisation MikroTik',
+      });
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -207,7 +232,7 @@ export function TicketsPage(): React.JSX.Element {
       {/* Synthèse du lot sélectionné */}
       {activeBatch && (
         <div className="p-3.5 bg-yellow-50/60 border border-yellow-200/80 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="font-bold text-slate-900">
               Lot {activeBatch.batchNumber}
             </span>
@@ -217,11 +242,57 @@ export function TicketsPage(): React.JSX.Element {
             <span className="text-slate-600">
               Point de Vente : <strong>{activePos?.name || activeBatch.pointOfSaleName || activeBatch.pointOfSaleId}</strong>
             </span>
+            {activeBatch.targetRouterId && (
+              <span className="text-slate-500 font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
+                Routeur : {activeBatch.targetRouterId}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-3 font-semibold text-slate-800">
             <span>{filteredTickets.length} / {tickets.length} tickets affichés</span>
             <Badge variant="yellow" size="sm">{activeBatch.status}</Badge>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleSyncBatch}
+              disabled={syncing || tickets.length === 0}
+              className="border-yellow-500 text-yellow-900 bg-yellow-200/50 hover:bg-yellow-200 font-bold text-xs shadow-xs"
+            >
+              {syncing ? (
+                <>
+                  <RefreshIcon className="w-3.5 h-3.5 animate-spin mr-1 text-yellow-700" />
+                  Synchronisation MikroTik...
+                </>
+              ) : (
+                <>
+                  <span className="mr-1">📶</span>
+                  Synchroniser avec MikroTik
+                </>
+              )}
+            </Button>
           </div>
+        </div>
+      )}
+
+      {/* Bannière de notification synchro */}
+      {syncFeedback && (
+        <div
+          className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
+            syncFeedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <span>{syncFeedback.type === 'success' ? '✅' : '⚠️'}</span>
+            <span>{syncFeedback.message}</span>
+          </div>
+          <button
+            onClick={() => setSyncFeedback(null)}
+            className="text-slate-400 hover:text-slate-600 font-bold ml-2"
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -234,7 +305,8 @@ export function TicketsPage(): React.JSX.Element {
                 <th className="px-4 py-3">Code Ticket / Identifiants</th>
                 <th className="px-4 py-3">Forfait</th>
                 <th className="px-4 py-3">Durée / Tarif</th>
-                <th className="px-4 py-3">Statut</th>
+                <th className="px-4 py-3">Statut Commercial</th>
+                <th className="px-4 py-3">Synchro RouterOS</th>
                 <th className="px-4 py-3">Première Connexion</th>
                 <th className="px-4 py-3">Expiration</th>
                 <th className="px-4 py-3 text-right">Détails</th>
@@ -243,14 +315,14 @@ export function TicketsPage(): React.JSX.Element {
             <tbody className="divide-y divide-slate-100 font-mono text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10 font-sans text-slate-400">
+                  <td colSpan={8} className="text-center py-10 font-sans text-slate-400">
                     <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
                     Chargement des tickets du lot...
                   </td>
                 </tr>
               ) : filteredTickets.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10 font-sans text-slate-400">
+                  <td colSpan={8} className="text-center py-10 font-sans text-slate-400">
                     <TicketIcon className="w-8 h-8 mx-auto mb-2 text-slate-300" />
                     Aucun ticket trouvé pour cette sélection.
                   </td>
@@ -286,6 +358,25 @@ export function TicketsPage(): React.JSX.Element {
                       >
                         {t.status}
                       </Badge>
+                    </td>
+                    <td className="px-4 py-3 font-sans">
+                      {t.syncStatus === 'synced' ? (
+                        <Badge variant="success" size="sm" title={`Provisionné sur ${t.provisionedRouterId || t.targetRouterId || 'MikroTik'}`}>
+                          ✅ Synchro
+                        </Badge>
+                      ) : t.syncStatus === 'sync_error' ? (
+                        <Badge variant="error" size="sm" title={t.lastSyncError || 'Erreur lors du push MikroTik'}>
+                          ⚠️ Erreur
+                        </Badge>
+                      ) : t.syncStatus === 'disabled_on_router' || t.syncStatus === 'pending_disable' ? (
+                        <Badge variant="outline" size="sm" title="Révoqué ou désactivé sur le routeur">
+                          🚫 Révoqué
+                        </Badge>
+                      ) : (
+                        <Badge variant="yellow" size="sm" title="En attente de transmission au routeur">
+                          ⏳ En attente
+                        </Badge>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-sans text-slate-500">
                       {t.firstLoginAt ? new Date(t.firstLoginAt).toLocaleString('fr-FR') : 'Non encore connecté'}
@@ -371,6 +462,54 @@ export function TicketsPage(): React.JSX.Element {
                   {selectedTicket.consumedUptimeSeconds ? `${Math.round(selectedTicket.consumedUptimeSeconds / 60)} min` : '0 min'}
                 </span>
               </div>
+            </div>
+
+            {/* Section Synchronisation MikroTik */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+              <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider border-b border-slate-200 pb-1 mb-2">
+                Liaison & État RouterOS (MikroTik)
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600">Statut de synchronisation</span>
+                <div>
+                  {selectedTicket.syncStatus === 'synced' ? (
+                    <Badge variant="success" size="sm">✅ Actif sur routeur (synced)</Badge>
+                  ) : selectedTicket.syncStatus === 'sync_error' ? (
+                    <Badge variant="error" size="sm">⚠️ En échec (sync_error)</Badge>
+                  ) : selectedTicket.syncStatus === 'disabled_on_router' || selectedTicket.syncStatus === 'pending_disable' ? (
+                    <Badge variant="outline" size="sm">🚫 Désactivé sur routeur</Badge>
+                  ) : (
+                    <Badge variant="yellow" size="sm">⏳ En attente (pending_create)</Badge>
+                  )}
+                </div>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600">Routeur cible assigné</span>
+                <span className="font-mono text-slate-800">{selectedTicket.targetRouterId || 'Non assigné'}</span>
+              </div>
+              {selectedTicket.provisionedRouterId && (
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-600">Routeur provisionné</span>
+                  <span className="font-mono text-slate-800">{selectedTicket.provisionedRouterId}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600">Dernière synchronisation</span>
+                <span className="font-mono text-slate-800">
+                  {selectedTicket.lastSyncedAt ? new Date(selectedTicket.lastSyncedAt).toLocaleString('fr-FR') : 'Aucune'}
+                </span>
+              </div>
+              {selectedTicket.syncAttempts !== undefined && selectedTicket.syncAttempts > 0 && (
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-600">Tentatives de synchro</span>
+                  <span className="font-mono text-slate-800">{selectedTicket.syncAttempts}</span>
+                </div>
+              )}
+              {selectedTicket.lastSyncError && (
+                <div className="p-2 bg-rose-50 border border-rose-200 rounded text-rose-800 text-[11px] font-mono break-all mt-1">
+                  <strong>Dernière erreur :</strong> {selectedTicket.lastSyncError}
+                </div>
+              )}
             </div>
 
             <div className="pt-2 flex justify-end">

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { History, Layers } from 'lucide-react';
 import {
   VendorIcon,
   AddIcon,
@@ -12,6 +13,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { EntityLifecycleModal } from '@/components/admin/EntityLifecycleModal';
 import {
   infrastructureService,
   VendorItem,
@@ -23,11 +25,12 @@ export function VendorsPage(): React.JSX.Element {
   const [posList, setPosList] = useState<PointOfSaleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended' | 'archived'>('all');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [selectedVendor, setSelectedVendor] = useState<VendorItem | null>(null);
+  const [lifecycleVendor, setLifecycleVendor] = useState<VendorItem | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -38,6 +41,7 @@ export function VendorsPage(): React.JSX.Element {
     phone: '',
     email: '',
     userId: '',
+    assignedPointOfSaleId: '',
   });
 
   const [editForm, setEditForm] = useState({
@@ -47,7 +51,7 @@ export function VendorsPage(): React.JSX.Element {
     email: '',
     status: 'active' as 'active' | 'suspended',
     activationStatus: 'active' as 'pending_activation' | 'active' | 'suspended',
-    pointOfSaleIds: [] as string[],
+    assignedPointOfSaleId: '',
   });
 
   const fetchData = useCallback(async () => {
@@ -85,6 +89,8 @@ export function VendorsPage(): React.JSX.Element {
         phone: createForm.phone.trim(),
         email: createForm.email.trim() || null,
         userId: createForm.userId.trim() || null,
+        assignedPointOfSaleId: createForm.assignedPointOfSaleId || null,
+        pointOfSaleIds: createForm.assignedPointOfSaleId ? [createForm.assignedPointOfSaleId] : [],
       });
 
       setFeedback({
@@ -92,7 +98,14 @@ export function VendorsPage(): React.JSX.Element {
         message: `Fiche vendeur "${created.businessName}" créée ! Vous pouvez lui transmettre son lien d'activation.`,
       });
       setIsCreateModalOpen(false);
-      setCreateForm({ businessName: '', contactName: '', phone: '', email: '', userId: '' });
+      setCreateForm({
+        businessName: '',
+        contactName: '',
+        phone: '',
+        email: '',
+        userId: '',
+        assignedPointOfSaleId: '',
+      });
       await fetchData();
 
       // Si le vendeur a une invitation générée, ouvrir directement la modale d'invitation
@@ -109,14 +122,16 @@ export function VendorsPage(): React.JSX.Element {
 
   const openEditModal = (v: VendorItem) => {
     setSelectedVendor(v);
+    const resolvedPosId =
+      v.assignedPointOfSaleId ?? (v.pointOfSaleIds && v.pointOfSaleIds.length > 0 ? v.pointOfSaleIds[0] : '');
     setEditForm({
       businessName: v.businessName || '',
       contactName: v.contactName || '',
       phone: v.phone || '',
       email: v.email || '',
-      status: (v.status as 'active' | 'suspended') || 'active',
+      status: v.status === 'suspended' ? 'suspended' : 'active',
       activationStatus: (v.activationStatus as any) || 'pending_activation',
-      pointOfSaleIds: v.pointOfSaleIds || [],
+      assignedPointOfSaleId: resolvedPosId || '',
     });
     setIsEditModalOpen(true);
   };
@@ -177,7 +192,8 @@ export function VendorsPage(): React.JSX.Element {
         phone: editForm.phone.trim(),
         email: editForm.email.trim() || null,
         status: editForm.status,
-        pointOfSaleIds: editForm.pointOfSaleIds,
+        assignedPointOfSaleId: editForm.assignedPointOfSaleId || null,
+        pointOfSaleIds: editForm.assignedPointOfSaleId ? [editForm.assignedPointOfSaleId] : [],
       });
 
       // Synchroniser également le statut d'activation si modifié
@@ -317,6 +333,16 @@ export function VendorsPage(): React.JSX.Element {
           >
             Suspendus ({vendors.filter((v) => v.status === 'suspended').length})
           </button>
+          <button
+            onClick={() => setStatusFilter('archived')}
+            className={`px-3 py-1.5 rounded-lg transition-all ${
+              statusFilter === 'archived'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Archivés ({vendors.filter((v) => v.status === 'archived').length})
+          </button>
         </div>
 
         <div className="relative w-full sm:w-72">
@@ -339,7 +365,7 @@ export function VendorsPage(): React.JSX.Element {
                 <th className="px-4 py-3">Établissement / Vendeur</th>
                 <th className="px-4 py-3">Responsable Contact</th>
                 <th className="px-4 py-3">Téléphone</th>
-                <th className="px-4 py-3">Points de Vente</th>
+                <th className="px-4 py-3">Point de Vente (max 1)</th>
                 <th className="px-4 py-3">Statut Métier</th>
                 <th className="px-4 py-3">Compte Utilisateur</th>
                 <th className="px-4 py-3 text-right">Actions</th>
@@ -406,8 +432,20 @@ export function VendorsPage(): React.JSX.Element {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <Badge variant={vendor.status === 'active' ? 'success' : 'outline'}>
-                          {vendor.status === 'active' ? 'Actif' : 'Suspendu'}
+                        <Badge
+                          variant={
+                            vendor.status === 'active'
+                              ? 'success'
+                              : vendor.status === 'archived'
+                              ? 'warning'
+                              : 'outline'
+                          }
+                        >
+                          {vendor.status === 'active'
+                            ? 'Actif'
+                            : vendor.status === 'archived'
+                            ? 'Archivé'
+                            : 'Suspendu'}
                         </Badge>
                       </td>
                       <td className="px-4 py-3">
@@ -438,37 +476,51 @@ export function VendorsPage(): React.JSX.Element {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openInviteModal(vendor)}
-                            className="text-xs h-7 text-yellow-700 border-yellow-300 hover:bg-yellow-50"
-                          >
-                            <span>Invitation</span>
-                          </Button>
+                          {vendor.status !== 'archived' && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openInviteModal(vendor)}
+                                className="text-xs h-7 text-yellow-700 border-yellow-300 hover:bg-yellow-50"
+                              >
+                                <span>Invitation</span>
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openEditModal(vendor)}
+                                className="text-xs h-7"
+                              >
+                                <EditIcon className="w-3 h-3 mr-1" />
+                                Modifier
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => toggleVendorStatus(vendor)}
+                                disabled={actionLoading}
+                                className={`text-xs h-7 ${
+                                  vendor.status === 'active'
+                                    ? 'text-amber-700 hover:bg-amber-50 border-amber-200'
+                                    : 'text-emerald-700 hover:bg-emerald-50 border-emerald-200'
+                                }`}
+                              >
+                                {vendor.status === 'active' ? 'Suspendre' : 'Activer'}
+                              </Button>
+                            </>
+                          )}
 
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => openEditModal(vendor)}
-                            className="text-xs h-7"
+                            onClick={() => setLifecycleVendor(vendor)}
+                            className="text-xs h-7 border-amber-300 text-amber-800 hover:bg-amber-50"
                           >
-                            <EditIcon className="w-3 h-3 mr-1" />
-                            Modifier
-                          </Button>
-
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => toggleVendorStatus(vendor)}
-                            disabled={actionLoading}
-                            className={`text-xs h-7 ${
-                              vendor.status === 'active'
-                                ? 'text-amber-700 hover:bg-amber-50 border-amber-200'
-                                : 'text-emerald-700 hover:bg-emerald-50 border-emerald-200'
-                            }`}
-                          >
-                            {vendor.status === 'active' ? 'Suspendre' : 'Activer'}
+                            <Layers className="w-3 h-3 mr-1" />
+                            Archiver / Suppr.
                           </Button>
                         </div>
                       </td>
@@ -633,6 +685,32 @@ export function VendorsPage(): React.JSX.Element {
             />
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Point de Vente Affecté (Optionnel — max 1 par vendeur)
+            </label>
+            <select
+              value={createForm.assignedPointOfSaleId}
+              onChange={(e) => setCreateForm({ ...createForm, assignedPointOfSaleId: e.target.value })}
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+            >
+              <option value="">Aucun point de vente pour l'instant</option>
+              {posList.map((pos) => {
+                const taken = Boolean(pos.assignedVendorId) || pos.status === 'archived';
+                return (
+                  <option key={pos.id} value={pos.id} disabled={taken}>
+                    {pos.name} ({pos.location.city})
+                    {pos.assignedVendorId
+                      ? ' — Déjà géré par un autre vendeur'
+                      : pos.status === 'archived'
+                      ? ' — Archivé'
+                      : ''}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
           <div className="pt-4 flex justify-end gap-2 border-t border-slate-100">
             <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
               Annuler
@@ -715,36 +793,52 @@ export function VendorsPage(): React.JSX.Element {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Points de Vente Rattachés
+              Point de Vente Affecté (1 maximum à la fois)
             </label>
-            <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-lg p-2 space-y-1.5 bg-slate-50">
-              {posList.length === 0 ? (
-                <span className="text-xs text-slate-400">Aucun point de vente disponible</span>
-              ) : (
-                posList.map((pos) => {
-                  const isChecked = editForm.pointOfSaleIds.includes(pos.id);
-                  return (
-                    <label key={pos.id} className="flex items-center gap-2 p-1.5 hover:bg-white rounded cursor-pointer text-xs">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setEditForm({ ...editForm, pointOfSaleIds: [...editForm.pointOfSaleIds, pos.id] });
-                          } else {
-                            setEditForm({ ...editForm, pointOfSaleIds: editForm.pointOfSaleIds.filter((id) => id !== pos.id) });
-                          }
-                        }}
-                        className="rounded text-yellow-500 focus:ring-yellow-400"
-                      />
-                      <span className="font-semibold text-slate-800">{pos.name}</span>
-                      <span className="text-slate-400 text-[11px]">({pos.location.city})</span>
-                    </label>
-                  );
-                })
-              )}
-            </div>
+            <select
+              value={editForm.assignedPointOfSaleId}
+              onChange={(e) => setEditForm({ ...editForm, assignedPointOfSaleId: e.target.value })}
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+            >
+              <option value="">Aucun point de vente rattaché</option>
+              {posList.map((pos) => {
+                const takenByOther =
+                  Boolean(pos.assignedVendorId) && pos.assignedVendorId !== selectedVendor?.id;
+                const isArchived = pos.status === 'archived';
+                return (
+                  <option key={pos.id} value={pos.id} disabled={takenByOther || isArchived}>
+                    {pos.name} ({pos.location.city})
+                    {takenByOther
+                      ? ' — Déjà géré par un autre vendeur'
+                      : isArchived
+                      ? ' — Archivé'
+                      : ''}
+                  </option>
+                );
+              })}
+            </select>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Un vendeur ne peut gérer qu’un seul point de vente actif simultanément.
+            </p>
           </div>
+
+          {selectedVendor?.assignmentHistory && selectedVendor.assignmentHistory.length > 0 && (
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1 max-h-28 overflow-y-auto">
+              <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                <History className="w-3 h-3" /> Historique récent des affectations
+              </div>
+              {[...selectedVendor.assignmentHistory].reverse().slice(0, 4).map((h, i) => (
+                <div key={`${h.changedAt}-${i}`} className="text-[11px] text-slate-600 flex justify-between">
+                  <span>
+                    {h.action} — {h.pointOfSaleName || h.pointOfSaleId}
+                  </span>
+                  <span className="text-slate-400">
+                    {new Date(h.changedAt).toLocaleDateString('fr-FR')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="pt-4 flex justify-end gap-2 border-t border-slate-100">
             <Button type="button" variant="outline" onClick={() => setIsEditModalOpen(false)}>
@@ -756,6 +850,50 @@ export function VendorsPage(): React.JSX.Element {
           </div>
         </form>
       </Modal>
+
+      {/* Modale de cycle de vie (Désactivation / Archivage / Suppression protégée) */}
+      {lifecycleVendor && (
+        <EntityLifecycleModal
+          isOpen={Boolean(lifecycleVendor)}
+          onClose={() => setLifecycleVendor(null)}
+          entityTitle={lifecycleVendor.businessName}
+          entitySubtitle={`${lifecycleVendor.contactName} • ${lifecycleVendor.phone}`}
+          entityTypeLabel="Vendeur"
+          isCurrentlyArchived={lifecycleVendor.status === 'archived'}
+          isCurrentlyDisabled={lifecycleVendor.status === 'suspended'}
+          disableLabel="Suspendre le vendeur"
+          disableDescription="Bloque temporairement l'accès vendeur sans détacher son point de vente ni altérer ses soldes."
+          assignmentHistory={lifecycleVendor.assignmentHistory || []}
+          loadDependencies={() => infrastructureService.getVendorDependencies(lifecycleVendor.id)}
+          onDisable={async () => {
+            await infrastructureService.updateVendorStatus(lifecycleVendor.id, {
+              status: 'suspended',
+              activationStatus: 'suspended',
+            });
+            setFeedback({
+              type: 'success',
+              message: `Vendeur "${lifecycleVendor.businessName}" suspendu.`,
+            });
+            await fetchData();
+          }}
+          onArchive={async (reason) => {
+            await infrastructureService.archiveVendor(lifecycleVendor.id, reason);
+            setFeedback({
+              type: 'success',
+              message: `Vendeur "${lifecycleVendor.businessName}" archivé. Son historique financier et commercial est préservé.`,
+            });
+            await fetchData();
+          }}
+          onDelete={async () => {
+            await infrastructureService.deleteVendor(lifecycleVendor.id);
+            setFeedback({
+              type: 'success',
+              message: `Vendeur "${lifecycleVendor.businessName}" supprimé définitivement.`,
+            });
+            await fetchData();
+          }}
+        />
+      )}
     </div>
   );
 }

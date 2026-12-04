@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Layers } from 'lucide-react';
 import {
   WifiZoneIcon,
   AddIcon,
@@ -6,19 +7,30 @@ import {
   SearchIcon,
   RouterIcon,
   NetworkOnlineIcon,
+  PosIcon,
+  EditIcon,
 } from '@/components/icons';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
-import { infrastructureService, WifiZoneItem } from '@/services/infrastructureService';
+import { EntityLifecycleModal } from '@/components/admin/EntityLifecycleModal';
+import {
+  infrastructureService,
+  PointOfSaleItem,
+  WifiZoneItem,
+} from '@/services/infrastructureService';
 
 export function WifiZonesPage(): React.JSX.Element {
   const [zones, setZones] = useState<WifiZoneItem[]>([]);
+  const [pointsOfSale, setPointsOfSale] = useState<PointOfSaleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'archived'>('all');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingZone, setEditingZone] = useState<WifiZoneItem | null>(null);
+  const [lifecycleZone, setLifecycleZone] = useState<WifiZoneItem | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -27,11 +39,21 @@ export function WifiZonesPage(): React.JSX.Element {
     description: '',
   });
 
+  const [editForm, setEditForm] = useState({
+    name: '',
+    description: '',
+    status: 'active' as 'active' | 'inactive',
+  });
+
   const fetchZones = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await infrastructureService.listWifiZones();
-      setZones(data);
+      const [zonesData, posData] = await Promise.all([
+        infrastructureService.listWifiZones(),
+        infrastructureService.listPointsOfSale(),
+      ]);
+      setZones(zonesData);
+      setPointsOfSale(posData);
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Erreur lors du chargement des zones Wi-Fi' });
     } finally {
@@ -65,10 +87,43 @@ export function WifiZonesPage(): React.JSX.Element {
     }
   };
 
-  const filteredZones = zones.filter((z) =>
-    z.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (z.description && z.description.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+  const openEditModal = (zone: WifiZoneItem) => {
+    setEditingZone(zone);
+    setEditForm({
+      name: zone.name,
+      description: zone.description || '',
+      status: zone.status === 'inactive' ? 'inactive' : 'active',
+    });
+  };
+
+  const handleUpdateZone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingZone || !editForm.name) return;
+
+    setActionLoading(true);
+    try {
+      await infrastructureService.updateWifiZone(editingZone.id, {
+        name: editForm.name,
+        description: editForm.description || null,
+        status: editForm.status,
+      });
+      setFeedback({ type: 'success', message: `Zone "${editForm.name}" mise à jour.` });
+      setEditingZone(null);
+      fetchZones();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message || 'Échec de mise à jour de la zone' });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const filteredZones = zones.filter((z) => {
+    const matchesSearch =
+      z.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (z.description && z.description.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesStatus = statusFilter === 'all' || z.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
 
   return (
     <div className="space-y-6">
@@ -76,7 +131,9 @@ export function WifiZonesPage(): React.JSX.Element {
       {feedback && (
         <div
           className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
-            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
+            feedback.type === 'success'
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-red-50 text-red-800 border border-red-200'
           }`}
         >
           <span>{feedback.message}</span>
@@ -94,7 +151,7 @@ export function WifiZonesPage(): React.JSX.Element {
             Zones de Couverture Wi-Fi
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Découpage territorial, secteurs Hotspot et regroupement logique des routeurs MikroTik.
+            Découpage territorial, secteurs Hotspot, regroupement des points de vente et routeurs MikroTik.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -109,8 +166,27 @@ export function WifiZonesPage(): React.JSX.Element {
         </div>
       </div>
 
-      {/* Search & Counter */}
-      <div className="flex items-center justify-between bg-white p-3 rounded-xl border border-slate-200">
+      {/* Filters & Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
+        <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-semibold">
+          {([
+            ['all', `Toutes (${zones.length})`],
+            ['active', `Actives (${zones.filter((z) => z.status === 'active').length})`],
+            ['inactive', `Inactives (${zones.filter((z) => z.status === 'inactive').length})`],
+            ['archived', `Archivées (${zones.filter((z) => z.status === 'archived').length})`],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setStatusFilter(key)}
+              className={`px-3 py-1.5 rounded-lg transition-all ${
+                statusFilter === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         <div className="relative w-full sm:w-72">
           <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <Input
@@ -120,9 +196,6 @@ export function WifiZonesPage(): React.JSX.Element {
             className="pl-9 text-xs h-9"
           />
         </div>
-        <span className="text-xs text-slate-500 font-medium">
-          {filteredZones.length} zone{filteredZones.length > 1 ? 's' : ''} active{filteredZones.length > 1 ? 's' : ''}
-        </span>
       </div>
 
       {/* Zones Grid */}
@@ -135,44 +208,100 @@ export function WifiZonesPage(): React.JSX.Element {
         <div className="text-center py-16 bg-white border border-slate-200 rounded-xl">
           <WifiZoneIcon className="w-10 h-10 mx-auto mb-2 text-slate-300" />
           <p className="text-sm font-semibold text-slate-700">Aucune zone Wi-Fi trouvée</p>
-          <p className="text-xs text-slate-400 mt-1">Ajoutez votre première zone géographique de diffusion Hotspot.</p>
+          <p className="text-xs text-slate-400 mt-1">Ajustez votre filtre ou créez une nouvelle zone géographique.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredZones.map((zone) => (
-            <Card key={zone.id} className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
-              <div>
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-9 h-9 rounded-lg bg-yellow-100 flex items-center justify-center text-yellow-600">
-                      <NetworkOnlineIcon className="w-5 h-5" />
+          {filteredZones.map((zone) => {
+            const posInZone = pointsOfSale.filter((p) => p.zoneId === zone.id);
+            const activePosInZone = posInZone.filter((p) => p.status !== 'archived');
+
+            return (
+              <Card
+                key={zone.id}
+                className={`p-5 bg-white border shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow ${
+                  zone.status === 'archived' ? 'border-slate-200 opacity-80' : 'border-slate-200'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-9 h-9 rounded-lg bg-yellow-100 flex items-center justify-center text-yellow-600">
+                        <NetworkOnlineIcon className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900">{zone.name}</h3>
+                        <span className="text-[11px] font-mono text-slate-400">ID: {zone.id.slice(-8)}</span>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900">{zone.name}</h3>
-                      <span className="text-[11px] font-mono text-slate-400">ID: {zone.id.slice(-8)}</span>
+                    <Badge
+                      variant={
+                        zone.status === 'active'
+                          ? 'success'
+                          : zone.status === 'archived'
+                          ? 'warning'
+                          : 'outline'
+                      }
+                    >
+                      {zone.status === 'active'
+                        ? 'Active'
+                        : zone.status === 'archived'
+                        ? 'Archivée'
+                        : 'Inactive'}
+                    </Badge>
+                  </div>
+
+                  <p className="text-xs text-slate-600 mt-3 line-clamp-2">
+                    {zone.description || 'Aucune description spécifique renseignée.'}
+                  </p>
+
+                  <div className="mt-4 pt-3 border-t border-slate-100 space-y-1.5 text-xs text-slate-500">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1">
+                        <PosIcon className="w-3.5 h-3.5 text-slate-400" />
+                        Points de vente
+                      </span>
+                      <span className="font-semibold text-slate-800">
+                        {activePosInZone.length} actif(s) / {posInZone.length} total
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1">
+                        <RouterIcon className="w-3.5 h-3.5 text-slate-400" />
+                        Routeurs rattachés
+                      </span>
+                      <span className="font-semibold text-slate-800">
+                        {zone.routerIds?.length || 0} routeur{(zone.routerIds?.length || 0) > 1 ? 's' : ''}
+                      </span>
                     </div>
                   </div>
-                  <Badge variant={zone.status === 'active' ? 'success' : 'outline'}>
-                    {zone.status === 'active' ? 'Active' : 'Inactive'}
-                  </Badge>
                 </div>
 
-                <p className="text-xs text-slate-600 mt-3 line-clamp-2">
-                  {zone.description || 'Aucune description spécifique renseignée.'}
-                </p>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                  <span className="flex items-center gap-1">
-                    <RouterIcon className="w-3.5 h-3.5 text-slate-400" />
-                    Routeurs rattachés
-                  </span>
-                  <span className="font-semibold text-slate-800">
-                    {zone.routerIds?.length || 0} routeur{zone.routerIds?.length > 1 ? 's' : ''}
-                  </span>
+                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                  {zone.status !== 'archived' && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openEditModal(zone)}
+                      className="text-xs h-8"
+                    >
+                      <EditIcon className="w-3.5 h-3.5 mr-1" />
+                      Modifier
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setLifecycleZone(zone)}
+                    className="text-xs h-8 border-amber-300 text-amber-800 hover:bg-amber-50"
+                  >
+                    <Layers className="w-3.5 h-3.5 mr-1" />
+                    Archiver / Supprimer
+                  </Button>
                 </div>
-              </div>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -217,6 +346,91 @@ export function WifiZonesPage(): React.JSX.Element {
           </div>
         </form>
       </Modal>
+
+      {/* Modal Modifier Zone */}
+      <Modal
+        isOpen={Boolean(editingZone)}
+        onClose={() => setEditingZone(null)}
+        title={`Modifier la Zone — ${editingZone?.name || ''}`}
+        description="Mettez à jour le libellé, la description ou le statut opérationnel de cette zone."
+      >
+        <form onSubmit={handleUpdateZone} className="space-y-4 pt-2">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Nom de la Zone *
+            </label>
+            <Input
+              value={editForm.name}
+              onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Description
+            </label>
+            <Input
+              value={editForm.description}
+              onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Statut Opérationnel
+            </label>
+            <select
+              value={editForm.status}
+              onChange={(e) => setEditForm({ ...editForm, status: e.target.value as 'active' | 'inactive' })}
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+            >
+              <option value="active">Active</option>
+              <option value="inactive">Inactive (désactivée)</option>
+            </select>
+          </div>
+
+          <div className="pt-4 flex justify-end gap-2 border-t border-slate-100">
+            <Button type="button" variant="outline" onClick={() => setEditingZone(null)}>
+              Annuler
+            </Button>
+            <Button type="submit" disabled={actionLoading}>
+              {actionLoading ? 'Enregistrement...' : 'Sauvegarder'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modale de gestion du cycle de vie & suppression protégée */}
+      {lifecycleZone && (
+        <EntityLifecycleModal
+          isOpen={Boolean(lifecycleZone)}
+          onClose={() => setLifecycleZone(null)}
+          entityTitle={lifecycleZone.name}
+          entitySubtitle={`ID: ${lifecycleZone.id}`}
+          entityTypeLabel="Zone Wi-Fi"
+          isCurrentlyArchived={lifecycleZone.status === 'archived'}
+          isCurrentlyDisabled={lifecycleZone.status === 'inactive'}
+          disableLabel="Désactiver la zone"
+          disableDescription="Passe la zone en statut Inactif de façon réversible sans supprimer ses points de vente ni son historique."
+          loadDependencies={() => infrastructureService.getWifiZoneDependencies(lifecycleZone.id)}
+          onDisable={async () => {
+            await infrastructureService.updateWifiZone(lifecycleZone.id, { status: 'inactive' });
+            setFeedback({ type: 'success', message: `Zone "${lifecycleZone.name}" désactivée.` });
+            await fetchZones();
+          }}
+          onArchive={async (reason) => {
+            await infrastructureService.archiveWifiZone(lifecycleZone.id, reason);
+            setFeedback({ type: 'success', message: `Zone "${lifecycleZone.name}" archivée.` });
+            await fetchZones();
+          }}
+          onDelete={async () => {
+            await infrastructureService.deleteWifiZone(lifecycleZone.id);
+            setFeedback({ type: 'success', message: `Zone "${lifecycleZone.name}" supprimée définitivement.` });
+            await fetchZones();
+          }}
+        />
+      )}
     </div>
   );
 }

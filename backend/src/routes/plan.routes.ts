@@ -5,7 +5,10 @@ import {
   FirestorePlanRepository,
   FirestoreAuditLogRepository,
   FirestoreUniqueLockRepository,
+  FirestoreRouterRepository,
+  FirestoreWifiZoneRepository,
 } from '../repositories/firestore';
+import { RouterOSBinaryClientFactory } from '../network/mikrotik';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
 import { createPlanSchema, updatePlanSchema } from '../domain/schemas/plan.schema';
@@ -19,7 +22,10 @@ export const createPlanRouter = (customService?: PlanService): Router => {
     new PlanService(
       new FirestorePlanRepository(),
       new FirestoreAuditLogRepository(),
-      new FirestoreUniqueLockRepository()
+      new FirestoreUniqueLockRepository(),
+      new FirestoreRouterRepository(),
+      new FirestoreWifiZoneRepository(),
+      new RouterOSBinaryClientFactory()
     );
 
   const controller = new PlanController(planService);
@@ -48,8 +54,16 @@ export const createPlanRouter = (customService?: PlanService): Router => {
     controller.updatePlan
   );
 
+  // POST /api/v1/plans/:id/sync-profile (Vérification/Synchronisation explicite du profil RouterOS sur le MikroTik cible)
+  router.post(
+    '/:id/sync-profile',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.syncPlanProfile
+  );
+
   return router;
 };
 
 export const planRoutes = createPlanRouter();
-

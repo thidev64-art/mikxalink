@@ -1,11 +1,59 @@
 import { apiClient } from './apiClient';
 
+export type CommercialEntityType = 'wifi_zone' | 'point_of_sale' | 'vendor' | 'router';
+
+export interface DependencySampleItem {
+  id: string;
+  name?: string;
+  status?: string;
+}
+
+export interface DependencyDetail {
+  type: string;
+  label: string;
+  count: number;
+  blockingForArchive: boolean;
+  blockingForDelete: boolean;
+  sampleIds?: string[];
+  items?: DependencySampleItem[];
+}
+
+export interface EntityDependenciesReport {
+  entityId: string;
+  entityType: CommercialEntityType;
+  entityName: string;
+  currentStatus: string;
+  canArchive: boolean;
+  canDelete: boolean;
+  hasHistoricalData: boolean;
+  archiveBlockReasons: string[];
+  deleteBlockReasons: string[];
+  recommendedAction: 'delete' | 'archive' | 'resolve_dependencies';
+  dependencies: DependencyDetail[];
+}
+
+export interface CommercialAssignmentHistoryEntry {
+  vendorId: string | null;
+  vendorName?: string | null;
+  pointOfSaleId: string;
+  pointOfSaleName?: string | null;
+  action: 'assigned' | 'replaced' | 'unassigned';
+  previousVendorId?: string | null;
+  previousVendorName?: string | null;
+  reason?: string | null;
+  actorId: string;
+  changedAt: string;
+}
+
 export interface WifiZoneItem {
   id: string;
   name: string;
   description?: string | null;
   routerIds: string[];
-  status: 'active' | 'inactive';
+  status: 'active' | 'inactive' | 'archived';
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  archiveReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -15,13 +63,17 @@ export interface PointOfSaleItem {
   name: string;
   zoneId: string;
   assignedVendorId?: string | null;
+  assignmentHistory?: CommercialAssignmentHistoryEntry[];
   location: {
     address: string;
     city: string;
     neighborhood?: string | null;
     notes?: string | null;
   };
-  status: 'active' | 'suspended' | 'closed';
+  status: 'active' | 'suspended' | 'closed' | 'archived';
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  archiveReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -41,10 +93,15 @@ export interface VendorItem {
   fullName?: string;
   phone: string;
   email?: string | null;
+  assignedPointOfSaleId?: string | null;
   pointOfSaleIds?: string[];
-  status: 'active' | 'suspended' | 'inactive';
+  assignmentHistory?: CommercialAssignmentHistoryEntry[];
+  status: 'active' | 'suspended' | 'inactive' | 'archived';
   activationStatus?: 'pending_activation' | 'active' | 'suspended';
   invitation?: VendorInvitationRecord | null;
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  archiveReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -72,6 +129,30 @@ export const infrastructureService = {
     return apiClient.post<WifiZoneItem>('/wifi-zones', payload);
   },
 
+  async updateWifiZone(
+    id: string,
+    payload: {
+      name?: string;
+      description?: string | null;
+      routerIds?: string[];
+      status?: 'active' | 'inactive';
+    }
+  ): Promise<WifiZoneItem> {
+    return apiClient.patch<WifiZoneItem>(`/wifi-zones/${id}`, payload);
+  },
+
+  async getWifiZoneDependencies(id: string): Promise<EntityDependenciesReport> {
+    return apiClient.get<EntityDependenciesReport>(`/wifi-zones/${id}/dependencies`);
+  },
+
+  async archiveWifiZone(id: string, reason?: string): Promise<WifiZoneItem> {
+    return apiClient.post<WifiZoneItem>(`/wifi-zones/${id}/archive`, reason ? { reason } : {});
+  },
+
+  async deleteWifiZone(id: string): Promise<{ deleted: boolean; id: string }> {
+    return apiClient.delete<{ deleted: boolean; id: string }>(`/wifi-zones/${id}`);
+  },
+
   // Points de Vente
   async listPointsOfSale(): Promise<PointOfSaleItem[]> {
     return apiClient.get<PointOfSaleItem[]>('/points-of-sale');
@@ -84,6 +165,55 @@ export const infrastructureService = {
     location: { address: string; city: string; neighborhood?: string; notes?: string };
   }): Promise<PointOfSaleItem> {
     return apiClient.post<PointOfSaleItem>('/points-of-sale', payload);
+  },
+
+  async updatePointOfSale(
+    id: string,
+    payload: {
+      name?: string;
+      zoneId?: string;
+      assignedVendorId?: string | null;
+      location?: { address: string; city: string; neighborhood?: string; notes?: string };
+      status?: 'active' | 'suspended' | 'closed';
+    }
+  ): Promise<PointOfSaleItem> {
+    return apiClient.patch<PointOfSaleItem>(`/points-of-sale/${id}`, payload);
+  },
+
+  async getPointOfSaleDependencies(id: string): Promise<EntityDependenciesReport> {
+    return apiClient.get<EntityDependenciesReport>(`/points-of-sale/${id}/dependencies`);
+  },
+
+  async assignVendorToPos(
+    id: string,
+    payload: { vendorId: string; reason?: string }
+  ): Promise<PointOfSaleItem> {
+    return apiClient.post<PointOfSaleItem>(`/points-of-sale/${id}/assign-vendor`, payload);
+  },
+
+  async replaceVendorOnPos(
+    id: string,
+    payload: { vendorId: string; reason?: string }
+  ): Promise<PointOfSaleItem> {
+    return apiClient.post<PointOfSaleItem>(`/points-of-sale/${id}/replace-vendor`, payload);
+  },
+
+  async unassignVendorFromPos(
+    id: string,
+    payload?: { reason?: string }
+  ): Promise<PointOfSaleItem> {
+    return apiClient.post<PointOfSaleItem>(`/points-of-sale/${id}/unassign-vendor`, payload || {});
+  },
+
+  async archivePointOfSale(id: string, reason?: string): Promise<PointOfSaleItem> {
+    return apiClient.post<PointOfSaleItem>(
+      `/points-of-sale/${id}/archive`,
+      reason ? { reason } : {}
+    );
+  },
+
+  async deletePointOfSale(id: string): Promise<{ deleted: boolean; id: string }> {
+    return apiClient.delete<{ deleted: boolean; id: string }>(`/points-of-sale/${id}`);
   },
 
   // Vendeurs
@@ -102,6 +232,7 @@ export const infrastructureService = {
     contactName: string;
     phone: string;
     email?: string | null;
+    assignedPointOfSaleId?: string | null;
     pointOfSaleIds?: string[];
   }): Promise<VendorItem> {
     return apiClient.post<VendorItem>('/vendors', payload);
@@ -137,10 +268,23 @@ export const infrastructureService = {
       contactName?: string;
       phone?: string;
       email?: string | null;
+      assignedPointOfSaleId?: string | null;
       pointOfSaleIds?: string[];
       status?: 'active' | 'suspended' | 'inactive';
     }
   ): Promise<VendorItem> {
     return apiClient.patch<VendorItem>(`/vendors/${id}`, payload);
+  },
+
+  async getVendorDependencies(id: string): Promise<EntityDependenciesReport> {
+    return apiClient.get<EntityDependenciesReport>(`/vendors/${id}/dependencies`);
+  },
+
+  async archiveVendor(id: string, reason?: string): Promise<VendorItem> {
+    return apiClient.post<VendorItem>(`/vendors/${id}/archive`, reason ? { reason } : {});
+  },
+
+  async deleteVendor(id: string): Promise<{ deleted: boolean; id: string }> {
+    return apiClient.delete<{ deleted: boolean; id: string }>(`/vendors/${id}`);
   },
 };

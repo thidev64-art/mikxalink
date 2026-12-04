@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="refresh" content="2; url=$(link-redirect)" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TikWiFi • Connexion réussie</title>
+  <link rel="stylesheet" href="css/portal.css" />
+  <script type="text/javascript">
+    function startClock() {
+      $(if popup == 'true')
+      open('$(link-status)', 'hotspot_status', 'toolbar=0,location=0,directories=0,status=0,menubars=0,resizable=1,width=340,height=320');
+      $(endif)
+      location.href = './success.html';
+    }
+  </script>
+</head>
+<body onload="startClock()">
+  <div class="center-shell">
+    <div class="status-card" style="text-align:center;">
+      <div class="brand-mark" style="margin:0 auto 14px;">✓</div>
+      <h2 style="margin:0 0 8px;">Connexion réussie</h2>
+      <p class="info-hint">Redirection en cours vers votre navigation Internet…</p>
+      <a class="btn btn-peach btn-full" href="$(link-redirect)">Continuer maintenant</a>
+    </div>
+  </div>
+</body>
+</html>
+

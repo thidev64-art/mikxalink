@@ -6,7 +6,7 @@ import { ArrowLeftIcon, WarningIcon, SecurityValidIcon } from '@/components/icon
 
 export function SignUpPage(): React.JSX.Element {
   const [searchParams] = useSearchParams();
-  const redirectUrl = searchParams.get('redirect_url') || '/';
+  const redirectUrl = searchParams.get('redirect_url') || '/dashboard';
 
   if (!isClerkConfigured) {
     return (

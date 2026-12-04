@@ -42,6 +42,8 @@ export interface PlanSnapshot {
   expirationMode?: PlanExpirationMode;
   lockToMacOnFirstLogin?: boolean;
   sharedUsers?: number;
+  zoneId?: string | null;
+  routerId?: string | null;
 }
 
 export interface CommissionRuleSnapshot {

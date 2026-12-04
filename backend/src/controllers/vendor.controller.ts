@@ -583,4 +583,46 @@ export class VendorController {
       next(error);
     }
   };
+
+  getDependencies = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const report = await this.vendorService.getDependencies(id, context);
+      res.status(200).json({
+        success: true,
+        data: report,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  archiveVendor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const vendor = await this.vendorService.archiveVendor(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: vendor,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteVendor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const result = await this.vendorService.deleteVendor(id, context);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

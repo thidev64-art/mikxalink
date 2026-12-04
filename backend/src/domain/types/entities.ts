@@ -13,7 +13,7 @@ import {
 // -------------------------------------------------------------
 // 1. ROUTEURS (routers)
 // -------------------------------------------------------------
-export type RouterStatus = 'online' | 'offline' | 'unreachable' | 'maintenance';
+export type RouterStatus = 'online' | 'offline' | 'unreachable' | 'maintenance' | 'archived';
 export type RouterOSVersion = 'v6' | 'v7';
 
 export interface RouterEntity extends BaseDomainEntity {
@@ -29,24 +29,43 @@ export interface RouterEntity extends BaseDomainEntity {
   model: string | null;
   uptimeSeconds: number | null;
   notes: string | null;
+  archivedAt?: Date | null;
+  archivedBy?: string | null;
+  archiveReason?: string | null;
 }
 
 // -------------------------------------------------------------
 // 2. ZONES WI-FI (wifi_zones)
 // -------------------------------------------------------------
-export type WifiZoneStatus = 'active' | 'inactive';
+export type WifiZoneStatus = 'active' | 'inactive' | 'archived';
 
 export interface WifiZoneEntity extends BaseDomainEntity {
   name: string;
   description: string | null;
   routerIds: string[];
   status: WifiZoneStatus;
+  archivedAt?: Date | null;
+  archivedBy?: string | null;
+  archiveReason?: string | null;
 }
 
 // -------------------------------------------------------------
 // 3. POINTS DE VENTE (points_of_sale)
 // -------------------------------------------------------------
-export type PointOfSaleStatus = 'active' | 'suspended' | 'closed';
+export type PointOfSaleStatus = 'active' | 'suspended' | 'closed' | 'archived';
+
+export interface CommercialAssignmentHistoryEntry {
+  vendorId: string | null;
+  vendorName?: string | null;
+  pointOfSaleId: string;
+  pointOfSaleName?: string | null;
+  action: 'assigned' | 'replaced' | 'unassigned';
+  previousVendorId?: string | null;
+  previousVendorName?: string | null;
+  reason?: string | null;
+  actorId: string;
+  changedAt: Date | string;
+}
 
 export interface PointOfSaleLocation {
   address: string;
@@ -63,12 +82,16 @@ export interface PointOfSaleEntity extends BaseDomainEntity {
   assignedVendorId: string | null;
   location: PointOfSaleLocation;
   status: PointOfSaleStatus;
+  assignmentHistory?: CommercialAssignmentHistoryEntry[];
+  archivedAt?: Date | null;
+  archivedBy?: string | null;
+  archiveReason?: string | null;
 }
 
 // -------------------------------------------------------------
 // 4. VENDEURS (vendors)
 // -------------------------------------------------------------
-export type VendorStatus = 'active' | 'suspended' | 'inactive';
+export type VendorStatus = 'active' | 'suspended' | 'inactive' | 'archived';
 export type VendorActivationStatus = 'pending_activation' | 'active' | 'suspended';
 
 export interface VendorInvitation {
@@ -86,10 +109,16 @@ export interface VendorEntity extends BaseDomainEntity {
   contactName?: string | null;
   phone: string;
   email: string | null;
+  /** Conservé pour compatibilité ; limité à au plus 1 point de vente actif ([posId] ou []) */
   pointOfSaleIds: string[];
+  assignedPointOfSaleId?: string | null;
+  assignmentHistory?: CommercialAssignmentHistoryEntry[];
   status: VendorStatus;
   activationStatus: VendorActivationStatus;
   invitation?: VendorInvitation | null;
+  archivedAt?: Date | null;
+  archivedBy?: string | null;
+  archiveReason?: string | null;
 }
 
 // -------------------------------------------------------------
@@ -113,6 +142,11 @@ export interface PlanEntity extends BaseDomainEntity {
   sharedUsers: number; // Nombre de connexions simultanées autorisées (défaut: 1 pour vouchers)
   availableOnline: boolean; // Vente directe en ligne (Mode A)
   availablePhysical: boolean; // Vente par lot physique (Mode B)
+  zoneId?: string | null; // Périmètre technique : Zone Wi-Fi associée (Mission 05.14-B)
+  routerId?: string | null; // Périmètre technique : Routeur MikroTik cible associé (Mission 05.14-B)
+  profileSynced?: boolean; // Indique si le profil Hotspot RouterOS est vérifié/créé sur le MikroTik cible
+  lastProfileSyncedAt?: Date | null;
+  lastProfileSyncError?: string | null;
   status: PlanStatus;
 }
 
@@ -190,6 +224,7 @@ export interface TicketBatchEntity extends BaseDomainEntity {
   planId: string;
   planSnapshot: PlanSnapshot; // Fige les caractéristiques du forfait à la génération
   pointOfSaleId: string; // Point de vente d'origine obligatoire dès la création du lot (Mission 04.3C-2)
+  zoneId?: string | null; // Zone Wi-Fi associée au lot (Mission 05.14-B)
   quantity: number; // Nombre de tickets (ex: 100)
 
   // Options de génération mémorisées avec le lot
@@ -210,6 +245,13 @@ export interface TicketBatchEntity extends BaseDomainEntity {
   ticketsActiveCount: number;
   ticketsExhaustedCount: number;
   ticketsDisabledCount: number;
+
+  // Synchronisation MikroTik (Mission 04.6-D & 05.12-D)
+  targetRouterId?: string | null;
+  syncedTicketsCount?: number;
+  pendingTicketsCount?: number;
+  errorTicketsCount?: number;
+  lastSyncedAt?: Date | null;
 
   status: TicketBatchStatus;
   generatedByUserId: string;
@@ -300,6 +342,8 @@ export interface TicketEntity extends BaseDomainEntity {
   originType: TicketOriginType; // 'physical_batch' | 'online_direct'
   batchId: string | null; // Rattaché au lot (null si Mode A en ligne)
   originPointOfSaleId: string | null; // Point de vente d'origine STRICTEMENT IMMUABLE
+  orderId?: string | null; // Commande publique associée (Mission 05.13-C3, null si lot physique)
+  isTest?: boolean; // Marqueur léger d'isolation pour les tickets de test/sandbox (Mission 05.13-C3.1)
 
   status: TicketStatus;
 
@@ -345,11 +389,11 @@ export interface SaleEntity extends BaseDomainEntity {
 // -------------------------------------------------------------
 // 10. PAIEMENTS (payments)
 // -------------------------------------------------------------
-export type PaymentProvider = 'moneyfusion' | 'cash' | 'manual_admin';
+export type PaymentProvider = 'moneyfusion' | 'cash' | 'manual_admin' | 'simulator';
 export type PaymentStatus = 'pending' | 'confirmed' | 'failed' | 'cancelled' | 'refunded';
 export type PaymentVerifiedBy = 'server_webhook' | 'admin_manual' | 'system';
 export type PaymentPayerType = 'client' | 'vendor' | 'system';
-export type PaymentRelatedEntityType = 'sale' | 'batch' | 'commission';
+export type PaymentRelatedEntityType = 'sale' | 'batch' | 'commission' | 'order';
 
 export interface PaymentEntity extends BaseDomainEntity {
   paymentReference: string; // Ex: PAY-2026-0001
@@ -434,7 +478,11 @@ export type IdempotencyOperationType =
   | 'payment_confirmation'
   | 'ticket_generation'
   | 'batch_creation'
-  | 'commission_payout';
+  | 'commission_payout'
+  | 'public_order_creation'
+  | 'payment_webhook'
+  | 'order_payment_initiation'
+  | 'order_ticket_provisioning';
 
 export type IdempotencyStatus = 'in_progress' | 'completed' | 'failed';
 

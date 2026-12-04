@@ -4,16 +4,31 @@ node_modules/
 
 # Environment and sensitive keys
 .env
+.env.*
 .env.local
 .env.*.local
 *.pem
 *.key
+*.p12
+*.pfx
+*.jks
 *serviceAccount*.json
 *service-account*.json
 *credentials*.json
+deploy/vps/certs/
+.vercel
 
-# Keep example files
+# Keep documented example files
 !.env.example
+!.env.staging.example
+
+# Runtime local storage backups & router dumps (preserve custom themes like premium-05-26)
+/storage/
+backend/storage/walled-garden-*.json
+backend/storage/hotspot-portals/
+backend/storage/captive-portals/*/v*-CPB-*
+backend/storage/captive-portals/*/draft/
+backend/storage/captive-portals/*/backup-*
 
 # Build outputs
 dist/

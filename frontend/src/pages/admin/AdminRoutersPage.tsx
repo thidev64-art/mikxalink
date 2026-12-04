@@ -1,18 +1,21 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { Activity, Layers, ShoppingCart, CheckCircle2, AlertTriangle, XCircle, ShieldCheck, RefreshCw, Info } from 'lucide-react';
 import {
   RouterIcon,
   RefreshIcon,
   SearchIcon,
-    SecurityValidIcon,
+  SecurityValidIcon,
   AddIcon,
   EditIcon,
-    } from '@/components/icons';
-import { routerService, RouterItem } from '@/services/routerService';
+} from '@/components/icons';
+import { EntityLifecycleModal } from '@/components/admin/EntityLifecycleModal';
+import { routerService, RouterItem, RouterPurchaseJourneyReadiness } from '@/services/routerService';
 import { infrastructureService, WifiZoneItem } from '@/services/infrastructureService';
 import { useAuthUser } from '@/hooks/useAuthUser';
 
@@ -22,6 +25,7 @@ export function AdminRoutersPage(): React.JSX.Element {
   const [zones, setZones] = useState<WifiZoneItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active_park' | 'archived'>('all');
   const [isRestrictedForAdmin, setIsRestrictedForAdmin] = useState(false);
   const [testingRouterId, setTestingRouterId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -31,6 +35,40 @@ export function AdminRoutersPage(): React.JSX.Element {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [selectedRouter, setSelectedRouter] = useState<RouterItem | null>(null);
+  const [lifecycleRouter, setLifecycleRouter] = useState<RouterItem | null>(null);
+
+  // Purchase Journey Modal State (Mission 05.20-D)
+  const [purchaseJourneyModalRouter, setPurchaseJourneyModalRouter] = useState<RouterItem | null>(null);
+  const [readinessData, setReadinessData] = useState<RouterPurchaseJourneyReadiness | null>(null);
+  const [readinessLoading, setReadinessLoading] = useState(false);
+  const [readinessMap, setReadinessMap] = useState<Record<string, RouterPurchaseJourneyReadiness>>({});
+
+  const handleCheckReadiness = async (routerId: string) => {
+    setReadinessLoading(true);
+    try {
+      const res = await routerService.checkPurchaseJourneyReadiness(routerId);
+      setReadinessData(res);
+      setReadinessMap((prev) => ({ ...prev, [routerId]: res }));
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Erreur lors du contrôle du parcours d\'achat',
+      });
+    } finally {
+      setReadinessLoading(false);
+    }
+  };
+
+  const openPurchaseJourneyModal = (router: RouterItem) => {
+    setPurchaseJourneyModalRouter(router);
+    const existing = readinessMap[router.id];
+    if (existing) {
+      setReadinessData(existing);
+    } else {
+      setReadinessData(null);
+    }
+    handleCheckReadiness(router.id);
+  };
 
   // Create form
   const [createForm, setCreateForm] = useState({
@@ -149,7 +187,7 @@ export function AdminRoutersPage(): React.JSX.Element {
       ipAddress: r.ipAddress,
       apiPort: r.apiPort || 8728,
       rosVersion: r.rosVersion,
-      status: r.status,
+      status: r.status === 'archived' ? 'maintenance' : r.status,
       model: r.model || '',
       zoneIds: r.zoneIds || [],
       notes: '',
@@ -184,15 +222,18 @@ export function AdminRoutersPage(): React.JSX.Element {
 
   const filteredRouters = useMemo(() => {
     return routers.filter((r) => {
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'archived' ? r.status === 'archived' : r.status !== 'archived');
       const q = searchQuery.toLowerCase();
-      return (
+      const matchesQuery =
         searchQuery === '' ||
         r.name.toLowerCase().includes(q) ||
         r.ipAddress.toLowerCase().includes(q) ||
-        (r.model && r.model.toLowerCase().includes(q))
-      );
+        (r.model && r.model.toLowerCase().includes(q));
+      return matchesStatus && matchesQuery;
     });
-  }, [routers, searchQuery]);
+  }, [routers, searchQuery, statusFilter]);
 
   const zoneMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -261,8 +302,25 @@ export function AdminRoutersPage(): React.JSX.Element {
         </div>
       ) : (
         <div className="space-y-4">
-          {/* Search bar */}
-          <div className="flex items-center justify-between bg-white p-3 rounded-xl border border-slate-200">
+          {/* Search bar & status tabs */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
+            <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-semibold">
+              {([
+                ['all', `Tous (${routers.length})`],
+                ['active_park', `Parc actif (${routers.filter((r) => r.status !== 'archived').length})`],
+                ['archived', `Archivés (${routers.filter((r) => r.status === 'archived').length})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setStatusFilter(key)}
+                  className={`px-3 py-1.5 rounded-lg transition-all ${
+                    statusFilter === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="relative w-full sm:w-72">
               <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input
@@ -272,9 +330,6 @@ export function AdminRoutersPage(): React.JSX.Element {
                 className="pl-9 text-xs h-9"
               />
             </div>
-            <span className="text-xs text-slate-500 font-medium">
-              {filteredRouters.length} routeur{filteredRouters.length > 1 ? 's' : ''} répertorié{filteredRouters.length > 1 ? 's' : ''}
-            </span>
           </div>
 
           {/* Routers Grid */}
@@ -320,8 +375,18 @@ export function AdminRoutersPage(): React.JSX.Element {
                             </span>
                           </div>
                         </div>
-                        <Badge variant={isOnline ? 'success' : router.status === 'offline' ? 'outline' : 'error'}>
-                          {router.status}
+                        <Badge
+                          variant={
+                            isOnline
+                              ? 'success'
+                              : router.status === 'archived'
+                              ? 'warning'
+                              : router.status === 'offline'
+                              ? 'outline'
+                              : 'error'
+                          }
+                        >
+                          {router.status === 'archived' ? 'Archivé' : router.status}
                         </Badge>
                       </div>
 
@@ -348,29 +413,94 @@ export function AdminRoutersPage(): React.JSX.Element {
                             {router.lastSeenAt ? new Date(router.lastSeenAt).toLocaleString('fr-FR') : 'Inconnu'}
                           </span>
                         </div>
+
+                        {/* Section Parcours d'achat (Mission 05.20-D) */}
+                        <div className="mt-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <ShoppingCart className="w-4 h-4 text-amber-500" />
+                            <div>
+                              <span className="text-[11px] font-bold text-slate-800 block">Parcours d'achat</span>
+                              <span className="text-[10px] text-slate-500">
+                                {readinessMap[router.id]
+                                  ? `${readinessMap[router.id].summary.presentCount} / ${readinessMap[router.id].summary.totalRequired} règles autorisées`
+                                  : 'Non vérifié'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {readinessMap[router.id] && (
+                              <Badge
+                                variant={
+                                  readinessMap[router.id].status === 'ready'
+                                    ? 'success'
+                                    : readinessMap[router.id].status === 'incomplete'
+                                    ? 'warning'
+                                    : 'error'
+                                }
+                                size="sm"
+                              >
+                                {readinessMap[router.id].statusLabel}
+                              </Badge>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={router.status === 'archived'}
+                              onClick={() => openPurchaseJourneyModal(router)}
+                              className="text-[11px] h-7 px-2 font-bold text-amber-600 hover:text-amber-700 hover:bg-amber-100/60"
+                            >
+                              Contrôler
+                            </Button>
+                          </div>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openEditModal(router)}
-                        className="text-xs flex-1 justify-center"
-                      >
-                        <EditIcon className="w-3.5 h-3.5 mr-1" />
-                        Modifier
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleTestConnection(router.id)}
-                        disabled={testingRouterId === router.id}
-                        className="text-xs flex-1 justify-center border-yellow-300 hover:bg-yellow-50"
-                      >
-                        <RefreshIcon className={`w-3.5 h-3.5 mr-1 ${testingRouterId === router.id ? 'animate-spin' : ''}`} />
-                        {testingRouterId === router.id ? 'Test...' : 'Tester liaison'}
-                      </Button>
+                    <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col gap-2">
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={router.status === 'archived'}
+                          onClick={() => openEditModal(router)}
+                          className="text-xs flex-1 justify-center"
+                        >
+                          <EditIcon className="w-3.5 h-3.5 mr-1" />
+                          Modifier
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleTestConnection(router.id)}
+                          disabled={testingRouterId === router.id || router.status === 'archived'}
+                          className="text-xs flex-1 justify-center border-yellow-300 hover:bg-yellow-50"
+                        >
+                          <RefreshIcon className={`w-3.5 h-3.5 mr-1 ${testingRouterId === router.id ? 'animate-spin' : ''}`} />
+                          {testingRouterId === router.id ? 'Test...' : 'Tester liaison'}
+                        </Button>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <Link
+                          to={`/admin/routers/${router.id}/monitor`}
+                          className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors flex-1"
+                        >
+                          <Activity className="w-3.5 h-3.5 mr-1.5" />
+                          Tableau de bord
+                        </Link>
+                        {isSuperAdmin && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setLifecycleRouter(router)}
+                            className="text-xs border-amber-300 text-amber-800 hover:bg-amber-50 shrink-0"
+                            title="Retirer, archiver ou supprimer ce routeur"
+                          >
+                            <Layers className="w-3.5 h-3.5 mr-1" />
+                            Retirer
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </Card>
                 );
@@ -626,6 +756,252 @@ export function AdminRoutersPage(): React.JSX.Element {
           </div>
         </form>
       </Modal>
+
+      {/* Modal Contrôle Parcours d'Achat (Mission 05.20-D) */}
+      <Modal
+        isOpen={Boolean(purchaseJourneyModalRouter)}
+        onClose={() => setPurchaseJourneyModalRouter(null)}
+        title={`Parcours d'Achat — ${purchaseJourneyModalRouter?.name || 'Routeur MikroTik'}`}
+        description="Contrôle en direct de l'accès des clients Wi-Fi non connectés à la vente de forfaits."
+      >
+        <div className="space-y-5">
+          {readinessLoading && !readinessData ? (
+            <div className="py-12 text-center">
+              <RefreshCw className="w-8 h-8 text-amber-500 animate-spin mx-auto mb-3" />
+              <p className="text-sm font-bold text-slate-800">Interrogation du Walled Garden en direct...</p>
+              <p className="text-xs text-slate-400 mt-1">
+                Lecture sécurisée des règles du routeur via le Gateway Hub sans modification.
+              </p>
+            </div>
+          ) : readinessData ? (
+            <>
+              {/* Carte statut principal */}
+              <div
+                className={`p-4 rounded-xl border flex items-start gap-3.5 ${
+                  readinessData.status === 'ready'
+                    ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+                    : readinessData.status === 'incomplete'
+                    ? 'bg-amber-50/70 border-amber-200 text-amber-950'
+                    : 'bg-rose-50/70 border-rose-200 text-rose-950'
+                }`}
+              >
+                <div className="mt-0.5">
+                  {readinessData.status === 'ready' ? (
+                    <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+                  ) : readinessData.status === 'incomplete' ? (
+                    <AlertTriangle className="w-6 h-6 text-amber-600" />
+                  ) : (
+                    <XCircle className="w-6 h-6 text-rose-600" />
+                  )}
+                </div>
+                <div className="flex-1">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-bold">
+                      {readinessData.status === 'ready'
+                        ? 'Point d\'accès prêt pour la vente'
+                        : readinessData.status === 'incomplete'
+                        ? 'Configuration du parcours d\'achat à finaliser'
+                        : 'Accès au parcours d\'achat bloqué'}
+                    </h4>
+                    <Badge
+                      variant={
+                        readinessData.status === 'ready'
+                          ? 'success'
+                          : readinessData.status === 'incomplete'
+                          ? 'warning'
+                          : 'error'
+                      }
+                      size="sm"
+                    >
+                      {readinessData.statusLabel}
+                    </Badge>
+                  </div>
+                  <p className="text-xs mt-1.5 leading-relaxed font-medium opacity-90">
+                    {readinessData.humanExplanation}
+                  </p>
+                </div>
+              </div>
+
+              {/* Synthèse chiffrée */}
+              <div className="grid grid-cols-4 gap-2 text-center">
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/60">
+                  <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Requises</span>
+                  <span className="text-lg font-bold text-slate-800">{readinessData.summary.totalRequired}</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200/60">
+                  <span className="text-[10px] text-emerald-600 font-semibold block uppercase tracking-wider">Autorisées</span>
+                  <span className="text-lg font-bold text-emerald-700">{readinessData.summary.presentCount}</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-amber-50/50 border border-amber-200/60">
+                  <span className="text-[10px] text-amber-600 font-semibold block uppercase tracking-wider">Manquantes</span>
+                  <span className="text-lg font-bold text-amber-700">{readinessData.summary.missingCount}</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-rose-50/50 border border-rose-200/60">
+                  <span className="text-[10px] text-rose-600 font-semibold block uppercase tracking-wider">Conflits</span>
+                  <span className="text-lg font-bold text-rose-700">{readinessData.summary.conflictCount}</span>
+                </div>
+              </div>
+
+              {/* Détail des destinations */}
+              <div>
+                <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
+                  Destinations indispensables au parcours d&apos;achat
+                </h5>
+                <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden bg-white text-xs">
+                  {readinessData.details.map((item, idx) => (
+                    <div key={idx} className="p-3 flex items-center justify-between hover:bg-slate-50/50">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-800">{item.categoryLabel}</span>
+                          <span className="font-mono text-[11px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                            {item.host}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-0.5">{item.description}</p>
+                      </div>
+                      <Badge
+                        variant={
+                          item.status === 'allowed'
+                            ? 'success'
+                            : item.status === 'missing'
+                            ? 'warning'
+                            : item.status === 'divergent'
+                            ? 'outline'
+                            : 'error'
+                        }
+                        size="sm"
+                      >
+                        {item.statusLabel}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Incohérences et alertes éventuelles */}
+              {readinessData.detectedIssues.length > 0 && (
+                <div className="space-y-2">
+                  <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5 text-amber-500" />
+                    Points d&apos;attention détectés
+                  </h5>
+                  {readinessData.detectedIssues.map((issue, idx) => (
+                    <div
+                      key={idx}
+                      className={`p-3 rounded-lg border text-xs ${
+                        issue.severity === 'error'
+                          ? 'bg-rose-50 border-rose-200 text-rose-900'
+                          : issue.severity === 'warning'
+                          ? 'bg-amber-50 border-amber-200 text-amber-900'
+                          : 'bg-blue-50 border-blue-200 text-blue-900'
+                      }`}
+                    >
+                      <p className="font-semibold">{issue.message}</p>
+                      <p className="text-[11px] mt-0.5 opacity-85">{issue.actionableAdvice}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* État de synchronisation */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center justify-between">
+                <div>
+                  <span className="font-bold text-slate-800 block">
+                    {readinessData.canSync
+                      ? 'Synchronisation possible'
+                      : readinessData.status === 'ready'
+                      ? 'Équipement conforme'
+                      : 'Synchronisation bloquée'}
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {readinessData.canSync
+                      ? 'Les autorisations manquantes pourront être ajoutées sans modifier vos autres règles.'
+                      : readinessData.status === 'ready'
+                      ? 'Toutes les autorisations requises sont en place.'
+                      : 'Résolvez les conflits ou reconnectez le routeur avant de synchroniser.'}
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-slate-400">
+                  Contrôlé le {new Date(readinessData.checkedAt).toLocaleTimeString('fr-FR')}
+                </span>
+              </div>
+            </>
+          ) : (
+            <div className="py-8 text-center text-slate-400 text-xs">
+              Aucune donnée disponible. Cliquez sur &quot;Vérifier maintenant&quot;.
+            </div>
+          )}
+
+          {/* Boutons d'action */}
+          <div className="pt-3 flex items-center justify-between border-t border-slate-100">
+            <span className="text-[11px] text-slate-400">
+              Diagnostic passif sécurisé (aucune écriture MikroTik)
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPurchaseJourneyModalRouter(null)}
+                className="text-xs"
+              >
+                Fermer
+              </Button>
+              {purchaseJourneyModalRouter && (
+                <Button
+                  type="button"
+                  onClick={() => handleCheckReadiness(purchaseJourneyModalRouter.id)}
+                  disabled={readinessLoading}
+                  className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${readinessLoading ? 'animate-spin' : ''}`} />
+                  {readinessLoading ? 'Contrôle en cours...' : 'Vérifier maintenant'}
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modale de retrait / archivage / suppression protégée d'un routeur */}
+      {lifecycleRouter && (
+        <EntityLifecycleModal
+          isOpen={Boolean(lifecycleRouter)}
+          onClose={() => setLifecycleRouter(null)}
+          entityTitle={lifecycleRouter.name}
+          entitySubtitle={`${lifecycleRouter.ipAddress}:${lifecycleRouter.apiPort || 8728}`}
+          entityTypeLabel="Routeur MikroTik"
+          isCurrentlyArchived={lifecycleRouter.status === 'archived'}
+          isCurrentlyDisabled={lifecycleRouter.status === 'maintenance'}
+          disableLabel="Passer en Maintenance"
+          disableDescription="Met le routeur hors service de provisioning de manière réversible sans modifier ses zones ni son historique."
+          loadDependencies={() => routerService.getRouterDependencies(lifecycleRouter.id)}
+          onDisable={async () => {
+            await routerService.updateRouter(lifecycleRouter.id, { status: 'maintenance' });
+            setFeedback({
+              type: 'success',
+              message: `Routeur "${lifecycleRouter.name}" passé en maintenance.`,
+            });
+            await fetchRoutersAndZones();
+          }}
+          onArchive={async (reason) => {
+            await routerService.archiveRouter(lifecycleRouter.id, reason);
+            setFeedback({
+              type: 'success',
+              message: `Routeur "${lifecycleRouter.name}" retiré et archivé avec conservation de la traçabilité.`,
+            });
+            await fetchRoutersAndZones();
+          }}
+          onDelete={async () => {
+            await routerService.deleteRouter(lifecycleRouter.id);
+            setFeedback({
+              type: 'success',
+              message: `Routeur "${lifecycleRouter.name}" supprimé définitivement.`,
+            });
+            await fetchRoutersAndZones();
+          }}
+        />
+      )}
     </div>
   );
 }

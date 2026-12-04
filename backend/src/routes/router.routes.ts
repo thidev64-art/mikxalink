@@ -6,6 +6,12 @@ import {
   FirestoreAuditLogRepository,
   FirestoreUniqueLockRepository,
   FirestoreWifiZoneRepository,
+  FirestorePlanRepository,
+  FirestoreTicketBatchRepository,
+  FirestoreTicketRepository,
+  FirestoreOrderRepository,
+  FirestorePointOfSaleRepository,
+  FirestoreGatewayAgentRepository,
 } from '../repositories/firestore';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
@@ -13,15 +19,38 @@ import {
   createRouterInputSchema,
   updateRouterInputSchema,
   listRoutersQuerySchema,
+  routerTrafficQuerySchema,
+  archiveEntitySchema,
 } from '../domain/schemas/infrastructure.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
-import { IMikrotikClientFactory, InMemoryMikrotikClientFactory } from '../network/mikrotik';
+import {
+  IMikrotikClientFactory,
+  InMemoryMikrotikClientFactory,
+  RouterOSBinaryClientFactory,
+} from '../network/mikrotik';
+import { MikrotikWalledGardenService } from '../services/mikrotik-walled-garden.service';
+
+/**
+ * Résout la fabrique MikroTik par défaut :
+ * - En environnement de développement explicite (si USE_MIKROTIK_SIMULATOR === 'true'), le simulateur en mémoire est autorisé.
+ * - Dans tous les autres cas (production, environnement de test matériel réel), la fabrique binaire réelle RouterOS
+ *   utilisant le transport TCP natif Node.js (`node:net`) est strictement requise (aucun fallback silencieux).
+ */
+export function getDefaultMikrotikFactory(): IMikrotikClientFactory {
+  if (process.env.USE_MIKROTIK_SIMULATOR === 'true') {
+    return new InMemoryMikrotikClientFactory();
+  }
+  return new RouterOSBinaryClientFactory();
+}
 
 export const createRouterRouter = (
   customService?: RouterService,
-  customMikrotikFactory?: IMikrotikClientFactory
+  customMikrotikFactory?: IMikrotikClientFactory,
+  customWalledGardenService?: MikrotikWalledGardenService
 ): Router => {
   const router = Router();
+
+  const mikrotikFactory = customMikrotikFactory || getDefaultMikrotikFactory();
 
   const routerService =
     customService ||
@@ -30,7 +59,15 @@ export const createRouterRouter = (
       new FirestoreAuditLogRepository(),
       new FirestoreUniqueLockRepository(),
       new FirestoreWifiZoneRepository(),
-      customMikrotikFactory || new InMemoryMikrotikClientFactory()
+      mikrotikFactory,
+      undefined,
+      customWalledGardenService,
+      new FirestorePlanRepository(),
+      new FirestoreTicketBatchRepository(),
+      new FirestoreTicketRepository(),
+      new FirestoreOrderRepository(),
+      new FirestorePointOfSaleRepository(),
+      new FirestoreGatewayAgentRepository()
     );
 
   const controller = new RouterController(routerService);
@@ -78,6 +115,87 @@ export const createRouterRouter = (
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema }),
     controller.testConnection
+  );
+
+  // GET /api/v1/routers/:id/monitor/overview (Supervision globale temps réel - Super Admin & Admin)
+  router.get(
+    '/:id/monitor/overview',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.getMonitoringOverview
+  );
+
+  // GET /api/v1/routers/:id/monitor/interfaces (Liste des interfaces - Super Admin & Admin)
+  router.get(
+    '/:id/monitor/interfaces',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.getMonitoringInterfaces
+  );
+
+  // GET /api/v1/routers/:id/monitor/traffic (Trafic instantané TX/RX - Super Admin & Admin)
+  router.get(
+    '/:id/monitor/traffic',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema, query: routerTrafficQuerySchema }),
+    controller.getMonitoringTraffic
+  );
+
+  // GET /api/v1/routers/:id/monitor/hotspot (Supervision Hotspot - Super Admin & Admin)
+  router.get(
+    '/:id/monitor/hotspot',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.getMonitoringHotspot
+  );
+
+  // GET /api/v1/routers/:id/purchase-journey/readiness (Audit état parcours d'achat - Super Admin & Admin)
+  router.get(
+    '/:id/purchase-journey/readiness',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.getPurchaseJourneyReadiness
+  );
+
+  // POST /api/v1/routers/:id/purchase-journey/check (Action explicite "Vérifier maintenant" - Super Admin & Admin)
+  router.post(
+    '/:id/purchase-journey/check',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.getPurchaseJourneyReadiness
+  );
+
+  // GET /api/v1/routers/:id/dependencies (Super Admin & Admin)
+  router.get(
+    '/:id/dependencies',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.getDependencies
+  );
+
+  // POST /api/v1/routers/:id/archive (Super Admin uniquement)
+  router.post(
+    '/:id/archive',
+    requireAuth(),
+    requireRole(['super_admin']),
+    validateRequest({ params: idParamSchema, body: archiveEntitySchema }),
+    controller.archiveRouter
+  );
+
+  // DELETE /api/v1/routers/:id (Super Admin uniquement — suppression physique protégée)
+  router.delete(
+    '/:id',
+    requireAuth(),
+    requireRole(['super_admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.deleteRouter
   );
 
   return router;

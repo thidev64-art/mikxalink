@@ -6,6 +6,11 @@ import {
   FirestoreAuditLogRepository,
   FirestoreVendorRepository,
   FirestorePointOfSaleRepository,
+  FirestoreRouterRepository,
+  FirestorePlanRepository,
+  FirestoreTicketBatchRepository,
+  FirestoreTicketRepository,
+  FirestoreOrderRepository,
 } from '../repositories/firestore';
 import {
   IVendorRepository,
@@ -16,6 +21,7 @@ import { validateRequest } from '../middlewares/validateRequest';
 import {
   createWifiZoneSchema,
   updateWifiZoneSchema,
+  archiveEntitySchema,
 } from '../domain/schemas/infrastructure.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
 
@@ -33,7 +39,13 @@ export const createWifiZoneRouter = (
     customService ||
     new WifiZoneService(
       new FirestoreWifiZoneRepository(),
-      new FirestoreAuditLogRepository()
+      new FirestoreAuditLogRepository(),
+      posRepo,
+      new FirestoreRouterRepository(),
+      new FirestorePlanRepository(),
+      new FirestoreTicketBatchRepository(),
+      new FirestoreTicketRepository(),
+      new FirestoreOrderRepository()
     );
 
   const controller = new WifiZoneController(zoneService, vendorRepo, posRepo);
@@ -64,6 +76,24 @@ export const createWifiZoneRouter = (
     controller.createZone
   );
 
+  // GET /api/v1/wifi-zones/:id/dependencies (Super Admin & Admin)
+  router.get(
+    '/:id/dependencies',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.getDependencies
+  );
+
+  // POST /api/v1/wifi-zones/:id/archive (Super Admin & Admin)
+  router.post(
+    '/:id/archive',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema, body: archiveEntitySchema }),
+    controller.archiveZone
+  );
+
   // PATCH /api/v1/wifi-zones/:id (Super Admin & Admin)
   router.patch(
     '/:id',
@@ -71,6 +101,15 @@ export const createWifiZoneRouter = (
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: updateWifiZoneSchema }),
     controller.updateZone
+  );
+
+  // DELETE /api/v1/wifi-zones/:id (Super Admin & Admin — suppression protégée)
+  router.delete(
+    '/:id',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.deleteZone
   );
 
   return router;

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { AppError, NotFoundError } from '../errors/AppError';
 import { env } from '../config/env';
+import { redactSensitiveText, sanitizeForAudit } from '../domain/utils/security.utils';
 
 interface ErrorResponse {
   success: false;
@@ -20,7 +21,22 @@ export const errorHandler = (
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _next: NextFunction
 ): void => {
-  console.error(`[API Error]:`, req.method, req.originalUrl || req.path, err.message);
+  const safeUrl = redactSensitiveText(req.originalUrl || req.path);
+  const safeMessage = redactSensitiveText(err.message || '');
+  console.error(`[API Error]:`, req.method, safeUrl, safeMessage);
+
+  // 0. Erreur d'origine CORS non autorisée
+  if (err.message && err.message.includes('non autorisée par la politique CORS')) {
+    const response: ErrorResponse = {
+      success: false,
+      error: {
+        code: 'CORS_FORBIDDEN',
+        message: safeMessage,
+      },
+    };
+    res.status(403).json(response);
+    return;
+  }
 
   // 1. Erreur personnalisée AppError (opérationnelle)
   if (err instanceof AppError) {
@@ -28,9 +44,11 @@ export const errorHandler = (
       success: false,
       error: {
         code: err.errorCode,
-        message: err.message,
-        ...(err.details ? { details: err.details } : {}),
-        ...(env.NODE_ENV === 'development' && err.stack ? { stack: err.stack } : {}),
+        message: safeMessage,
+        ...(err.details ? { details: sanitizeForAudit(err.details) } : {}),
+        ...(env.NODE_ENV === 'development' && err.stack
+          ? { stack: redactSensitiveText(err.stack) }
+          : {}),
       },
     };
     res.status(err.statusCode).json(response);
@@ -74,7 +92,7 @@ export const errorHandler = (
 
   // 4. Erreur inattendue non gérée (500)
   // eslint-disable-next-line no-console
-  console.error('[Unhandled Error]:', err);
+  console.error('[Unhandled Error]:', safeMessage);
 
   const response: ErrorResponse = {
     success: false,
@@ -83,8 +101,10 @@ export const errorHandler = (
       message:
         env.NODE_ENV === 'production'
           ? 'Une erreur interne est survenue sur le serveur'
-          : err.message || 'Une erreur inattendue est survenue',
-      ...(env.NODE_ENV === 'development' && err.stack ? { stack: err.stack } : {}),
+          : safeMessage || 'Une erreur inattendue est survenue',
+      ...(env.NODE_ENV === 'development' && err.stack
+        ? { stack: redactSensitiveText(err.stack) }
+        : {}),
     },
   };
 
@@ -92,5 +112,6 @@ export const errorHandler = (
 };
 
 export const notFoundHandler = (req: Request, _res: Response, next: NextFunction): void => {
-  next(new NotFoundError(`La route ${req.method} ${req.originalUrl} n'existe pas.`));
+  const safeUrl = redactSensitiveText(req.originalUrl || req.path);
+  next(new NotFoundError(`La route ${req.method} ${safeUrl} n'existe pas.`));
 };

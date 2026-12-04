@@ -6,7 +6,7 @@ import { WarningIcon, SecurityValidIcon } from '@/components/icons';
 
 export function LoginPage(): React.JSX.Element {
   const [searchParams] = useSearchParams();
-  const redirectUrl = searchParams.get('redirect_url') || '/';
+  const redirectUrl = searchParams.get('redirect_url') || '/dashboard';
 
   if (!isClerkConfigured) {
     return (

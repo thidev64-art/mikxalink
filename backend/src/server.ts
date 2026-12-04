@@ -1,5 +1,30 @@
 import { app } from './app';
 import { env } from './config/env';
+import {
+  defaultPublicOrderService,
+  defaultOrderFulfillmentService,
+} from './routes/public.routes';
+import { OrderCleanupScheduler } from './services/order-cleanup.scheduler';
+import { FirestoreGatewayAgentRepository } from './repositories/firestore/gateway-agent.repository';
+import { FirestoreRouterGatewayLeaseRepository } from './repositories/firestore/router-gateway-lease.repository';
+import { GatewayAuthService } from './services/gateway-auth.service';
+import { GatewayConnectionManager } from './services/gateway-connection-manager';
+import { GatewayWebSocketServer } from './services/gateway-websocket.server';
+
+// 1. Initialisation et démarrage du planificateur de nettoyage périodique des commandes expirées et de reprise Outbox C3
+const orderCleanupScheduler = new OrderCleanupScheduler(defaultPublicOrderService, {
+  intervalMs: 60 * 1000, // Exécution toutes les 60 secondes en production
+  orderFulfillmentService: defaultOrderFulfillmentService,
+});
+
+if (env.NODE_ENV !== 'test') {
+  orderCleanupScheduler.start();
+  // Exécution d'un balayage immédiat au boot pour nettoyer les commandes échues pendant l'arrêt éventuel
+  orderCleanupScheduler.runOnce().catch((err) => {
+    // eslint-disable-next-line no-console
+    console.error('[Boot] Erreur lors du balayage initial des commandes expirées :', err);
+  });
+}
 
 const server = app.listen(env.PORT, () => {
   // eslint-disable-next-line no-console
@@ -7,16 +32,40 @@ const server = app.listen(env.PORT, () => {
 ==================================================
 🚀 TikWiFi Backend démarré avec succès !
 📡 Port           : ${env.PORT}
-🌍 Environnement  : ${env.NODE_ENV}
+🌍 Environnement  : ${env.APP_ENV || env.NODE_ENV}
 🩺 Santé          : http://localhost:${env.PORT}${env.API_PREFIX}/health
+⏱️  Nettoyage auto : Actif (intervalle 60s)
+🛡️  Gateway Hub    : wss://.../api/v1/gateway/connect
 ==================================================
   `);
 });
 
+// 2. Initialisation et attachement du Gateway Hub WebSocket pour agents locaux
+const gatewayAgentRepo = new FirestoreGatewayAgentRepository();
+const gatewayLeaseRepo = new FirestoreRouterGatewayLeaseRepository();
+export const defaultGatewayAuthService = new GatewayAuthService(gatewayAgentRepo);
+export const defaultGatewayConnectionManager = new GatewayConnectionManager(
+  gatewayAgentRepo,
+  gatewayLeaseRepo
+);
+export const defaultGatewayWsServer = new GatewayWebSocketServer(
+  defaultGatewayAuthService,
+  defaultGatewayConnectionManager
+);
+
+if (env.NODE_ENV !== 'test') {
+  defaultGatewayWsServer.attach(server);
+}
+
 // Gestion de l'arrêt gracieux (graceful shutdown)
 const handleShutdown = (signal: string) => {
   // eslint-disable-next-line no-console
-  console.log(`\nSignal ${signal} reçu. Fermeture gracieuse du serveur HTTP...`);
+  console.log(`\nSignal ${signal} reçu. Fermeture gracieuse du serveur HTTP & Gateway...`);
+
+  // Arrêt propre du timer de nettoyage et du serveur WebSocket
+  orderCleanupScheduler.stop();
+  defaultGatewayWsServer.close();
+
   server.close(() => {
     // eslint-disable-next-line no-console
     console.log('Serveur HTTP fermé proprement. Arrêt du processus.');

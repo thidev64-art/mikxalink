@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" fill="none">
+  <defs>
+    <radialGradient id="skin" cx="0.4" cy="0.35" r="0.65">
+      <stop offset="0%" stop-color="#F6C3A4"/>
+      <stop offset="70%" stop-color="#E29A74"/>
+      <stop offset="100%" stop-color="#C87A55"/>
+    </radialGradient>
+    <linearGradient id="hair" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#4B3429"/>
+      <stop offset="100%" stop-color="#231610"/>
+    </linearGradient>
+    <linearGradient id="shirt" x1="0.2" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#F3ECE7"/>
+      <stop offset="100%" stop-color="#DDD2CA"/>
+    </linearGradient>
+    <linearGradient id="laptop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#8B5A3C" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <!-- Soft floor shadow -->
+  <ellipse cx="180" cy="316" rx="115" ry="18" fill="#D9A885" fill-opacity="0.35"/>
+
+  <!-- Torso & arms (3D soft-shaded white tee) -->
+  <g filter="url(#softShadow)">
+    <path d="M114 235c0-34 26-54 66-54s66 20 66 54v42H114v-42z" fill="url(#shirt)"/>
+    <ellipse cx="116" cy="236" rx="22" ry="26" transform="rotate(14 116 236)" fill="url(#shirt)"/>
+    <ellipse cx="244" cy="236" rx="22" ry="26" transform="rotate(-14 244 236)" fill="url(#shirt)"/>
+    <!-- Neck -->
+    <rect x="166" y="162" width="28" height="28" rx="12" fill="url(#skin)"/>
+
+    <!-- Head -->
+    <rect x="142" y="92" width="76" height="84" rx="36" fill="url(#skin)"/>
+    <!-- Hair -->
+    <path d="M140 128c0-28 18-46 40-46s40 18 40 46c-8-14-20-18-40-18s-32 4-40 18z" fill="url(#hair)"/>
+    <ellipse cx="180" cy="96" rx="34" ry="16" fill="url(#hair)"/>
+
+    <!-- Eyes & gentle smile -->
+    <circle cx="164" cy="136" r="3.5" fill="#231610"/>
+    <circle cx="196" cy="136" r="3.5" fill="#231610"/>
+    <path d="M172 153c4 4 12 4 16 0" stroke="#A65E3E" stroke-width="2.6" stroke-linecap="round"/>
+
+    <!-- Headphones -->
+    <path d="M136 132c0-27 20-48 44-48s44 21 44 48" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>
+    <rect x="128" y="122" width="14" height="30" rx="7" fill="#FFFFFF" stroke="#E2D5CC" stroke-width="1.5"/>
+    <rect x="218" y="122" width="14" height="30" rx="7" fill="#FFFFFF" stroke="#E2D5CC" stroke-width="1.5"/>
+
+    <!-- Laptop -->
+    <path d="M74 226l102 24-14 68-102-24 14-68z" fill="url(#laptop)" stroke="#E2E8F0" stroke-width="1.5"/>
+    <path d="M162 318l98-18 12-10-96 14-14 14z" fill="#CBD5E1"/>
+    <!-- Hands -->
+    <ellipse cx="192" cy="286" rx="14" ry="9" fill="url(#skin)"/>
+    <ellipse cx="228" cy="278" rx="14" ry="9" fill="url(#skin)"/>
+  </g>
+
+  <!-- Subtle Wi-Fi pulse badge -->
+  <g transform="translate(248, 72)">
+    <circle cx="24" cy="24" r="22" fill="#FFFFFF" fill-opacity="0.92"/>
+    <path d="M13 22c6-6 16-6 22 0M17 27c4-4 10-4 14 0" stroke="#D97736" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="24" cy="32" r="2.3" fill="#D97736"/>
+  </g>
+</svg>

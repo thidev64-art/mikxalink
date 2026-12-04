@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   IMikrotikClient,
   IMikrotikClientFactory,
@@ -11,6 +12,20 @@ import {
   MikrotikHotspotUser,
   CreateMikrotikHotspotUserInput,
   MikrotikActiveSession,
+  MikrotikNetworkInterface,
+  MikrotikInterfaceTraffic,
+  MikrotikSystemResources,
+  MikrotikLiveMonitoringOverview,
+  MikrotikHotspotDirectoryInfo,
+  MikrotikHotspotFileEntry,
+  MikrotikHotspotFileContent,
+  MikrotikHotspotWriteResult,
+  MikrotikWalledGardenWebRule,
+  CreateMikrotikWalledGardenWebRuleInput,
+  UpdateMikrotikWalledGardenWebRuleInput,
+  MikrotikWalledGardenIpRule,
+  CreateMikrotikWalledGardenIpRuleInput,
+  UpdateMikrotikWalledGardenIpRuleInput,
 } from './mikrotik-client.interface';
 import {
   MikrotikAuthenticationError,
@@ -21,10 +36,23 @@ import {
   MikrotikUnsupportedVersionError,
 } from './mikrotik.errors';
 import { RouterOSVersion } from '../../domain/types';
+import { NodeNetRouterOSTransport } from './node-net-routeros.transport';
+import { MikrotikFtpTransport } from './mikrotik-ftp.transport';
+import {
+  ROUTEROS_V6_API_CONTENT_LIMIT_BYTES,
+  DEFAULT_MAX_HOTSPOT_FILE_SIZE_BYTES,
+  normalizeHotspotDirectoryName,
+  validateAndResolveHotspotPath,
+  isEntryInsideHotspotDirectory,
+  classifyHotspotFile,
+  getMaxAllowedSizeForHotspotFile,
+} from './hotspot-file.utils';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError';
 
 export interface RouterOSRawSentence {
   replyType: '!re' | '!done' | '!trap' | '!fatal';
   attributes: Record<string, string>;
+  rawAttributes?: Record<string, Buffer>;
 }
 
 /**
@@ -77,6 +105,16 @@ export class RouterOSProtocolCodec {
     if (/^\d{1,2}:\d{2}:\d{2}$/.test(trimmed)) {
       const [h, m, s] = trimmed.split(':').map((v) => parseInt(v, 10));
       return h * 3600 + m * 60 + s;
+    }
+
+    // Format RouterOS mixte : XdHH:MM:SS (ex: "1d04:22:15" ou "1d 04:22:15")
+    const dayColonMatch = trimmed.match(/^(\d+)d\s*(\d{1,2}):(\d{2}):(\d{2})$/);
+    if (dayColonMatch) {
+      const days = parseInt(dayColonMatch[1], 10);
+      const h = parseInt(dayColonMatch[2], 10);
+      const m = parseInt(dayColonMatch[3], 10);
+      const s = parseInt(dayColonMatch[4], 10);
+      return days * 86400 + h * 3600 + m * 60 + s;
     }
 
     // Format combiné RouterOS : 1w2d3h4m5s
@@ -167,7 +205,7 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         throw new MikrotikAuthenticationError(`Authentification refusée sur ${this.config.host}`);
       }
       throw new MikrotikUnreachableError(
-        `Impossible de joindre le routeur ${this.config.host}:${this.config.port}`
+        `Impossible de joindre le routeur ${this.config.host}:${this.config.port} : ${err?.message || String(err)}`
       );
     } finally {
       try {
@@ -211,6 +249,12 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       const uptimeSeconds = RouterOSProtocolCodec.parseRouterOSUptimeToSeconds(res.uptime);
       const latencyMs = Math.max(1, Date.now() - start);
 
+      const cpuLoad = res['cpu-load'] !== undefined ? parseInt(res['cpu-load'], 10) : null;
+      const freeMemoryBytes = res['free-memory'] !== undefined ? parseInt(res['free-memory'], 10) : null;
+      const totalMemoryBytes = res['total-memory'] !== undefined ? parseInt(res['total-memory'], 10) : null;
+      const freeHddSpaceBytes = res['free-hdd-space'] !== undefined ? parseInt(res['free-hdd-space'], 10) : null;
+      const architecture = res['architecture-name'] || null;
+
       return {
         connected: true,
         identity,
@@ -220,6 +264,11 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         uptimeSeconds,
         latencyMs,
         testedAt: new Date(),
+        cpuLoad: Number.isNaN(cpuLoad) ? null : cpuLoad,
+        freeMemoryBytes: Number.isNaN(freeMemoryBytes) ? null : freeMemoryBytes,
+        totalMemoryBytes: Number.isNaN(totalMemoryBytes) ? null : totalMemoryBytes,
+        freeHddSpaceBytes: Number.isNaN(freeHddSpaceBytes) ? null : freeHddSpaceBytes,
+        architecture,
       };
     });
   }
@@ -311,7 +360,22 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
     update: UpdateMikrotikHotspotProfileInput
   ): Promise<MikrotikHotspotProfile> {
     return this.runWithSession(async (transport) => {
-      const params: Record<string, string | number> = { numbers: name };
+      // Compatibilité RouterOS v6 et v7 : résolution préalable éventuelle du .id interne via ?name
+      let targetIdentifier = name;
+      try {
+        const lookupSentences = await transport.executeCommand('/ip/hotspot/user/profile/print', {
+          '?name': name,
+        });
+        const lookupRows = this.extractRecords(lookupSentences);
+        if (lookupRows[0]?.['.id']) {
+          targetIdentifier = lookupRows[0]['.id'];
+        }
+      } catch {
+        // Fallback sur le nom du profil si le transport simulé/personnalisé attend numbers: name
+        targetIdentifier = name;
+      }
+
+      const params: Record<string, string | number> = { numbers: targetIdentifier };
       if (update.sharedUsers !== undefined) params['shared-users'] = update.sharedUsers;
       if (update.rateLimit !== undefined && update.rateLimit !== null) {
         params['rate-limit'] = update.rateLimit;
@@ -484,15 +548,978 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       }));
     });
   }
+
+  async listNetworkInterfaces(): Promise<MikrotikNetworkInterface[]> {
+    return this.runWithSession(async (transport) => {
+      const sentences = await transport.executeCommand('/interface/print');
+      const rows = this.extractRecords(sentences);
+      return rows.map((r) => ({
+        id: r['.id'] || '',
+        name: r.name || '',
+        type: r.type || 'unknown',
+        macAddress: r['mac-address'] || null,
+        mtu: parseInt(r.mtu || '1500', 10) || 1500,
+        running: r.running === 'true' || r.running === 'yes',
+        disabled: r.disabled === 'true' || r.disabled === 'yes',
+        comment: r.comment || null,
+        rxBytes: parseInt(r['rx-byte'] || '0', 10) || 0,
+        txBytes: parseInt(r['tx-byte'] || '0', 10) || 0,
+        rxPackets: parseInt(r['rx-packet'] || '0', 10) || 0,
+        txPackets: parseInt(r['tx-packet'] || '0', 10) || 0,
+      }));
+    });
+  }
+
+  async getInterfaceTraffic(interfaceName: string): Promise<MikrotikInterfaceTraffic> {
+    return this.runWithSession(async (transport) => {
+      const sentences = await transport.executeCommand('/interface/monitor-traffic', {
+        interface: interfaceName,
+        once: '',
+      });
+      const rows = this.extractRecords(sentences);
+      const r = rows[0] || {};
+      return {
+        interfaceName,
+        rxBitsPerSecond: parseInt(r['rx-bits-per-second'] || '0', 10) || 0,
+        txBitsPerSecond: parseInt(r['tx-bits-per-second'] || '0', 10) || 0,
+        rxPacketsPerSecond: parseInt(r['rx-packets-per-second'] || '0', 10) || 0,
+        txPacketsPerSecond: parseInt(r['tx-packets-per-second'] || '0', 10) || 0,
+        measuredAt: new Date(),
+      };
+    });
+  }
+
+  async getSystemResources(): Promise<MikrotikSystemResources> {
+    return this.runWithSession(async (transport) => {
+      const idSentences = await transport.executeCommand('/system/identity/print');
+      const idRows = this.extractRecords(idSentences);
+      const identity = idRows[0]?.name || this.config.routerId;
+
+      const resSentences = await transport.executeCommand('/system/resource/print');
+      const resRows = this.extractRecords(resSentences);
+      const res = resRows[0] || {};
+
+      const version = res.version || 'unknown';
+      const rosMajorVersion = RouterOSProtocolCodec.parseRouterOSMajorVersion(version);
+      const boardName = res['board-name'] || res.platform || 'MikroTik RouterBOARD';
+      const architecture = res['architecture-name'] || 'unknown';
+
+      const cpuLoad = parseInt(res['cpu-load'] || '0', 10) || 0;
+      const cpuCount = parseInt(res['cpu-count'] || '1', 10) || 1;
+      const cpuFrequencyMHz = parseInt(res['cpu-frequency'] || '0', 10) || 0;
+
+      const totalMemoryBytes = parseInt(res['total-memory'] || '0', 10) || 0;
+      const freeMemoryBytes = parseInt(res['free-memory'] || '0', 10) || 0;
+      const usedMemoryBytes = Math.max(0, totalMemoryBytes - freeMemoryBytes);
+      const memoryUsagePercent =
+        totalMemoryBytes > 0 ? Math.round((usedMemoryBytes / totalMemoryBytes) * 100) : 0;
+
+      const totalHddBytes = res['total-hdd-space'] ? parseInt(res['total-hdd-space'], 10) : null;
+      const freeHddBytes = res['free-hdd-space'] ? parseInt(res['free-hdd-space'], 10) : null;
+      const usedHddBytes =
+        totalHddBytes !== null && freeHddBytes !== null
+          ? Math.max(0, totalHddBytes - freeHddBytes)
+          : null;
+      const hddUsagePercent =
+        totalHddBytes && totalHddBytes > 0 && usedHddBytes !== null
+          ? Math.round((usedHddBytes / totalHddBytes) * 100)
+          : null;
+
+      const uptimeSeconds = RouterOSProtocolCodec.parseRouterOSUptimeToSeconds(res.uptime);
+
+      return {
+        identity,
+        boardName,
+        model: boardName,
+        version,
+        rosMajorVersion,
+        architecture,
+        cpuLoad,
+        cpuCount,
+        cpuFrequencyMHz,
+        totalMemoryBytes,
+        freeMemoryBytes,
+        usedMemoryBytes,
+        memoryUsagePercent,
+        totalHddBytes,
+        freeHddBytes,
+        usedHddBytes,
+        hddUsagePercent,
+        uptimeSeconds,
+        uptimeFormatted: res.uptime || '0s',
+        lastSeenAt: new Date(),
+      };
+    });
+  }
+
+  async getLiveMonitoringOverview(): Promise<MikrotikLiveMonitoringOverview> {
+    return this.runWithSession(async (transport) => {
+      // 1. Identité système
+      const idSentences = await transport.executeCommand('/system/identity/print');
+      const identity = this.extractRecords(idSentences)[0]?.name || this.config.routerId;
+
+      // 2. Ressources matérielles
+      const resSentences = await transport.executeCommand('/system/resource/print');
+      const res = this.extractRecords(resSentences)[0] || {};
+      const version = res.version || 'unknown';
+      const rosMajorVersion = RouterOSProtocolCodec.parseRouterOSMajorVersion(version);
+      const boardName = res['board-name'] || res.platform || 'MikroTik RouterBOARD';
+      const architecture = res['architecture-name'] || 'unknown';
+
+      const cpuLoad = parseInt(res['cpu-load'] || '0', 10) || 0;
+      const cpuCount = parseInt(res['cpu-count'] || '1', 10) || 1;
+      const cpuFrequencyMHz = parseInt(res['cpu-frequency'] || '0', 10) || 0;
+
+      const totalMemoryBytes = parseInt(res['total-memory'] || '0', 10) || 0;
+      const freeMemoryBytes = parseInt(res['free-memory'] || '0', 10) || 0;
+      const usedMemoryBytes = Math.max(0, totalMemoryBytes - freeMemoryBytes);
+      const memoryUsagePercent =
+        totalMemoryBytes > 0 ? Math.round((usedMemoryBytes / totalMemoryBytes) * 100) : 0;
+
+      const totalHddBytes = res['total-hdd-space'] ? parseInt(res['total-hdd-space'], 10) : null;
+      const freeHddBytes = res['free-hdd-space'] ? parseInt(res['free-hdd-space'], 10) : null;
+      const usedHddBytes =
+        totalHddBytes !== null && freeHddBytes !== null
+          ? Math.max(0, totalHddBytes - freeHddBytes)
+          : null;
+      const hddUsagePercent =
+        totalHddBytes && totalHddBytes > 0 && usedHddBytes !== null
+          ? Math.round((usedHddBytes / totalHddBytes) * 100)
+          : null;
+
+      const uptimeSeconds = RouterOSProtocolCodec.parseRouterOSUptimeToSeconds(res.uptime);
+
+      // 3. Interfaces réseau
+      const ifSentences = await transport.executeCommand('/interface/print');
+      const interfaces = this.extractRecords(ifSentences).map((r) => ({
+        id: r['.id'] || '',
+        name: r.name || '',
+        type: r.type || 'unknown',
+        macAddress: r['mac-address'] || null,
+        mtu: parseInt(r.mtu || '1500', 10) || 1500,
+        running: r.running === 'true' || r.running === 'yes',
+        disabled: r.disabled === 'true' || r.disabled === 'yes',
+        comment: r.comment || null,
+        rxBytes: parseInt(r['rx-byte'] || '0', 10) || 0,
+        txBytes: parseInt(r['tx-byte'] || '0', 10) || 0,
+        rxPackets: parseInt(r['rx-packet'] || '0', 10) || 0,
+        txPackets: parseInt(r['tx-packet'] || '0', 10) || 0,
+      }));
+
+      // 4. Sessions actives Hotspot
+      const activeSentences = await transport.executeCommand('/ip/hotspot/active/print');
+      const activeSessions = this.extractRecords(activeSentences).map((r) => ({
+        id: r['.id'] || '',
+        user: r.user || '',
+        address: r.address || '',
+        macAddress: r['mac-address'] || '',
+        uptimeSeconds: RouterOSProtocolCodec.parseRouterOSUptimeToSeconds(r.uptime),
+        sessionTimeLeftSeconds: r['session-time-left']
+          ? RouterOSProtocolCodec.parseRouterOSUptimeToSeconds(r['session-time-left'])
+          : null,
+        bytesIn: parseInt(r['bytes-in'] || '0', 10) || 0,
+        bytesOut: parseInt(r['bytes-out'] || '0', 10) || 0,
+        loginBy: r['login-by'] || null,
+      }));
+
+      // 5. Nombre d'utilisateurs Hotspot configurés
+      let configuredUsersCount = 0;
+      try {
+        const userSentences = await transport.executeCommand('/ip/hotspot/user/print');
+        configuredUsersCount = this.extractRecords(userSentences).length;
+      } catch {
+        configuredUsersCount = 0;
+      }
+
+      // 6. Nombre de profils Hotspot
+      let profilesCount = 0;
+      try {
+        const profSentences = await transport.executeCommand('/ip/hotspot/user/profile/print');
+        profilesCount = this.extractRecords(profSentences).length;
+      } catch {
+        profilesCount = 0;
+      }
+
+      return {
+        resources: {
+          identity,
+          boardName,
+          model: boardName,
+          version,
+          rosMajorVersion,
+          architecture,
+          cpuLoad,
+          cpuCount,
+          cpuFrequencyMHz,
+          totalMemoryBytes,
+          freeMemoryBytes,
+          usedMemoryBytes,
+          memoryUsagePercent,
+          totalHddBytes,
+          freeHddBytes,
+          usedHddBytes,
+          hddUsagePercent,
+          uptimeSeconds,
+          uptimeFormatted: res.uptime || '0s',
+          lastSeenAt: new Date(),
+        },
+        interfaces,
+        hotspot: {
+          profilesCount,
+          configuredUsersCount,
+          activeSessionsCount: activeSessions.length,
+          activeSessions,
+        },
+        testedAt: new Date(),
+      };
+    });
+  }
+
+  /**
+   * Résout en lecture seule le répertoire Hotspot actif configuré dans le profil serveur Hotspot du routeur.
+   */
+  private async resolveHotspotDirectoryInternal(
+    transport: IRouterOSBinaryTransport
+  ): Promise<MikrotikHotspotDirectoryInfo> {
+    let hotspotServerName: string | null = null;
+    let activeServerProfileName: string | null = null;
+
+    try {
+      const serverSentences = await transport.executeCommand('/ip/hotspot/print');
+      const serverRows = this.extractRecords(serverSentences);
+      const activeServer =
+        serverRows.find((r) => r.disabled !== 'true' && r.disabled !== 'yes') || serverRows[0];
+      if (activeServer) {
+        hotspotServerName = activeServer.name || null;
+        activeServerProfileName = activeServer.profile || null;
+      }
+    } catch {
+      // Certains routeurs peuvent restreindre /ip/hotspot/print, on poursuit avec /ip/hotspot/profile/print
+    }
+
+    const profileSentences = await transport.executeCommand('/ip/hotspot/profile/print');
+    const profileRows = this.extractRecords(profileSentences);
+
+    const matchedProfile =
+      (activeServerProfileName
+        ? profileRows.find((p) => p.name === activeServerProfileName)
+        : undefined) ||
+      profileRows.find((p) => p.name && p.name !== 'default' && p['html-directory']) ||
+      profileRows.find((p) => p.name === 'default') ||
+      profileRows[0];
+
+    const serverProfileName = matchedProfile?.name || activeServerProfileName || 'default';
+    const rawHtmlDir =
+      matchedProfile?.['html-directory-override'] ||
+      matchedProfile?.['html-directory'] ||
+      'hotspot';
+    const hotspotDirectory = normalizeHotspotDirectoryName(rawHtmlDir);
+
+    const fileSentences = await transport.executeCommand('/file/print');
+    const fileRows = this.extractRecords(fileSentences);
+    const exists = fileRows.some(
+      (f) =>
+        f.name === hotspotDirectory || isEntryInsideHotspotDirectory(hotspotDirectory, f.name || '')
+    );
+
+    return {
+      hotspotDirectory,
+      serverProfileName,
+      hotspotServerName,
+      exists,
+    };
+  }
+
+  async getHotspotDirectoryInfo(): Promise<MikrotikHotspotDirectoryInfo> {
+    return this.runWithSession(async (transport) => {
+      return this.resolveHotspotDirectoryInternal(transport);
+    });
+  }
+
+  async listHotspotFiles(hotspotDirectory?: string): Promise<MikrotikHotspotFileEntry[]> {
+    return this.runWithSession(async (transport) => {
+      let targetDir: string;
+      if (hotspotDirectory) {
+        targetDir = normalizeHotspotDirectoryName(hotspotDirectory);
+      } else {
+        const dirInfo = await this.resolveHotspotDirectoryInternal(transport);
+        if (!dirInfo.exists) {
+          throw new NotFoundError(
+            `Le répertoire Hotspot configuré ("${dirInfo.hotspotDirectory}") est introuvable sur le routeur MikroTik`
+          );
+        }
+        targetDir = dirInfo.hotspotDirectory;
+      }
+
+      const fileSentences = await transport.executeCommand('/file/print');
+      const fileRows = this.extractRecords(fileSentences);
+
+      const dirExists = fileRows.some(
+        (f) => f.name === targetDir || isEntryInsideHotspotDirectory(targetDir, f.name || '')
+      );
+      if (!dirExists) {
+        throw new NotFoundError(
+          `Le répertoire Hotspot "${targetDir}" est introuvable sur le routeur MikroTik`
+        );
+      }
+
+      const entriesMap = new Map<string, MikrotikHotspotFileEntry>();
+
+      for (const row of fileRows) {
+        const rawName = row.name || '';
+        if (!isEntryInsideHotspotDirectory(targetDir, rawName)) {
+          continue;
+        }
+
+        const resolved = validateAndResolveHotspotPath(targetDir, rawName);
+        const classified = classifyHotspotFile(resolved.baseName, row.type);
+        const sizeBytes =
+          classified.type === 'directory' ? 0 : parseInt(row.size || '0', 10) || 0;
+
+        // S'assurer que les dossiers parents intermédiaires existent dans l'arborescence
+        if (resolved.parentPath) {
+          const parts = resolved.parentPath.split('/');
+          let currentRel = '';
+          for (const part of parts) {
+            const parentRel = currentRel;
+            currentRel = currentRel ? `${currentRel}/${part}` : part;
+            if (!entriesMap.has(currentRel)) {
+              entriesMap.set(currentRel, {
+                id: `dir:${currentRel}`,
+                name: `${targetDir}/${currentRel}`,
+                relativePath: currentRel,
+                parentPath: parentRel,
+                baseName: part,
+                type: 'directory',
+                rawRouterOsType: 'directory',
+                category: 'directory',
+                extension: null,
+                mimeType: 'inode/directory',
+                sizeBytes: 0,
+                creationTime: row['creation-time'] || null,
+                isMainLoginFile: false,
+                isTextPreviewable: false,
+                isAllowedResource: true,
+                apiRetrievable: true,
+                apiLimitationReason: null,
+              });
+            }
+          }
+        }
+
+        const isV6Oversized =
+          classified.type === 'file' &&
+          this.config.expectedRosVersion === 'v6' &&
+          sizeBytes > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES &&
+          this.config.ftpPort === -1;
+        const isOverGlobalMax =
+          classified.type === 'file' && sizeBytes > DEFAULT_MAX_HOTSPOT_FILE_SIZE_BYTES;
+
+        let apiRetrievable = classified.isAllowedResource && !isV6Oversized && !isOverGlobalMax;
+        let apiLimitationReason: string | null = null;
+        if (!classified.isAllowedResource) {
+          apiLimitationReason = 'Type de fichier non autorisé dans le portail captif';
+        } else if (isOverGlobalMax) {
+          apiLimitationReason = `Fichier trop volumineux (${sizeBytes} octets > limite ${DEFAULT_MAX_HOTSPOT_FILE_SIZE_BYTES} octets)`;
+        } else if (isV6Oversized) {
+          apiLimitationReason = `Limitation API RouterOS v6 : lecture directe via /file/print limitée à ${ROUTEROS_V6_API_CONTENT_LIMIT_BYTES} octets (taille: ${sizeBytes} octets) et FTP désactivé`;
+        }
+
+        entriesMap.set(resolved.relativePath, {
+          id: row['.id'] || resolved.relativePath,
+          name: resolved.fullRouterPath,
+          relativePath: resolved.relativePath,
+          parentPath: resolved.parentPath,
+          baseName: resolved.baseName,
+          type: classified.type,
+          rawRouterOsType: row.type || (classified.type === 'directory' ? 'directory' : 'file'),
+          category: classified.category,
+          extension: classified.extension,
+          mimeType: classified.mimeType,
+          sizeBytes,
+          creationTime: row['creation-time'] || null,
+          isMainLoginFile: resolved.relativePath.toLowerCase() === 'login.html',
+          isTextPreviewable: classified.isTextPreviewable,
+          isAllowedResource: classified.isAllowedResource,
+          apiRetrievable,
+          apiLimitationReason,
+        });
+      }
+
+      return Array.from(entriesMap.values()).sort((a, b) => {
+        if (a.type !== b.type) {
+          return a.type === 'directory' ? -1 : 1;
+        }
+        return a.relativePath.localeCompare(b.relativePath, 'fr');
+      });
+    });
+  }
+
+  async readHotspotFile(
+    filePath: string,
+    options?: { hotspotDirectory?: string; maxSizeBytes?: number }
+  ): Promise<MikrotikHotspotFileContent> {
+    return this.runWithSession(async (transport) => {
+      const targetDir = options?.hotspotDirectory
+        ? normalizeHotspotDirectoryName(options.hotspotDirectory)
+        : (await this.resolveHotspotDirectoryInternal(transport)).hotspotDirectory;
+
+      const resolved = validateAndResolveHotspotPath(targetDir, filePath);
+      const maxSizeBytes = options?.maxSizeBytes ?? DEFAULT_MAX_HOTSPOT_FILE_SIZE_BYTES;
+
+      const sentences = await transport.executeCommand('/file/print', {
+        '?name': resolved.fullRouterPath,
+      });
+      this.extractRecords(sentences);
+
+      const reSentence = sentences.find(
+        (s) => s.replyType === '!re' && s.attributes.name === resolved.fullRouterPath
+      );
+      if (!reSentence) {
+        throw new NotFoundError(
+          `Fichier Hotspot introuvable sur le routeur MikroTik : "${resolved.relativePath}"`
+        );
+      }
+
+      const row = reSentence.attributes;
+      const classified = classifyHotspotFile(resolved.baseName, row.type);
+
+      if (classified.type === 'directory') {
+        throw new BadRequestError(
+          `Impossible de lire le contenu de "${resolved.relativePath}" : il s'agit d'un dossier`
+        );
+      }
+
+      if (!classified.isAllowedResource) {
+        throw new ForbiddenError(
+          `Accès refusé : le fichier "${resolved.relativePath}" n'est pas une ressource de portail captif autorisée`
+        );
+      }
+
+      const expectedSizeBytes = parseInt(row.size || '0', 10) || 0;
+      if (expectedSizeBytes > maxSizeBytes) {
+        throw new BadRequestError(
+          `Le fichier "${resolved.relativePath}" (${expectedSizeBytes} octets) dépasse la taille maximale autorisée (${maxSizeBytes} octets)`
+        );
+      }
+
+      let contentBuffer: Buffer | null = null;
+      if (expectedSizeBytes === 0) {
+        contentBuffer = Buffer.alloc(0);
+      } else {
+        // 1. Tenter la lecture via le service FTP natif RouterOS (port 21) si non explicitement désactivé
+        if (this.config.ftpPort !== -1) {
+          try {
+            contentBuffer = await MikrotikFtpTransport.downloadFile(
+              {
+                host: this.config.host,
+                port: this.config.ftpPort ?? 21,
+                username: this.config.username,
+                password: this.config.password,
+                timeoutMs: 8000,
+              },
+              resolved.fullRouterPath,
+              maxSizeBytes
+            );
+          } catch (_ftpErr) {
+            // Service FTP inaccessible ou désactivé sur le MikroTik, repli sur l'API binaire RouterOS
+            contentBuffer = null;
+          }
+        }
+
+        // 2. Repli API binaire RouterOS (/file/print)
+        if (!contentBuffer) {
+          if (reSentence.rawAttributes && reSentence.rawAttributes.contents !== undefined) {
+            contentBuffer = reSentence.rawAttributes.contents;
+          } else if (row.contents !== undefined) {
+            contentBuffer = Buffer.from(row.contents, 'utf8');
+          }
+        }
+      }
+
+      if (
+        (!contentBuffer || contentBuffer.length < expectedSizeBytes) &&
+        expectedSizeBytes > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES
+      ) {
+        throw new BadRequestError(
+          `Limitation de récupération MikroTik : le fichier "${resolved.relativePath}" (${expectedSizeBytes} octets) dépasse la limite directe de l'API RouterOS v6 (${ROUTEROS_V6_API_CONTENT_LIMIT_BYTES} octets) et le service FTP MikroTik (port 21) n'a pas pu répondre.`
+        );
+      }
+
+      if (!contentBuffer || contentBuffer.length !== expectedSizeBytes) {
+        throw new MikrotikInvalidResponseError(
+          `Échec d'intégrité lors du transfert du fichier "${resolved.relativePath}" : ${
+            contentBuffer ? contentBuffer.length : 0
+          } octets reçus sur ${expectedSizeBytes} octets attendus (téléchargement partiel rejeté)`
+        );
+      }
+
+      const sha256 = crypto.createHash('sha256').update(contentBuffer).digest('hex');
+
+      return {
+        name: resolved.fullRouterPath,
+        relativePath: resolved.relativePath,
+        sizeBytes: expectedSizeBytes,
+        contentBuffer,
+        sha256,
+        mimeType: classified.mimeType,
+        category: classified.category,
+        isBinary: classified.isBinary,
+        creationTime: row['creation-time'] || null,
+      };
+    });
+  }
+
+  async writeHotspotFile(
+    filePath: string,
+    contentBuffer: Buffer,
+    options?: { hotspotDirectory?: string; maxSizeBytes?: number }
+  ): Promise<MikrotikHotspotWriteResult> {
+    return this.runWithSession(async (transport) => {
+      const targetDir = options?.hotspotDirectory
+        ? normalizeHotspotDirectoryName(options.hotspotDirectory)
+        : (await this.resolveHotspotDirectoryInternal(transport)).hotspotDirectory;
+
+      const resolved = validateAndResolveHotspotPath(targetDir, filePath);
+      const classified = classifyHotspotFile(resolved.baseName, 'file');
+
+      if (!classified.isAllowedResource) {
+        throw new ForbiddenError(
+          `Accès refusé : le fichier "${resolved.relativePath}" n'est pas une ressource de portail captif autorisée`
+        );
+      }
+
+      const maxSizeBytes = options?.maxSizeBytes ?? getMaxAllowedSizeForHotspotFile(classified);
+      if (contentBuffer.length > maxSizeBytes) {
+        throw new BadRequestError(
+          `Le fichier "${resolved.relativePath}" (${contentBuffer.length} octets) dépasse la taille maximale autorisée (${maxSizeBytes} octets)`
+        );
+      }
+
+      const sha256 = crypto.createHash('sha256').update(contentBuffer).digest('hex');
+
+      // 1. Voie privilégiée compatible RouterOS v6 et v7 (texte + binaire + > 4095 octets) : FTP natif RouterOS
+      if (this.config.ftpPort !== -1) {
+        try {
+          await MikrotikFtpTransport.uploadFile(
+            {
+              host: this.config.host,
+              port: this.config.ftpPort ?? 21,
+              username: this.config.username,
+              password: this.config.password,
+              timeoutMs: 12000,
+            },
+            resolved.fullRouterPath,
+            contentBuffer,
+            maxSizeBytes
+          );
+
+          return {
+            name: resolved.fullRouterPath,
+            relativePath: resolved.relativePath,
+            sizeBytes: contentBuffer.length,
+            sha256,
+            transportUsed: 'ftp',
+          };
+        } catch (ftpErr: any) {
+          // Ne jamais masquer une erreur d'authentification FTP ou une interruption réseau survenue en cours de transfert
+          if (ftpErr instanceof MikrotikAuthenticationError || ftpErr instanceof BadRequestError) {
+            throw ftpErr;
+          }
+          const msg = String(ftpErr?.message || '');
+          const isServiceDisabled =
+            msg.includes('désactivé') || msg.includes('ECONNREFUSED');
+          if (!isServiceDisabled) {
+            throw ftpErr;
+          }
+          // Service FTP désactivé sur le MikroTik : tenter un repli explicite via API binaire si compatible
+        }
+      }
+
+      // 2. Repli contrôlé via API binaire RouterOS (/file/set ou /file/add sur v7)
+      if (classified.isBinary) {
+        throw new BadRequestError(
+          `Le fichier binaire "${resolved.relativePath}" ne peut pas être transféré sans le service FTP MikroTik (port 21).`
+        );
+      }
+
+      const existingSentences = await transport.executeCommand('/file/print', {
+        '?name': resolved.fullRouterPath,
+      });
+      this.extractRecords(existingSentences);
+      const existingRow = existingSentences.find(
+        (s) => s.replyType === '!re' && s.attributes.name === resolved.fullRouterPath
+      )?.attributes;
+
+      const rosVersion = this.config.expectedRosVersion;
+      const textContent = contentBuffer.toString('utf8');
+
+      if (existingRow && existingRow['.id']) {
+        if (rosVersion === 'v6' && contentBuffer.length > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES) {
+          throw new BadRequestError(
+            `Limitation RouterOS v6 : le fichier "${resolved.relativePath}" (${contentBuffer.length} octets) dépasse ${ROUTEROS_V6_API_CONTENT_LIMIT_BYTES} octets et requiert FTP (port 21).`
+          );
+        }
+
+        const setSentences = await transport.executeCommand('/file/set', {
+          '.id': existingRow['.id'],
+          contents: textContent,
+        });
+        this.extractRecords(setSentences);
+
+        return {
+          name: resolved.fullRouterPath,
+          relativePath: resolved.relativePath,
+          sizeBytes: contentBuffer.length,
+          sha256,
+          transportUsed: rosVersion === 'v7' ? 'routeros_api_v7' : 'routeros_api_v6',
+        };
+      }
+
+      if (rosVersion === 'v7') {
+        const addSentences = await transport.executeCommand('/file/add', {
+          name: resolved.fullRouterPath,
+          contents: textContent,
+        });
+        this.extractRecords(addSentences);
+
+        return {
+          name: resolved.fullRouterPath,
+          relativePath: resolved.relativePath,
+          sizeBytes: contentBuffer.length,
+          sha256,
+          transportUsed: 'routeros_api_v7',
+        };
+      }
+
+      throw new BadRequestError(
+        `RouterOS v6 ne permet pas la création du nouveau fichier "${resolved.relativePath}" par API binaire seule ; le service FTP MikroTik (port 21) est requis.`
+      );
+    });
+  }
+
+  async removeHotspotFile(
+    filePath: string,
+    options?: { hotspotDirectory?: string }
+  ): Promise<void> {
+    return this.runWithSession(async (transport) => {
+      const targetDir = options?.hotspotDirectory
+        ? normalizeHotspotDirectoryName(options.hotspotDirectory)
+        : (await this.resolveHotspotDirectoryInternal(transport)).hotspotDirectory;
+
+      const resolved = validateAndResolveHotspotPath(targetDir, filePath);
+      const classified = classifyHotspotFile(resolved.baseName, 'file');
+
+      if (!classified.isAllowedResource) {
+        throw new ForbiddenError(
+          `Suppression refusée : "${resolved.relativePath}" n'est pas une ressource de portail captif autorisée`
+        );
+      }
+
+      const sentences = await transport.executeCommand('/file/print', {
+        '?name': resolved.fullRouterPath,
+      });
+      this.extractRecords(sentences);
+
+      const reSentence = sentences.find(
+        (s) => s.replyType === '!re' && s.attributes.name === resolved.fullRouterPath
+      );
+      if (!reSentence || !reSentence.attributes['.id']) {
+        return; // Déjà absent
+      }
+
+      if (reSentence.attributes.type === 'directory' || reSentence.attributes.type === 'dir') {
+        throw new ForbiddenError(
+          `Suppression directe de dossier interdite : "${resolved.relativePath}"`
+        );
+      }
+
+      const removeSentences = await transport.executeCommand('/file/remove', {
+        '.id': reSentence.attributes['.id'],
+      });
+      this.extractRecords(removeSentences);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // WALLED GARDEN (WEB & IP)
+  // WALLED GARDEN (WEB & IP) - SÉCURISATION STRICTE (FAIL-CLOSED)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Validation exhaustive et stricte de l'action Walled Garden Web (fail-closed).
+   * Aucune conversion permissive ou valeur par défaut n'est tolérée.
+   */
+  static validateWebAction(action: unknown): 'allow' | 'deny' {
+    if (!action || typeof action !== 'string') {
+      throw new BadRequestError('Action Walled Garden Web obligatoire ("allow" ou "deny")');
+    }
+    const normalized = action.trim().toLowerCase();
+    if (normalized === 'allow') return 'allow';
+    if (normalized === 'deny') return 'deny';
+    throw new BadRequestError(
+      `Action Walled Garden Web non autorisée : "${action}". Valeurs acceptées : "allow", "deny"`
+    );
+  }
+
+  /**
+   * Analyse exhaustive et stricte de l'action Walled Garden Web reçue du routeur (fail-closed).
+   */
+  static parseWebActionFromRouter(action: unknown): 'allow' | 'deny' {
+    if (typeof action === 'string') {
+      const normalized = action.trim().toLowerCase();
+      if (normalized === 'allow') return 'allow';
+      if (normalized === 'deny') return 'deny';
+    }
+    throw new MikrotikInvalidResponseError(
+      `Action Walled Garden Web inattendue reçue du routeur : "${action}"`
+    );
+  }
+
+  /**
+   * Validation exhaustive et stricte de l'action Walled Garden IP (fail-closed).
+   * Aucune conversion permissive ou valeur par défaut n'est tolérée.
+   */
+  static validateIpAction(action: unknown): 'accept' | 'drop' | 'reject' {
+    if (!action || typeof action !== 'string') {
+      throw new BadRequestError('Action Walled Garden IP obligatoire ("accept", "drop", "reject")');
+    }
+    const normalized = action.trim().toLowerCase();
+    if (normalized === 'accept') return 'accept';
+    if (normalized === 'drop') return 'drop';
+    if (normalized === 'reject') return 'reject';
+    throw new BadRequestError(
+      `Action Walled Garden IP non autorisée : "${action}". Valeurs acceptées : "accept", "drop", "reject"`
+    );
+  }
+
+  /**
+   * Analyse exhaustive et stricte de l'action Walled Garden IP reçue du routeur (fail-closed).
+   */
+  static parseIpActionFromRouter(action: unknown): 'accept' | 'drop' | 'reject' {
+    if (typeof action === 'string') {
+      const normalized = action.trim().toLowerCase();
+      if (normalized === 'accept') return 'accept';
+      if (normalized === 'drop') return 'drop';
+      if (normalized === 'reject') return 'reject';
+    }
+    throw new MikrotikInvalidResponseError(
+      `Action Walled Garden IP inattendue reçue du routeur : "${action}"`
+    );
+  }
+
+  async listWalledGardenWebRules(): Promise<MikrotikWalledGardenWebRule[]> {
+    return this.runWithSession(async (transport) => {
+      const sentences = await transport.executeCommand('/ip/hotspot/walled-garden/print');
+      const rows = this.extractRecords(sentences);
+      return rows.map((r) => ({
+        id: r['.id'] || '',
+        action: RouterOSBinaryClientAdapter.parseWebActionFromRouter(r.action),
+        dstHost: r['dst-host'] || null,
+        dstPort: r['dst-port'] || null,
+        path: r.path || null,
+        method: r.method || null,
+        server: r.server || null,
+        comment: r.comment || null,
+        disabled: r.disabled === 'true' || r.disabled === 'yes',
+      }));
+    });
+  }
+
+  async createWalledGardenWebRule(
+    input: CreateMikrotikWalledGardenWebRuleInput
+  ): Promise<MikrotikWalledGardenWebRule> {
+    const validatedAction = RouterOSBinaryClientAdapter.validateWebAction(input.action);
+
+    return this.runWithSession(async (transport) => {
+      const params: Record<string, string | number> = {
+        action: validatedAction,
+      };
+      if (input.dstHost) params['dst-host'] = input.dstHost;
+      if (input.dstPort !== undefined && input.dstPort !== null) params['dst-port'] = input.dstPort;
+      if (input.path) params.path = input.path;
+      if (input.method) params.method = input.method;
+      if (input.server) params.server = input.server;
+      if (input.comment) params.comment = input.comment;
+      if (input.disabled !== undefined) params.disabled = input.disabled ? 'yes' : 'no';
+
+      const sentences = await transport.executeCommand('/ip/hotspot/walled-garden/add', params);
+      this.extractRecords(sentences);
+      const doneSentence = sentences.find((s) => s.replyType === '!done');
+      const id = doneSentence?.attributes?.ret || '*1';
+
+      return {
+        id,
+        action: validatedAction,
+        dstHost: input.dstHost || null,
+        dstPort: input.dstPort !== undefined && input.dstPort !== null ? String(input.dstPort) : null,
+        path: input.path || null,
+        method: input.method || null,
+        server: input.server || null,
+        comment: input.comment || null,
+        disabled: Boolean(input.disabled),
+      };
+    });
+  }
+
+  async updateWalledGardenWebRule(
+    id: string,
+    update: UpdateMikrotikWalledGardenWebRuleInput
+  ): Promise<MikrotikWalledGardenWebRule> {
+    const validatedAction = RouterOSBinaryClientAdapter.validateWebAction(update.action);
+
+    return this.runWithSession(async (transport) => {
+      const params: Record<string, string | number> = {
+        numbers: id,
+        action: validatedAction,
+      };
+      if (update.dstHost) params['dst-host'] = update.dstHost;
+      if (update.dstPort !== undefined && update.dstPort !== null) params['dst-port'] = update.dstPort;
+      if (update.path !== undefined) params.path = update.path || '';
+      if (update.method !== undefined) params.method = update.method || '';
+      if (update.server !== undefined) params.server = update.server || '';
+      if (update.comment) params.comment = update.comment;
+      if (update.disabled !== undefined) params.disabled = update.disabled ? 'yes' : 'no';
+
+      const sentences = await transport.executeCommand('/ip/hotspot/walled-garden/set', params);
+      this.extractRecords(sentences);
+
+      return {
+        id,
+        action: validatedAction,
+        dstHost: update.dstHost || null,
+        dstPort: update.dstPort !== undefined && update.dstPort !== null ? String(update.dstPort) : null,
+        path: update.path || null,
+        method: update.method || null,
+        server: update.server || null,
+        comment: update.comment || null,
+        disabled: Boolean(update.disabled),
+      };
+    });
+  }
+
+  async removeWalledGardenWebRule(id: string): Promise<void> {
+    return this.runWithSession(async (transport) => {
+      const sentences = await transport.executeCommand('/ip/hotspot/walled-garden/remove', {
+        numbers: id,
+      });
+      this.extractRecords(sentences);
+    });
+  }
+
+  async listWalledGardenIpRules(): Promise<MikrotikWalledGardenIpRule[]> {
+    return this.runWithSession(async (transport) => {
+      const sentences = await transport.executeCommand('/ip/hotspot/walled-garden/ip/print');
+      const rows = this.extractRecords(sentences);
+      return rows.map((r) => ({
+        id: r['.id'] || '',
+        action: RouterOSBinaryClientAdapter.parseIpActionFromRouter(r.action),
+        dstHost: r['dst-host'] || null,
+        dstAddress: r['dst-address'] || null,
+        dstPort: r['dst-port'] || null,
+        protocol: r.protocol || null,
+        server: r.server || null,
+        comment: r.comment || null,
+        disabled: r.disabled === 'true' || r.disabled === 'yes',
+      }));
+    });
+  }
+
+  async createWalledGardenIpRule(
+    input: CreateMikrotikWalledGardenIpRuleInput
+  ): Promise<MikrotikWalledGardenIpRule> {
+    const validatedAction = RouterOSBinaryClientAdapter.validateIpAction(input.action);
+
+    return this.runWithSession(async (transport) => {
+      const params: Record<string, string | number> = {
+        action: validatedAction,
+      };
+      if (input.dstHost) params['dst-host'] = input.dstHost;
+      if (input.dstAddress) params['dst-address'] = input.dstAddress;
+      if (input.dstPort !== undefined && input.dstPort !== null) params['dst-port'] = input.dstPort;
+      if (input.protocol) params.protocol = input.protocol;
+      if (input.server) params.server = input.server;
+      if (input.comment) params.comment = input.comment;
+      if (input.disabled !== undefined) params.disabled = input.disabled ? 'yes' : 'no';
+
+      const sentences = await transport.executeCommand('/ip/hotspot/walled-garden/ip/add', params);
+      this.extractRecords(sentences);
+      const doneSentence = sentences.find((s) => s.replyType === '!done');
+      const id = doneSentence?.attributes?.ret || '*1';
+
+      return {
+        id,
+        action: validatedAction,
+        dstHost: input.dstHost || null,
+        dstAddress: input.dstAddress || null,
+        dstPort: input.dstPort !== undefined && input.dstPort !== null ? String(input.dstPort) : null,
+        protocol: input.protocol || null,
+        server: input.server || null,
+        comment: input.comment || null,
+        disabled: Boolean(input.disabled),
+      };
+    });
+  }
+
+  async updateWalledGardenIpRule(
+    id: string,
+    update: UpdateMikrotikWalledGardenIpRuleInput
+  ): Promise<MikrotikWalledGardenIpRule> {
+    const validatedAction = RouterOSBinaryClientAdapter.validateIpAction(update.action);
+
+    return this.runWithSession(async (transport) => {
+      const params: Record<string, string | number> = {
+        numbers: id,
+        action: validatedAction,
+      };
+      if (update.dstHost) params['dst-host'] = update.dstHost;
+      if (update.dstAddress) params['dst-address'] = update.dstAddress;
+      if (update.dstPort !== undefined && update.dstPort !== null) params['dst-port'] = update.dstPort;
+      if (update.protocol) params.protocol = update.protocol;
+      if (update.server) params.server = update.server;
+      if (update.comment) params.comment = update.comment;
+      if (update.disabled !== undefined) params.disabled = update.disabled ? 'yes' : 'no';
+
+      const sentences = await transport.executeCommand('/ip/hotspot/walled-garden/ip/set', params);
+      this.extractRecords(sentences);
+
+      return {
+        id,
+        action: validatedAction,
+        dstHost: update.dstHost || null,
+        dstAddress: update.dstAddress || null,
+        dstPort: update.dstPort !== undefined && update.dstPort !== null ? String(update.dstPort) : null,
+        protocol: update.protocol || null,
+        server: update.server || null,
+        comment: update.comment || null,
+        disabled: Boolean(update.disabled),
+      };
+    });
+  }
+
+  async removeWalledGardenIpRule(id: string): Promise<void> {
+    return this.runWithSession(async (transport) => {
+      const sentences = await transport.executeCommand('/ip/hotspot/walled-garden/ip/remove', {
+        numbers: id,
+      });
+      this.extractRecords(sentences);
+    });
+  }
 }
 
 /**
  * Fabrique de clients MikroTik RouterOS v6/v7 pour l'environnement de production.
- * Instancie à la demande les adaptateurs réels sans stocker d'identifiants déchiffrés en mémoire.
+ * Instancie à la demande les adaptateurs réels raccordés au transport réseau TCP natif (`node:net`).
+ * Aucun identifiant déchiffré n'est conservé en mémoire au repos.
  */
 export class RouterOSBinaryClientFactory implements IMikrotikClientFactory {
+  constructor(private readonly transportFactory?: () => IRouterOSBinaryTransport) {}
+
   createClient(config: MikrotikClientConnectionConfig): IMikrotikClient {
-    return new RouterOSBinaryClientAdapter(config);
+    const transport = this.transportFactory
+      ? this.transportFactory()
+      : new NodeNetRouterOSTransport(config.timeoutMs);
+    return new RouterOSBinaryClientAdapter(config, transport);
   }
 }
 

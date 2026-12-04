@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { PlanService } from '../services/plan.service';
+import { PlanService, PlanListFilters } from '../services/plan.service';
 import { getExecutionContext } from './context.helper';
 
 export class PlanController {
@@ -8,10 +8,15 @@ export class PlanController {
   listPlans = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const context = getExecutionContext(req);
+      const filters: PlanListFilters = {
+        ...(req.query.zoneId ? { zoneId: String(req.query.zoneId).trim() } : {}),
+        ...(req.query.routerId ? { routerId: String(req.query.routerId).trim() } : {}),
+      };
+
       const plans =
         context.actorRole === 'super_admin' || context.actorRole === 'admin'
-          ? await this.planService.listAllPlans(context)
-          : await this.planService.listActivePlans();
+          ? await this.planService.listAllPlans(context, filters)
+          : await this.planService.listActivePlans(filters);
 
       res.status(200).json({
         success: true,
@@ -53,6 +58,20 @@ export class PlanController {
       const context = getExecutionContext(req);
       const id = req.params.id as string;
       const plan = await this.planService.updatePlan(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: plan,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  syncPlanProfile = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const plan = await this.planService.syncPlanProfileOnRouter(id, context);
       res.status(200).json({
         success: true,
         data: plan,

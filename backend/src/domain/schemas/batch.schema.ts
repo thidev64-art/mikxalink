@@ -42,6 +42,8 @@ export const planSnapshotSchema = z.object({
   expirationMode: planExpirationModeEnum.optional().default('remove'),
   lockToMacOnFirstLogin: z.boolean().optional().default(true),
   sharedUsers: z.number().int().positive().optional().default(1),
+  zoneId: z.string().nullable().optional(),
+  routerId: z.string().nullable().optional(),
 });
 
 export const createTicketBatchSchema = z.object({
@@ -49,6 +51,24 @@ export const createTicketBatchSchema = z.object({
   pointOfSaleId: z
     .string({ required_error: 'Le rattachement à un point de vente est obligatoire' })
     .min(1, 'Le rattachement à un point de vente est obligatoire'),
+  zoneId: z
+    .string()
+    .trim()
+    .min(1, 'L\'identifiant de la zone Wi-Fi ne peut pas être vide')
+    .nullable()
+    .optional(),
+  targetRouterId: z
+    .string()
+    .trim()
+    .min(1, 'L\'identifiant du routeur MikroTik cible ne peut pas être vide')
+    .nullable()
+    .optional(),
+  routerId: z
+    .string()
+    .trim()
+    .min(1, 'L\'identifiant du routeur MikroTik cible ne peut pas être vide')
+    .nullable()
+    .optional(),
   quantity: z
     .number({ invalid_type_error: 'La quantité doit être un nombre' })
     .int('La quantité doit être un nombre entier')

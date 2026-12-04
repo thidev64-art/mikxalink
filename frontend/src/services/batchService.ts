@@ -49,6 +49,11 @@ export interface TicketBatchItem {
   unitPriceXOF: number;
   totalNominalValueXOF: number;
   status: 'draft' | 'generated' | 'assigned' | 'in_circulation' | 'in_reconciliation' | 'closed' | 'settled' | 'cancelled';
+  targetRouterId?: string | null;
+  syncedTicketsCount?: number;
+  pendingTicketsCount?: number;
+  errorTicketsCount?: number;
+  lastSyncedAt?: string | null;
   ticketsGeneratedCount?: number;
   ticketsSoldKnownCount?: number;
   ticketsActiveCount?: number;
@@ -73,6 +78,8 @@ export interface TicketBatchItem {
 export interface CreateBatchPayload {
   planId: string;
   pointOfSaleId: string;
+  zoneId?: string;
+  targetRouterId?: string;
   quantity: number;
   assignedVendorId?: string | null;
   codeLength?: number;
@@ -102,6 +109,12 @@ export interface TicketItem {
   priceAmountXOF?: number;
   durationMinutes?: number;
   status: 'available' | 'active' | 'exhausted' | 'disabled' | 'pending_disable' | 'disabled_on_router' | 'sold' | 'expired';
+  syncStatus?: 'pending_create' | 'synced' | 'pending_disable' | 'disabled_on_router' | 'sync_error';
+  targetRouterId?: string | null;
+  provisionedRouterId?: string | null;
+  lastSyncedAt?: string | null;
+  syncAttempts?: number;
+  lastSyncError?: string | null;
   batchId?: string;
   originPointOfSaleId?: string;
   firstLoginAt?: string | null;

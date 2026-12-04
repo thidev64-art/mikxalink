@@ -15,7 +15,8 @@ for (const envPath of envCandidates) {
 }
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  NODE_ENV: z.enum(['development', 'production', 'staging', 'test']).default('development'),
+  APP_ENV: z.enum(['development', 'staging', 'production', 'test']).optional(),
   PORT: z
     .string()
     .default('5000')
@@ -46,6 +47,7 @@ const envSchema = z.object({
   FIREBASE_PROJECT_ID: z.string().optional(),
   FIREBASE_CLIENT_EMAIL: z.string().optional(),
   FIREBASE_PRIVATE_KEY: z.string().optional(),
+  FIREBASE_SERVICE_ACCOUNT_BASE64: z.string().optional(),
   FIREBASE_STORAGE_BUCKET: z.string().optional(),
   GOOGLE_APPLICATION_CREDENTIALS: z.string().optional(),
 
@@ -57,16 +59,77 @@ const envSchema = z.object({
       'ROUTER_CREDENTIALS_MASTER_KEY doit être une clé hexadécimale exacte de 64 caractères (32 octets)'
     )
     .optional(),
+
+  // Moteur de paiement public (Mission 05.13-C2.1 & 05.25-C MoneyFusion)
+  // Sélection explicite du prestataire ('auto' utilise MoneyFusion si MONEYFUSION_API_URL est défini, sinon simulateur hors prod)
+  PAYMENT_PROVIDER: z.enum(['auto', 'simulator', 'moneyfusion']).optional().default('auto'),
+  // Secret HMAC du simulateur (dev/test uniquement — le simulateur est interdit en production)
+  PAYMENT_SIMULATOR_WEBHOOK_SECRET: z
+    .string()
+    .min(32, 'PAYMENT_SIMULATOR_WEBHOOK_SECRET doit contenir au moins 32 caractères')
+    .optional(),
+  // URL de base publique du backend, utilisée pour construire l'URL de rappel webhook côté serveur
+  PAYMENT_WEBHOOK_BASE_URL: z.string().url().optional(),
+  // Endpoint API MoneyFusion fourni dans le dashboard ("API de paiement") — distinct du lien boutique public
+  MONEYFUSION_API_URL: z.string().url().optional(),
+  // URL de base de vérification de statut MoneyFusion (GET <url>/<tokenPay>)
+  MONEYFUSION_STATUS_URL: z
+    .string()
+    .url()
+    .optional()
+    .default('https://pay.moneyfusion.net/paiementNotif'),
+  // URL explicite de webhook reçue par MoneyFusion (optionnelle : par défaut PAYMENT_WEBHOOK_BASE_URL + .../moneyfusion)
+  MONEYFUSION_WEBHOOK_URL: z.string().url().optional(),
+  // Délai d'attente HTTP maximal vers MoneyFusion en millisecondes
+  MONEYFUSION_TIMEOUT_MS: z
+    .string()
+    .optional()
+    .default('15000')
+    .transform((val) => parseInt(val, 10))
+    .refine((val) => !isNaN(val) && val >= 1000 && val <= 60000, {
+      message: 'MONEYFUSION_TIMEOUT_MS doit être compris entre 1000 et 60000 ms',
+    }),
+  // URL publique de l'application cliente TikWiFi (utilisée pour construire les liens du portail captif)
+  PUBLIC_APP_URL: z.string().url().optional(),
+  // Liste d'hôtes (séparés par des virgules) autorisés pour la redirection returnUrl
+  PUBLIC_PAYMENT_ALLOWED_HOSTS: z.string().optional(),
+
+  // Mode de paiement simulé (Mission 05.25-O — désactivé par défaut, interdit si APP_ENV=production)
+  PAYMENT_TEST_MODE: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((val) => val === 'true'),
+
+  // Configuration du relais TCP mTLS VPN Hetzner CX23 (Mission 05.21)
+  MTLS_RELAY_ENABLED: z
+    .string()
+    .optional()
+    .transform((val) => val === 'true'),
+  MTLS_RELAY_HOST: z.string().optional().default('vpn.tikwifi.com'),
+  MTLS_RELAY_PORT: z
+    .string()
+    .optional()
+    .default('8443')
+    .transform((val) => parseInt(val, 10)),
+  MTLS_RELAY_CA_CERT: z.string().optional(),
+  MTLS_RELAY_CLIENT_CERT: z.string().optional(),
+  MTLS_RELAY_CLIENT_KEY: z.string().optional(),
 }).refine(
   (data) => {
-    if (data.NODE_ENV === 'production') {
+    if (
+      data.NODE_ENV === 'production' ||
+      data.APP_ENV === 'production' ||
+      data.APP_ENV === 'staging' ||
+      data.NODE_ENV === 'staging'
+    ) {
       return Boolean(data.ROUTER_CREDENTIALS_MASTER_KEY);
     }
     return true;
   },
   {
     message:
-      'ROUTER_CREDENTIALS_MASTER_KEY est strictement obligatoire en environnement de production',
+      'ROUTER_CREDENTIALS_MASTER_KEY est strictement obligatoire en environnement de production ou staging',
     path: ['ROUTER_CREDENTIALS_MASTER_KEY'],
   }
 );
@@ -85,3 +148,43 @@ if (!parsedEnv.success) {
 
 export const env = parsedEnv.data;
 export type Env = typeof env;
+
+/**
+ * Indique si l'application s'exécute en environnement de production réel.
+ * En staging (`APP_ENV=staging`), même si `NODE_ENV=production` pour les optimisations Node,
+ * l'environnement logique reste 'staging'.
+ */
+export function isProductionEnvironment(): boolean {
+  const appEnv = (process.env.APP_ENV || env.APP_ENV || '').trim().toLowerCase();
+  const nodeEnv = (process.env.NODE_ENV || env.NODE_ENV || 'development').trim().toLowerCase();
+
+  if (appEnv === 'production') return true;
+  if (!appEnv && nodeEnv === 'production') return true;
+  return false;
+}
+
+/**
+ * Indique si le mode de paiement simulé (test) est explicitement activé.
+ * - Toujours désactivé par défaut (`PAYMENT_TEST_MODE !== 'true'`).
+ * - Strictement refusé lorsque `APP_ENV=production` (ou `NODE_ENV=production` sans `APP_ENV`).
+ * - Autorisé uniquement en environnement `development`, `test` ou `staging`.
+ */
+export function isPaymentTestModeEnabled(): boolean {
+  if (isProductionEnvironment()) {
+    return false;
+  }
+
+  const appEnv = (process.env.APP_ENV || env.APP_ENV || '').trim().toLowerCase();
+  const nodeEnv = (process.env.NODE_ENV || env.NODE_ENV || 'development').trim().toLowerCase();
+  const effectiveEnv = appEnv || nodeEnv;
+
+  if (effectiveEnv !== 'development' && effectiveEnv !== 'test' && effectiveEnv !== 'staging') {
+    return false;
+  }
+
+  if (process.env.PAYMENT_TEST_MODE !== undefined) {
+    return process.env.PAYMENT_TEST_MODE.trim().toLowerCase() === 'true';
+  }
+
+  return Boolean(env.PAYMENT_TEST_MODE);
+}

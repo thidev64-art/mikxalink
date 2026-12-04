@@ -6,11 +6,13 @@ import {
   FirestoreVendorRepository,
   FirestorePointOfSaleRepository,
   FirestoreTicketBatchRepository,
+  FirestoreBatchAssignmentRepository,
   FirestoreTicketRepository,
   FirestoreCommissionRepository,
   FirestoreWithdrawalRepository,
   FirestoreAuditLogRepository,
   FirestoreUniqueLockRepository,
+  FirestoreTransactionRunner,
 } from '../repositories/firestore';
 import {
   IVendorRepository,
@@ -28,6 +30,7 @@ import {
   acceptVendorInvitationSchema,
   verifyInvitationQuerySchema,
   updateVendorStatusSchema,
+  archiveEntitySchema,
 } from '../domain/schemas/infrastructure.schema';
 import { requestWithdrawalSchema } from '../domain/schemas/withdrawal.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
@@ -58,7 +61,17 @@ export const createVendorRouter = (
 
   const vendorService =
     customService ||
-    new VendorService(vendorRepo, posRepo, auditRepo, lockRepo);
+    new VendorService(
+      vendorRepo,
+      posRepo,
+      auditRepo,
+      lockRepo,
+      new FirestoreTransactionRunner(),
+      batchRepo,
+      commissionRepo,
+      withdrawalRepo,
+      new FirestoreBatchAssignmentRepository()
+    );
 
   const controller = new VendorController(
     vendorService,
@@ -191,6 +204,24 @@ export const createVendorRouter = (
     controller.updateStatus
   );
 
+  // GET /api/v1/vendors/:id/dependencies (Super Admin & Admin)
+  router.get(
+    '/:id/dependencies',
+    requireAuth(vendorRepo),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.getDependencies
+  );
+
+  // POST /api/v1/vendors/:id/archive (Super Admin & Admin)
+  router.post(
+    '/:id/archive',
+    requireAuth(vendorRepo),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema, body: archiveEntitySchema }),
+    controller.archiveVendor
+  );
+
   // GET /api/v1/vendors/:id (Super Admin, Admin & Vendeur cloisonné)
   router.get(
     '/:id',
@@ -207,6 +238,15 @@ export const createVendorRouter = (
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: updateVendorSchema }),
     controller.updateVendor
+  );
+
+  // DELETE /api/v1/vendors/:id (Super Admin & Admin — suppression protégée)
+  router.delete(
+    '/:id',
+    requireAuth(vendorRepo),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.deleteVendor
   );
 
   return router;

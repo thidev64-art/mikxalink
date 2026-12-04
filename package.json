@@ -11,9 +11,13 @@
     "build": "npm run build:backend && npm run build:frontend",
     "start": "npm --prefix backend start",
     "test": "npm --prefix backend test",
+    "test:gateway-agent": "npm --prefix gateway-agent run test:gateway-agent",
+    "dev:gateway-agent": "npm --prefix gateway-agent run dev",
+    "provision:gateway-agent": "npm --prefix gateway-agent run provision",
     "typecheck:backend": "npm --prefix backend run typecheck",
     "typecheck:frontend": "npm --prefix frontend run typecheck",
-    "typecheck": "npm run typecheck:backend && npm run typecheck:frontend"
+    "typecheck:gateway-agent": "npm --prefix gateway-agent run typecheck",
+    "typecheck": "npm run typecheck:backend && npm run typecheck:frontend && npm run typecheck:gateway-agent"
   },
   "keywords": [
     "tikwifi",

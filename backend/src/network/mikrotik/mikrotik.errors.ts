@@ -6,7 +6,8 @@ export type MikrotikErrorCode =
   | 'MIKROTIK_TIMEOUT'
   | 'MIKROTIK_COMMAND_REJECTED'
   | 'MIKROTIK_INVALID_RESPONSE'
-  | 'MIKROTIK_UNSUPPORTED_VERSION';
+  | 'MIKROTIK_UNSUPPORTED_VERSION'
+  | 'GATEWAY_AGENT_DISCONNECTED';
 
 export class MikrotikError extends AppError {
   public readonly mikrotikCode: MikrotikErrorCode;
@@ -74,6 +75,19 @@ export class MikrotikUnsupportedVersionError extends MikrotikError {
     details?: AppErrorDetails
   ) {
     super(422, 'MIKROTIK_UNSUPPORTED_VERSION', message, details);
+  }
+}
+
+export class GatewayAgentDisconnectedError extends MikrotikUnreachableError {
+  constructor(
+    message = 'L\'agent passerelle s\'est déconnecté pendant l\'exécution de la commande',
+    details?: AppErrorDetails
+  ) {
+    super(message, details);
+    (this as any).statusCode = 502;
+    (this as any).errorCode = 'GATEWAY_AGENT_DISCONNECTED';
+    (this as any).mikrotikCode = 'GATEWAY_AGENT_DISCONNECTED';
+    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 

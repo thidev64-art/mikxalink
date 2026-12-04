@@ -16,7 +16,18 @@ export type UniqueLockEntityType =
   | 'refund_reference'
   | 'ticket_first_login'
   | 'router_ip'
-  | 'router_name';
+  | 'router_name'
+  | 'order_payment_initiation'
+  // Mission 05.13-C2.1 : un identifiant de transaction prestataire ne peut confirmer qu'une seule commande
+  | 'payment_provider_txn'
+  // Mission 05.13-C2.1 : chaque événement webhook (eventId ou empreinte du corps brut) n'est traité qu'une fois
+  | 'payment_webhook_event'
+  // Mission 05.13-C3 : une commande publique ne peut générer qu'un seul ticket Hotspot
+  | 'order_ticket'
+  // Mission 05.13-C3 : verrou d'exclusion mutuelle pendant l'orchestration de provisionnement d'une commande
+  | 'order_ticket_provisioning'
+  // Mission 05.24-A : un vendeur ne peut être affecté qu'à un seul point de vente actif à la fois
+  | 'vendor_pos_assignment';
 
 /**
  * Formatage déterministe d'un identifiant de verrou d'unicité pour Firestore.

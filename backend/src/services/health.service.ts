@@ -27,13 +27,14 @@ export class HealthService {
 
     // Le statut global est 'ok' si le serveur tourne, mais 'degraded' si un des services externes n'est pas configuré
     const isDegraded = dbHealth.status !== 'connected' || authHealth.status !== 'ready';
+    const effectiveEnvironment = env.APP_ENV || env.NODE_ENV;
 
     return {
       status: isDegraded ? 'degraded' : 'ok',
       version: '1.0.0',
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.floor(process.uptime()),
-      environment: env.NODE_ENV,
+      environment: effectiveEnvironment,
       system: {
         nodeVersion: process.version,
         memoryUsageMB: Math.round((memory.heapUsed / 1024 / 1024) * 100) / 100,

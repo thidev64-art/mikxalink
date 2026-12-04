@@ -9,6 +9,7 @@ import {
   TicketEntity,
   SaleEntity,
   PaymentEntity,
+  PaymentRelatedEntityType,
   CommissionEntity,
   AuditLogEntity,
   IdempotencyKeyEntity,
@@ -20,6 +21,7 @@ import {
   WithdrawalStatus,
   NotificationEntity,
   UserRole,
+  PublicOrderEntity,
 } from '../../domain/types';
 
 export type TransactionContext = any;
@@ -46,7 +48,9 @@ export interface IBaseRepository<T> {
 
 export interface IPlanRepository extends IBaseRepository<PlanEntity> {
   findActive(): Promise<PlanEntity[]>;
-  findByMikrotikProfile(profile: string): Promise<PlanEntity | null>;
+  findByMikrotikProfile(profile: string, routerId?: string | null): Promise<PlanEntity | null>;
+  findByRouterId?(routerId: string): Promise<PlanEntity[]>;
+  findByZoneId?(zoneId: string): Promise<PlanEntity[]>;
 }
 
 export interface ITicketBatchRepository extends IBaseRepository<TicketBatchEntity> {
@@ -62,6 +66,7 @@ export interface IBatchAssignmentRepository extends IBaseRepository<BatchAssignm
 
 export interface ITicketRepository extends IBaseRepository<TicketEntity> {
   findByCode(code: string, tx?: TransactionContext): Promise<TicketEntity | null>;
+  findByOrderId?(orderId: string, tx?: TransactionContext): Promise<TicketEntity | null>;
   findByBatchId(batchId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   findByOriginPointOfSaleId(pointOfSaleId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   countByOriginType?(originType: TicketOriginType, tx?: TransactionContext): Promise<number>;
@@ -78,6 +83,14 @@ export interface IPaymentRepository extends IBaseRepository<PaymentEntity> {
   findByIdempotencyKey(key: string): Promise<PaymentEntity | null>;
   findByPaymentReference(reference: string): Promise<PaymentEntity | null>;
   findByProviderTransactionId(providerTxId: string): Promise<PaymentEntity | null>;
+  findByRelatedEntity(relatedEntityType: PaymentRelatedEntityType, relatedEntityId: string): Promise<PaymentEntity[]>;
+}
+
+export interface IOrderRepository extends IBaseRepository<PublicOrderEntity> {
+  findByReference(reference: string, tx?: TransactionContext): Promise<PublicOrderEntity | null>;
+  findByIdempotencyKey(key: string, tx?: TransactionContext): Promise<PublicOrderEntity | null>;
+  findPendingExpired(cutoffDate: Date, limit?: number): Promise<PublicOrderEntity[]>;
+  findPendingFulfillment?(limit?: number): Promise<PublicOrderEntity[]>;
 }
 
 export interface ICommissionRepository extends IBaseRepository<CommissionEntity> {
@@ -91,8 +104,8 @@ export interface IRouterRepository extends IBaseRepository<RouterEntity> {
 }
 
 export interface IPointOfSaleRepository extends IBaseRepository<PointOfSaleEntity> {
-  findByZoneId(zoneId: string): Promise<PointOfSaleEntity[]>;
-  findByVendorId(vendorId: string): Promise<PointOfSaleEntity[]>;
+  findByZoneId(zoneId: string, tx?: TransactionContext): Promise<PointOfSaleEntity[]>;
+  findByVendorId(vendorId: string, tx?: TransactionContext): Promise<PointOfSaleEntity[]>;
 }
 
 export interface IWifiZoneRepository extends IBaseRepository<WifiZoneEntity> {
@@ -124,6 +137,10 @@ export interface IUniqueLockRepository {
   acquireLock(entityType: string, value: string, entityId: string, tx?: TransactionContext): Promise<boolean>;
   releaseLock(entityType: string, value: string, entityId?: string, tx?: TransactionContext): Promise<void>;
   getLockOwner(entityType: string, value: string, tx?: TransactionContext): Promise<string | null>;
+  /** Écriture seule d'un verrou dans une transaction (lectures préalables obligatoires via getLockOwner) */
+  writeLock(entityType: string, value: string, entityId: string, tx?: TransactionContext): Promise<void>;
+  /** Libère un verrou uniquement s'il dépasse l'âge maximal autorisé (récupération après crash) */
+  releaseStaleLock?(entityType: string, value: string, maxAgeMs: number): Promise<boolean>;
 }
 
 export interface IIncidentRepository extends IBaseRepository<IncidentEntity> {

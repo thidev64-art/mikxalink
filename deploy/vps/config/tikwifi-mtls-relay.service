@@ -1,0 +1,39 @@
+[Unit]
+Description=TikWiFi mTLS TCP Relay Server (Bridge Fly.io to MikroTik SSTP)
+Documentation=https://github.com/tikwifi/tikwifi
+After=network.target accel-ppp.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tikwifi
+Group=tikwifi
+WorkingDirectory=/opt/tikwifi-relay
+ExecStart=/usr/bin/node /opt/tikwifi-relay/dist/daemon.js
+Restart=always
+RestartSec=5s
+
+# Chargement de la configuration et des chemins de certificats
+EnvironmentFile=-/etc/tikwifi/relay.env
+
+# Journalisation système standard
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=tikwifi-relay
+
+# Durcissement de sécurité du processus (Principe du moindre privilège)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ReadOnlyPaths=/opt/tikwifi-relay /etc/tikwifi /etc/ssl/certs
+ReadWritePaths=/var/log/tikwifi
+
+# Capacité de connexions simultanées
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
