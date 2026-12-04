@@ -74,6 +74,47 @@ function getSafeClerkClient() {
 }
 
 /**
+ * Détermine si le contournement d'authentification `Bearer dev_<role>` est autorisé.
+ *
+ * Règles strictes de sécurité (Mission 06.02 — Correctif P0) :
+ * - FORMELLEMENT INTERDIT en production (`NODE_ENV=production` ou `APP_ENV=production`).
+ * - FORMELLEMENT INTERDIT en staging (`NODE_ENV=staging` ou `APP_ENV=staging`).
+ * - Autorisé automatiquement UNIQUEMENT dans la suite de tests automatisés (`NODE_ENV === 'test'` et `APP_ENV` absent ou `'test'`).
+ * - En développement local (`NODE_ENV === 'development'` et `APP_ENV` absent ou `'development'`),
+ *   désactivé par défaut et activable uniquement sur opt-in explicite (`ALLOW_LOCAL_DEV_AUTH_BYPASS === 'true'`).
+ */
+export function isDevAuthBypassAllowed(): boolean {
+  const nodeEnv = (process.env.NODE_ENV ?? env.NODE_ENV ?? '').trim().toLowerCase();
+  const appEnv = (process.env.APP_ENV ?? env.APP_ENV ?? '').trim().toLowerCase();
+
+  // Blocage inconditionnel en production et en staging (quel que soit tout autre drapeau)
+  if (
+    nodeEnv === 'production' ||
+    nodeEnv === 'staging' ||
+    appEnv === 'production' ||
+    appEnv === 'staging'
+  ) {
+    return false;
+  }
+
+  // Autorisé uniquement pour la suite de tests automatisés (hors staging/production)
+  if (nodeEnv === 'test' && (appEnv === '' || appEnv === 'test')) {
+    return true;
+  }
+
+  // En développement local : strictement opt-in explicite (désactivé par défaut)
+  if (
+    nodeEnv === 'development' &&
+    (appEnv === '' || appEnv === 'development') &&
+    process.env.ALLOW_LOCAL_DEV_AUTH_BYPASS === 'true'
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Middleware vérifiant l'authentification Clerk sur les routes protégées.
  * - Si Clerk n'est pas configuré : renvoie 503 Service Unavailable (aucun faux succès).
  * - Si le jeton est absent ou invalide : renvoie 401 Unauthorized.
@@ -91,8 +132,8 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
     }
 
     const vendorRepo = customVendorRepo || getDefaultVendorRepo();
-    // 0. Dérogation locale contrôlée (développement/staging/tests automatisés)
-    if (process.env.NODE_ENV !== 'production' || env.APP_ENV === 'staging') {
+    // 0. Dérogation locale strictement contrôlée (tests automatisés ou opt-in local explicite ; INTERDITE en staging/production)
+    if (isDevAuthBypassAllowed()) {
       const authHeader = req.headers['authorization'];
       if (authHeader && authHeader.startsWith('Bearer dev_')) {
         const raw = authHeader.replace('Bearer dev_', '').trim();
