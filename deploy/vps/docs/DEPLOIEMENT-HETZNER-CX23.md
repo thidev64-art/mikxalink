@@ -100,10 +100,10 @@ sudo bash 05-health-check.sh
 
 ## 6. Injection des Secrets dans Fly.io Staging
 
-Pour connecter `tikwifi-backend-staging` au relais mTLS :
+Pour connecter `tikwifi-backend-staging-v2` au relais mTLS :
 ```bash
 # Optionnel : Allouer l'Egress IP
-fly ips allocate-egress --app tikwifi-backend-staging -r cdg
+fly ips allocate-egress --app tikwifi-backend-staging-v2 -r cdg
 
 # Injecter les secrets mTLS
 fly secrets set \
@@ -113,5 +113,5 @@ fly secrets set \
   MTLS_RELAY_CA_CERT="$(cat /etc/tikwifi/certs/ca.crt)" \
   MTLS_RELAY_CLIENT_CERT="$(cat /etc/tikwifi/certs/flyio-staging.crt)" \
   MTLS_RELAY_CLIENT_KEY="$(cat /etc/tikwifi/certs/flyio-staging.key)" \
-  --app tikwifi-backend-staging
+  --app tikwifi-backend-staging-v2
 ```

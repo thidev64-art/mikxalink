@@ -1,4 +1,5 @@
 import type { ApiResponse } from '@/types/api';
+import { resolveApiBaseUrl, type ApiUrlEnv } from './apiUrl';
 
 export class ApiError extends Error {
   public readonly statusCode: number;
@@ -17,16 +18,18 @@ export class ApiError extends Error {
 
 export type TokenProvider = () => Promise<string | null>;
 
-class ApiClient {
+export class ApiClient {
   private baseUrl: string;
   private tokenProvider: TokenProvider | null = null;
 
-  constructor() {
-    // URL configurable par variable d'environnement (défaut intelligent : staging distant en production, localhost en dev)
-    const defaultApiUrl = import.meta.env.PROD
-      ? 'https://tikwifi-backend-staging.fly.dev/api/v1'
-      : 'http://localhost:5000/api/v1';
-    this.baseUrl = (import.meta.env.VITE_API_URL || defaultApiUrl).replace(/\/$/, '');
+  constructor(envOverride?: ApiUrlEnv) {
+    // URL configurable par variable d'environnement (priorité VITE_API_URL, fallback staging V2 en build PROD, localhost en dev)
+    const hasImportMetaEnv = typeof import.meta !== 'undefined' && Boolean(import.meta.env);
+    const runtimeEnv: ApiUrlEnv = envOverride ?? {
+      PROD: hasImportMetaEnv ? Boolean(import.meta.env.PROD) : false,
+      VITE_API_URL: hasImportMetaEnv ? import.meta.env.VITE_API_URL : undefined,
+    };
+    this.baseUrl = resolveApiBaseUrl(runtimeEnv);
   }
 
   /**

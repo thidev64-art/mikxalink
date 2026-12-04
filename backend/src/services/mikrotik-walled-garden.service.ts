@@ -1012,7 +1012,7 @@ export class MikrotikWalledGardenService {
     const backendHost =
       options?.backendHost?.trim() ||
       this.extractHostFromEnv(process.env.PAYMENT_WEBHOOK_BASE_URL) ||
-      'tikwifi-backend-staging.fly.dev';
+      'tikwifi-backend-staging-v2.fly.dev';
 
     baseHosts.push({
       category: 'backend',

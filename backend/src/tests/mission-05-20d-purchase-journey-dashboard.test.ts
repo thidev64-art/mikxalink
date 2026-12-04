@@ -80,7 +80,7 @@ describe('MISSION 05.20-D : Contrôle du Parcours d\'Achat depuis le Dashboard A
 
   const testConfig = {
     frontendHost: 'tikwifi.vercel.app',
-    backendHost: 'tikwifi-backend-staging.fly.dev',
+    backendHost: 'tikwifi-backend-staging-v2.fly.dev',
     includeFontsCdn: true,
   };
 

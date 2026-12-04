@@ -14,6 +14,7 @@
  */
 
 import { ApiError } from './apiClient';
+import { resolveApiBaseUrl, type ApiUrlEnv } from './apiUrl';
 
 export interface PublicPlanDto {
   id: string;
@@ -267,16 +268,13 @@ function persistToSessionStorage(): void {
 // Hydratation initiale au chargement du module
 hydrateFromSessionStorage();
 
-function getPublicApiBaseUrl(): string {
-  const defaultApiUrl =
-    typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.PROD
-      ? 'https://tikwifi-backend-staging.fly.dev/api/v1'
-      : 'http://localhost:5000/api/v1';
-  const envUrl =
-    typeof import.meta !== 'undefined' && import.meta.env
-      ? import.meta.env.VITE_API_URL
-      : undefined;
-  return (envUrl || defaultApiUrl).replace(/\/$/, '');
+export function getPublicApiBaseUrl(envOverride?: ApiUrlEnv): string {
+  const hasImportMetaEnv = typeof import.meta !== 'undefined' && Boolean(import.meta.env);
+  const runtimeEnv: ApiUrlEnv = envOverride ?? {
+    PROD: hasImportMetaEnv ? Boolean(import.meta.env.PROD) : false,
+    VITE_API_URL: hasImportMetaEnv ? import.meta.env.VITE_API_URL : undefined,
+  };
+  return resolveApiBaseUrl(runtimeEnv);
 }
 
 async function publicRequest<T>(

@@ -764,7 +764,7 @@ export class RouterService {
             severity: 'warning',
             message: `L'API backend (${backendHost}) utilise localhost.`,
             actionableAdvice:
-              "Configurez l'URL publique de l'API (ex: tikwifi-backend-staging.fly.dev) pour que le portail puisse communiquer avec le backend.",
+              "Configurez l'URL publique de l'API (ex: tikwifi-backend-staging-v2.fly.dev) pour que le portail puisse communiquer avec le backend.",
           });
         }
       }
