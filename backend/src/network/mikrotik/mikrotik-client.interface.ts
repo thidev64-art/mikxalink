@@ -1,4 +1,4 @@
-import { RouterOSVersion } from '../../domain/types';
+import { RouterConnectionMode, RouterEntity, RouterOSVersion } from '../../domain/types';
 
 export interface MikrotikClientConnectionConfig {
   routerId: string;
@@ -10,9 +10,37 @@ export interface MikrotikClientConnectionConfig {
   ftpPort?: number;
   useTls?: boolean;
   timeoutMs?: number;
-  connectionMode?: 'direct' | 'gateway' | 'mtls-relay';
+  connectionMode?: RouterConnectionMode;
   agentId?: string | null;
   allowDirectTcp?: boolean;
+}
+
+/**
+ * Construit de manière uniforme la configuration de connexion MikroTik à partir
+ * d'une entité routeur et de ses identifiants déchiffrés en mémoire volatile.
+ * Garantit que tous les paramètres de routage (`connectionMode`, `agentId`, `allowDirectTcp`)
+ * et la casse exacte du `routerId` sont systématiquement transmis à la fabrique déléguée.
+ */
+export function buildMikrotikConnectionConfig(
+  router: Pick<
+    RouterEntity,
+    'id' | 'ipAddress' | 'apiPort' | 'rosVersion' | 'connectionMode' | 'agentId' | 'allowDirectTcp'
+  >,
+  credentials: { username: string; password: string },
+  overrides?: Partial<Pick<MikrotikClientConnectionConfig, 'timeoutMs' | 'ftpPort' | 'useTls'>>
+): MikrotikClientConnectionConfig {
+  return {
+    routerId: router.id,
+    host: router.ipAddress,
+    port: router.apiPort,
+    username: credentials.username,
+    password: credentials.password,
+    expectedRosVersion: router.rosVersion,
+    ...(router.connectionMode !== undefined ? { connectionMode: router.connectionMode } : {}),
+    ...(router.agentId !== undefined ? { agentId: router.agentId } : {}),
+    ...(router.allowDirectTcp !== undefined ? { allowDirectTcp: router.allowDirectTcp } : {}),
+    ...(overrides || {}),
+  };
 }
 
 export interface MikrotikSystemIdentity {

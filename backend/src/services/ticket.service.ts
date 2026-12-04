@@ -72,6 +72,7 @@ import {
   MikrotikAuthenticationError,
   MikrotikCommandRejectedError,
   RouterOSProtocolCodec,
+  buildMikrotikConnectionConfig,
 } from '../network/mikrotik';
 
 export interface GenerateTicketsInput {
@@ -330,14 +331,9 @@ export class TicketService {
       this.masterKeyHexOverride
     );
 
-    const client = this.mikrotikClientFactory!.createClient({
-      routerId: router.id,
-      host: router.ipAddress,
-      port: router.apiPort,
-      username: decryptedCredentials.username,
-      password: decryptedCredentials.password,
-      expectedRosVersion: router.rosVersion,
-    });
+    const client = this.mikrotikClientFactory!.createClient(
+      buildMikrotikConnectionConfig(router, decryptedCredentials)
+    );
 
     return { client, decryptedCredentials };
   }

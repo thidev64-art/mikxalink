@@ -10,6 +10,7 @@ User=tikwifi
 Group=tikwifi
 WorkingDirectory=/opt/tikwifi-relay
 ExecStart=/usr/bin/node /opt/tikwifi-relay/dist/daemon.js
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 RestartSec=5s
 

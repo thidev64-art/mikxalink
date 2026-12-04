@@ -13,6 +13,13 @@ export const routerOSVersionEnum = z.enum(['v6', 'v7'], {
   }),
 });
 
+export const routerConnectionModeEnum = z.enum(['mtls-relay', 'gateway', 'direct'], {
+  errorMap: () => ({
+    message:
+      'Mode de connexion routeur invalide : valeurs supportées "mtls-relay", "gateway" ou "direct"',
+  }),
+});
+
 const ipv4Regex =
   /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const hostnameRegex =
@@ -65,6 +72,9 @@ export const createRouterSchema = z.object({
   lastSeenAt: z.date().nullable().optional().default(null),
   zoneIds: z.array(z.string().min(1)).default([]),
   credentialsEncrypted: z.string().min(1, 'Les identifiants chiffrés sont obligatoires'),
+  connectionMode: routerConnectionModeEnum.optional(),
+  agentId: z.string().trim().min(1).max(128).nullable().optional(),
+  allowDirectTcp: z.boolean().optional(),
   macAddress: z.string().max(32).nullable().optional().default(null),
   model: z.string().max(64).nullable().optional().default(null),
   uptimeSeconds: z.number().int().nonnegative().nullable().optional().default(null),
@@ -91,6 +101,9 @@ export const createRouterInputSchema = z
     credentials: routerCredentialsInputSchema.optional(),
     username: z.string().trim().min(1).max(64).optional(),
     password: z.string().min(1).max(128).optional(),
+    connectionMode: routerConnectionModeEnum.optional(),
+    agentId: z.string().trim().min(1).max(128).nullable().optional(),
+    allowDirectTcp: z.boolean().optional(),
     macAddress: z.string().trim().max(32).nullable().optional().default(null),
     model: z.string().trim().max(64).nullable().optional().default(null),
     notes: z.string().trim().max(500).nullable().optional().default(null),
@@ -105,6 +118,29 @@ export const createRouterInputSchema = z
       message:
         'Les identifiants d\'administration du routeur (credentials: { username, password } ou username + password) sont obligatoires',
       path: ['credentials'],
+    }
+  )
+  .refine(
+    (data) => !(data.connectionMode === 'mtls-relay' && data.allowDirectTcp === true),
+    {
+      message:
+        'Un routeur en mode "mtls-relay" ne peut pas activer allowDirectTcp=true (aucun repli TCP direct autorisé)',
+      path: ['allowDirectTcp'],
+    }
+  )
+  .refine(
+    (data) => !(data.connectionMode === 'gateway' && data.allowDirectTcp === true),
+    {
+      message:
+        'Un routeur en mode "gateway" ne peut pas activer allowDirectTcp=true (aucun repli TCP direct autorisé)',
+      path: ['allowDirectTcp'],
+    }
+  )
+  .refine(
+    (data) => !(data.connectionMode === 'direct' && data.allowDirectTcp === false),
+    {
+      message: 'Configuration contradictoire : connectionMode="direct" incompatible avec allowDirectTcp=false',
+      path: ['allowDirectTcp'],
     }
   );
 
@@ -124,6 +160,9 @@ export const updateRouterInputSchema = z
     credentials: routerCredentialsInputSchema.optional(),
     username: z.string().trim().min(1).max(64).optional(),
     password: z.string().min(1).max(128).optional(),
+    connectionMode: routerConnectionModeEnum.optional(),
+    agentId: z.string().trim().min(1).max(128).nullable().optional(),
+    allowDirectTcp: z.boolean().optional(),
     macAddress: z.string().trim().max(32).nullable().optional(),
     model: z.string().trim().max(64).nullable().optional(),
     notes: z.string().trim().max(500).nullable().optional(),
@@ -139,6 +178,29 @@ export const updateRouterInputSchema = z
       message:
         'Pour modifier les identifiants du routeur, le nom d\'utilisateur (username) et le mot de passe (password) doivent être fournis ensemble',
       path: ['credentials'],
+    }
+  )
+  .refine(
+    (data) => !(data.connectionMode === 'mtls-relay' && data.allowDirectTcp === true),
+    {
+      message:
+        'Un routeur en mode "mtls-relay" ne peut pas activer allowDirectTcp=true (aucun repli TCP direct autorisé)',
+      path: ['allowDirectTcp'],
+    }
+  )
+  .refine(
+    (data) => !(data.connectionMode === 'gateway' && data.allowDirectTcp === true),
+    {
+      message:
+        'Un routeur en mode "gateway" ne peut pas activer allowDirectTcp=true (aucun repli TCP direct autorisé)',
+      path: ['allowDirectTcp'],
+    }
+  )
+  .refine(
+    (data) => !(data.connectionMode === 'direct' && data.allowDirectTcp === false),
+    {
+      message: 'Configuration contradictoire : connectionMode="direct" incompatible avec allowDirectTcp=false',
+      path: ['allowDirectTcp'],
     }
   );
 

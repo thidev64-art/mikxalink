@@ -17,8 +17,7 @@ import {
 } from '../repositories/firestore';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
-import { IMikrotikClientFactory } from '../network/mikrotik';
-import { getDefaultMikrotikFactory } from './router.routes';
+import { IMikrotikClientFactory, getDefaultMikrotikClientFactory } from '../network/mikrotik';
 
 const routerIdParamSchema = z.object({
   routerId: z.string().trim().min(1, 'routerId est obligatoire'),
@@ -52,7 +51,7 @@ export const createCaptivePortalRouter = (
 ): Router => {
   const router = Router();
 
-  const mikrotikFactory = customMikrotikFactory || getDefaultMikrotikFactory();
+  const mikrotikFactory = customMikrotikFactory || getDefaultMikrotikClientFactory();
   const routerRepo = new FirestoreRouterRepository();
   const zoneRepo = new FirestoreWifiZoneRepository();
   const auditLogRepo = new FirestoreAuditLogRepository();

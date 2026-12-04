@@ -1,6 +1,6 @@
 [
   {
-    "routerId": "rtr-230a61aeaabe413b",
+    "routerId": "RTR-230a61aeaabe413b",
     "vpnIp": "10.200.1.10",
     "port": 8728,
     "authorizedCertCNs": [

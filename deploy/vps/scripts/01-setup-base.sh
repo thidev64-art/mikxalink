@@ -9,7 +9,7 @@ echo "==> [1/6] Mise à jour des dépôts et paquets Debian 12..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get upgrade -y
-apt-get install -y curl wget git ufw nftables build-essential cmake pkg-config \
+apt-get install -y curl wget git nftables build-essential cmake pkg-config \
     libssl-dev libpcre3-dev zlib1g-dev libnl-3-dev libnl-genl-3-dev ca-certificates \
     socat jq logrotate htop
 

@@ -955,6 +955,15 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
     });
   }
 
+  private isDirectFtpAllowed(): boolean {
+    if (this.config.ftpPort === -1) return false;
+    // En mode mTLS-relay ou gateway, toute ouverture TCP directe vers l'IP privée du routeur (port 21 / PASV) est strictement interdite
+    if (this.config.connectionMode === 'mtls-relay' || this.config.connectionMode === 'gateway') {
+      return false;
+    }
+    return true;
+  }
+
   async readHotspotFile(
     filePath: string,
     options?: { hotspotDirectory?: string; maxSizeBytes?: number }
@@ -1007,8 +1016,8 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       if (expectedSizeBytes === 0) {
         contentBuffer = Buffer.alloc(0);
       } else {
-        // 1. Tenter la lecture via le service FTP natif RouterOS (port 21) si non explicitement désactivé
-        if (this.config.ftpPort !== -1) {
+        // 1. Tenter la lecture via le service FTP natif RouterOS (port 21) uniquement si autorisé (jamais en TCP direct sur mode mtls-relay/gateway)
+        if (this.isDirectFtpAllowed()) {
           try {
             contentBuffer = await MikrotikFtpTransport.downloadFile(
               {
@@ -1041,8 +1050,14 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         (!contentBuffer || contentBuffer.length < expectedSizeBytes) &&
         expectedSizeBytes > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES
       ) {
+        const transportLimitationDetail =
+          this.config.connectionMode === 'mtls-relay'
+            ? 'le transfert FTP (port 21 / PASV) n\'est pas encore relayé à travers le tunnel SSTP/mTLS et aucun accès TCP direct n\'est autorisé'
+            : this.config.connectionMode === 'gateway'
+              ? 'le transfert FTP (port 21 / PASV) n\'est pas supporté via l\'agent passerelle et aucun accès TCP direct n\'est autorisé'
+              : 'le service FTP MikroTik (port 21) n\'a pas pu répondre';
         throw new BadRequestError(
-          `Limitation de récupération MikroTik : le fichier "${resolved.relativePath}" (${expectedSizeBytes} octets) dépasse la limite directe de l'API RouterOS v6 (${ROUTEROS_V6_API_CONTENT_LIMIT_BYTES} octets) et le service FTP MikroTik (port 21) n'a pas pu répondre.`
+          `Limitation de récupération MikroTik : le fichier "${resolved.relativePath}" (${expectedSizeBytes} octets) dépasse la limite directe de l'API RouterOS v6 (${ROUTEROS_V6_API_CONTENT_LIMIT_BYTES} octets) et ${transportLimitationDetail}.`
         );
       }
 
@@ -1098,8 +1113,8 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
 
       const sha256 = crypto.createHash('sha256').update(contentBuffer).digest('hex');
 
-      // 1. Voie privilégiée compatible RouterOS v6 et v7 (texte + binaire + > 4095 octets) : FTP natif RouterOS
-      if (this.config.ftpPort !== -1) {
+      // 1. Voie privilégiée compatible RouterOS v6 et v7 (texte + binaire + > 4095 octets) : FTP natif RouterOS (uniquement hors mode mtls-relay / gateway)
+      if (this.isDirectFtpAllowed()) {
         try {
           await MikrotikFtpTransport.uploadFile(
             {
@@ -1137,9 +1152,16 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       }
 
       // 2. Repli contrôlé via API binaire RouterOS (/file/set ou /file/add sur v7)
+      const ftpUnavailableReason =
+        this.config.connectionMode === 'mtls-relay'
+          ? 'le transfert FTP (port 21 / PASV) n\'est pas encore pris en charge par le relais mTLS (port 8728 uniquement) et le TCP direct est interdit'
+          : this.config.connectionMode === 'gateway'
+            ? 'le transfert FTP (port 21 / PASV) n\'est pas pris en charge par l\'agent passerelle et le TCP direct est interdit'
+            : 'le service FTP MikroTik (port 21) est requis';
+
       if (classified.isBinary) {
         throw new BadRequestError(
-          `Le fichier binaire "${resolved.relativePath}" ne peut pas être transféré sans le service FTP MikroTik (port 21).`
+          `Le fichier binaire "${resolved.relativePath}" ne peut pas être transféré par API RouterOS seule : ${ftpUnavailableReason}.`
         );
       }
 
@@ -1157,7 +1179,7 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       if (existingRow && existingRow['.id']) {
         if (rosVersion === 'v6' && contentBuffer.length > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES) {
           throw new BadRequestError(
-            `Limitation RouterOS v6 : le fichier "${resolved.relativePath}" (${contentBuffer.length} octets) dépasse ${ROUTEROS_V6_API_CONTENT_LIMIT_BYTES} octets et requiert FTP (port 21).`
+            `Limitation RouterOS v6 : le fichier "${resolved.relativePath}" (${contentBuffer.length} octets) dépasse ${ROUTEROS_V6_API_CONTENT_LIMIT_BYTES} octets ; ${ftpUnavailableReason}.`
           );
         }
 
@@ -1193,7 +1215,7 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       }
 
       throw new BadRequestError(
-        `RouterOS v6 ne permet pas la création du nouveau fichier "${resolved.relativePath}" par API binaire seule ; le service FTP MikroTik (port 21) est requis.`
+        `RouterOS v6 ne permet pas la création du nouveau fichier "${resolved.relativePath}" par API binaire seule ; ${ftpUnavailableReason}.`
       );
     });
   }

@@ -11,7 +11,7 @@ import { SimulatedPaymentGateway } from '../services/gateways/simulated-payment.
 import { MoneyFusionPaymentGateway } from '../services/gateways/moneyfusion-payment.gateway';
 import { IPaymentGateway } from '../services/interfaces/payment-gateway.interface';
 import { env, isPaymentTestModeEnabled, isProductionEnvironment } from '../config/env';
-import { IMikrotikClientFactory, RouterOSBinaryClientFactory } from '../network/mikrotik';
+import { IMikrotikClientFactory, getDefaultMikrotikClientFactory } from '../network/mikrotik';
 import { FirestoreTransactionRunner } from '../repositories/firestore/transaction-runner';
 import {
   FirestorePlanRepository,
@@ -69,7 +69,7 @@ const defaultSaleRepo = new FirestoreSaleRepository();
 const defaultVendorRepo = new FirestoreVendorRepository();
 const defaultPosRepo = new FirestorePointOfSaleRepository();
 const defaultTransactionRunner = new FirestoreTransactionRunner();
-const defaultMikrotikFactory = new RouterOSBinaryClientFactory();
+const defaultMikrotikFactory = getDefaultMikrotikClientFactory();
 
 export const defaultTicketService = new TicketService(
   defaultTicketRepo,

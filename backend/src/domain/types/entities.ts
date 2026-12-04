@@ -15,6 +15,7 @@ import {
 // -------------------------------------------------------------
 export type RouterStatus = 'online' | 'offline' | 'unreachable' | 'maintenance' | 'archived';
 export type RouterOSVersion = 'v6' | 'v7';
+export type RouterConnectionMode = 'mtls-relay' | 'gateway' | 'direct';
 
 export interface RouterEntity extends BaseDomainEntity {
   name: string;
@@ -25,6 +26,9 @@ export interface RouterEntity extends BaseDomainEntity {
   lastSeenAt: Date | null;
   zoneIds: string[];
   credentialsEncrypted: string;
+  connectionMode?: RouterConnectionMode;
+  agentId?: string | null;
+  allowDirectTcp?: boolean;
   macAddress: string | null;
   model: string | null;
   uptimeSeconds: number | null;

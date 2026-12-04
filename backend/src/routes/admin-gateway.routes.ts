@@ -5,6 +5,7 @@ import { GatewayConnectionManager } from '../services/gateway-connection-manager
 import { FirestoreGatewayAgentRepository } from '../repositories/firestore/gateway-agent.repository';
 import { FirestoreRouterRepository } from '../repositories/firestore/router.repository';
 import { requireAuth, requireRole } from '../middlewares/auth';
+import { getDefaultGatewayConnectionManager } from '../network/mikrotik';
 
 export const createAdminGatewayRouter = (
   customProvisioningService?: GatewayProvisioningService,
@@ -24,6 +25,8 @@ export const createAdminGatewayRouter = (
     customConnectionManager,
     () => {
       if (customConnectionManager) return customConnectionManager;
+      const registered = getDefaultGatewayConnectionManager();
+      if (registered) return registered;
       try {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         return require('../server').defaultGatewayConnectionManager;

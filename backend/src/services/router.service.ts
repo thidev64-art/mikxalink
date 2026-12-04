@@ -47,6 +47,7 @@ import {
   MikrotikInterfaceTraffic,
   MikrotikLiveMonitoringOverview,
   MikrotikActiveSession,
+  buildMikrotikConnectionConfig,
 } from '../network/mikrotik';
 import {
   MikrotikWalledGardenService,
@@ -226,6 +227,13 @@ export class RouterService {
           lastSeenAt: null,
           zoneIds: Array.from(new Set(validated.zoneIds)),
           credentialsEncrypted,
+          ...(validated.connectionMode !== undefined
+            ? { connectionMode: validated.connectionMode }
+            : {}),
+          ...(validated.agentId !== undefined ? { agentId: validated.agentId } : {}),
+          ...(validated.allowDirectTcp !== undefined
+            ? { allowDirectTcp: validated.allowDirectTcp }
+            : {}),
           macAddress: validated.macAddress ?? null,
           model: validated.model ?? null,
           uptimeSeconds: null,
@@ -409,6 +417,44 @@ export class RouterService {
     if (validated.model !== undefined) updatePayload.model = validated.model;
     if (validated.notes !== undefined) updatePayload.notes = validated.notes;
 
+    const effectiveConnectionMode =
+      validated.connectionMode !== undefined ? validated.connectionMode : existing.connectionMode;
+    const effectiveAllowDirectTcp =
+      validated.allowDirectTcp !== undefined
+        ? validated.allowDirectTcp
+        : validated.connectionMode === 'mtls-relay' || validated.connectionMode === 'gateway'
+          ? false
+          : existing.allowDirectTcp;
+
+    if (
+      (effectiveConnectionMode === 'mtls-relay' || effectiveConnectionMode === 'gateway') &&
+      effectiveAllowDirectTcp === true
+    ) {
+      throw new BadRequestError(
+        `Configuration incohérente : impossible d'activer allowDirectTcp=true pour un routeur en mode "${effectiveConnectionMode}"`
+      );
+    }
+    if (effectiveConnectionMode === 'direct' && effectiveAllowDirectTcp === false) {
+      throw new BadRequestError(
+        'Configuration incohérente : impossible de désactiver allowDirectTcp sur un routeur en mode "direct"'
+      );
+    }
+
+    if (validated.connectionMode !== undefined) {
+      updatePayload.connectionMode = validated.connectionMode;
+      if (
+        (validated.connectionMode === 'mtls-relay' || validated.connectionMode === 'gateway') &&
+        existing.allowDirectTcp === true &&
+        validated.allowDirectTcp === undefined
+      ) {
+        updatePayload.allowDirectTcp = false;
+      }
+    }
+    if (validated.agentId !== undefined) updatePayload.agentId = validated.agentId;
+    if (validated.allowDirectTcp !== undefined) {
+      updatePayload.allowDirectTcp = validated.allowDirectTcp;
+    }
+
     let credentialsRotated = false;
     if (validated.credentials || (validated.username && validated.password)) {
       const creds = validated.credentials || {
@@ -479,14 +525,9 @@ export class RouterService {
       this.masterKeyHexOverride
     );
 
-    const client = this.mikrotikClientFactory.createClient({
-      routerId: router.id,
-      host: router.ipAddress,
-      port: router.apiPort,
-      username: decryptedCredentials.username,
-      password: decryptedCredentials.password,
-      expectedRosVersion: router.rosVersion,
-    });
+    const client = this.mikrotikClientFactory.createClient(
+      buildMikrotikConnectionConfig(router, decryptedCredentials)
+    );
 
     try {
       const result = await client.testConnection();
@@ -575,14 +616,9 @@ export class RouterService {
       this.masterKeyHexOverride
     );
 
-    return this.mikrotikClientFactory.createClient({
-      routerId: router.id,
-      host: router.ipAddress,
-      port: router.apiPort,
-      username: decryptedCredentials.username,
-      password: decryptedCredentials.password,
-      expectedRosVersion: router.rosVersion,
-    });
+    return this.mikrotikClientFactory.createClient(
+      buildMikrotikConnectionConfig(router, decryptedCredentials)
+    );
   }
 
   /**

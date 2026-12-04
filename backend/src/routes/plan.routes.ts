@@ -8,13 +8,23 @@ import {
   FirestoreRouterRepository,
   FirestoreWifiZoneRepository,
 } from '../repositories/firestore';
-import { RouterOSBinaryClientFactory } from '../network/mikrotik';
+import {
+  IRouterRepository,
+  IWifiZoneRepository,
+} from '../repositories/interfaces/repository.interfaces';
+import { IMikrotikClientFactory, getDefaultMikrotikClientFactory } from '../network/mikrotik';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
 import { createPlanSchema, updatePlanSchema } from '../domain/schemas/plan.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
 
-export const createPlanRouter = (customService?: PlanService): Router => {
+export const createPlanRouter = (
+  customService?: PlanService,
+  _customVendorRepo?: unknown,
+  customRouterRepo?: IRouterRepository,
+  customZoneRepo?: IWifiZoneRepository,
+  customMikrotikFactory?: IMikrotikClientFactory
+): Router => {
   const router = Router();
 
   const planService =
@@ -23,9 +33,9 @@ export const createPlanRouter = (customService?: PlanService): Router => {
       new FirestorePlanRepository(),
       new FirestoreAuditLogRepository(),
       new FirestoreUniqueLockRepository(),
-      new FirestoreRouterRepository(),
-      new FirestoreWifiZoneRepository(),
-      new RouterOSBinaryClientFactory()
+      customRouterRepo || new FirestoreRouterRepository(),
+      customZoneRepo || new FirestoreWifiZoneRepository(),
+      customMikrotikFactory || getDefaultMikrotikClientFactory()
     );
 
   const controller = new PlanController(planService);

@@ -58,13 +58,27 @@ sudo bash 03-install-nftables.sh
 ## 4. Génération des Certificats TLS
 
 ### A. Certificat Public SSTP Let's Encrypt (Port 443)
+> **Important (Pare-feu nftables)** : `nftables.conf` n'ouvre pas le port TCP 80. Utilisez de préférence un challenge **DNS-01** (`--manual --preferred-challenges dns` ou plugin registrar Cloudflare/OVH) afin de ne jamais ouvrir le port 80 ; si vous utilisez `--standalone` (HTTP-01), une ouverture temporaire du port 80 pendant l'émission/le renouvellement est indispensable.
+
 ```bash
 apt-get install -y certbot
-certbot certonly --standalone -d vpn.tikwifi.com --key-type rsa --rsa-key-size 2048 --register-unsafely-without-email --agree-tos
+# Option recommandée sans port 80 : DNS-01 (adapter au plugin registrar)
+# ou HTTP-01 temporaire si port 80 ouvert le temps du challenge :
+certbot certonly --standalone -d vpn.tikwifi.com --key-type rsa --rsa-key-size 2048 --agree-tos -m admin@tikwifi.com
 
 # Hook de renouvellement
 cp /root/tikwifi-deploy/deploy/vps/scripts/certbot-renew-hook.sh /etc/letsencrypt/renewal-hooks/post/
 chmod +x /etc/letsencrypt/renewal-hooks/post/certbot-renew-hook.sh
+```
+
+### A bis. Import du Certificat Racine ISRG Root X1 sur MikroTik RouterOS 6.49.6 (Obligatoire)
+RouterOS 6.49.6 ne contient pas d'autorité racine préinstallée. Avant d'activer `sstp-out1` avec `verify-server-certificate=yes`, importer `isrgrootx1.pem` (Let's Encrypt) sur THIBDEV :
+```routeros
+# 1. Télécharger isrgrootx1.pem sur le poste d'administration depuis https://letsencrypt.org/certs/isrgrootx1.pem
+#    et le transférer sur le routeur (WinBox / SCP / SFTP / FTP local), puis exécuter :
+/certificate import file-name=isrgrootx1.pem passphrase=""
+/certificate print detail where name~"isrg"
+# Vérifier que le drapeau "T" (Trusted) est présent et que l'horloge NTP (/system clock print) est à l'heure.
 ```
 
 ### B. Certificats Privés mTLS (Port 8443)
@@ -78,10 +92,14 @@ sudo bash generate-mtls-certs.sh /etc/tikwifi/certs
 ## 5. Configuration et Démarrage des Services
 
 ```bash
-# Déploiement de la configuration ACCEL-PPP
+# Déploiement de la configuration et du service systemd ACCEL-PPP
 cp /root/tikwifi-deploy/deploy/vps/config/accel-ppp.conf /etc/accel-ppp.conf
 cp /root/tikwifi-deploy/deploy/vps/config/chap-secrets.template /etc/ppp/chap-secrets
 chmod 600 /etc/ppp/chap-secrets
+if [ ! -f /lib/systemd/system/accel-ppp.service ] && [ ! -f /etc/systemd/system/accel-ppp.service ]; then
+  cp /root/tikwifi-deploy/deploy/vps/config/accel-ppp.service /etc/systemd/system/accel-ppp.service
+  systemctl daemon-reload
+fi
 
 # Démarrage d'ACCEL-PPP
 systemctl enable accel-ppp

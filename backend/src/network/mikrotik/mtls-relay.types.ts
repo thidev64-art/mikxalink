@@ -11,6 +11,23 @@ export interface AuthorizedRouterConfig {
   isRevoked: boolean;
 }
 
+export interface RelayRegistryStructuredFile {
+  routers: AuthorizedRouterConfig[];
+  revokedCertificates?: string[];
+}
+
+export type RelayRegistryFilePayload = AuthorizedRouterConfig[] | RelayRegistryStructuredFile;
+
+export interface RelayRegistryReloadReport {
+  totalRouters: number;
+  added: string[];
+  updated: string[];
+  removed: string[];
+  revoked: string[];
+  terminatedSessions: number;
+  abortedPendingConnections: number;
+}
+
 export interface RelayHandshakeRequest {
   action: 'connect';
   routerId: string;
@@ -42,10 +59,11 @@ export interface MtlsRelayServerOptions {
   ca: Buffer | string;
   cert: Buffer | string;
   key: Buffer | string;
+  authorizedRouters?: AuthorizedRouterConfig[];
+  revokedCertificates?: string[];
   maxConcurrentConnections?: number;
   maxConnectionsPerRouter?: number;
   handshakeTimeoutMs?: number;
   connectTimeoutMs?: number;
   idleTimeoutMs?: number;
 }
-

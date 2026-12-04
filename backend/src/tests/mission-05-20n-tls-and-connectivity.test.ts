@@ -81,9 +81,11 @@ tcp=127.0.0.1:2001
   it('2. Garantit que le relais mTLS refuse systématiquement un routeur non enregistré ou arbitraire', async () => {
     const routers: AuthorizedRouterConfig[] = [
       {
-        routerId: 'rtr-230a61aeaabe413b',
+        routerId: 'RTR-230a61aeaabe413b',
         vpnIp: '10.200.1.10',
         port: 8728,
+        authorizedCertCNs: ['TikWiFi Backend Staging', 'TikWiFi Backend Production'],
+        isRevoked: false,
       },
     ];
 
@@ -96,10 +98,11 @@ tcp=127.0.0.1:2001
       authorizedRouters: routers,
     });
 
-    // Le registre interne ne contient que le routeur déclaré
-    expect(routers).toHaveLength(1);
-    expect(routers[0].vpnIp).toBe('10.200.1.10');
-    expect(routers[0].port).toBe(8728);
+    // Le registre interne ne contient que le routeur déclaré (casse exacte préservée)
+    expect(relayServer.getRegisteredRouters()).toHaveLength(1);
+    expect(relayServer.getRouterConfig('RTR-230a61aeaabe413b')?.vpnIp).toBe('10.200.1.10');
+    expect(relayServer.getRouterConfig('RTR-230a61aeaabe413b')?.port).toBe(8728);
+    expect(relayServer.getRouterConfig('RTR-ARBITRAIRE')).toBeUndefined();
   });
 
   // 3. Validation de la chaîne de chiffrement avec @SECLEVEL=1 et doubles suites PFS/non-PFS

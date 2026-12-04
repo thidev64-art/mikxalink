@@ -40,6 +40,7 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
   private isAuthenticated = false;
   private isExecuting = false;
   private isRelayHandshakeDone = false;
+  private isClosingIntentionally = false;
 
   private sentenceResolver: ((sentences: RouterOSRawSentence[]) => void) | null = null;
   private sentenceRejecter: ((error: Error) => void) | null = null;
@@ -62,6 +63,7 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
       throw new MikrotikUnreachableError('Identifiant unique de routeur (routerId) obligatoire pour le transport mTLS');
     }
 
+    this.isClosingIntentionally = false;
     // Étape 1 : Établissement du canal mTLS et négociation initiale avec le relais
     await this.establishMtlsSession(routerId, timeout);
 
@@ -199,6 +201,10 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
         socket.on('close', () => {
           this.isConnected = false;
           this.isAuthenticated = false;
+          this.isRelayHandshakeDone = false;
+          if (this.isClosingIntentionally) {
+            return;
+          }
           const closeErr = new MikrotikUnreachableError('Connexion fermée par le relais mTLS');
           if (!isResolved) {
             isResolved = true;
@@ -500,18 +506,22 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
 
   private closeSocket(): void {
     if (this.socket) {
+      const sock = this.socket;
+      this.socket = null;
       try {
-        this.socket.destroy();
+        sock.removeAllListeners();
+        sock.destroy();
       } catch {
         // Ignorer
       }
-      this.socket = null;
     }
     this.isConnected = false;
     this.isAuthenticated = false;
+    this.isRelayHandshakeDone = false;
   }
 
   async close(): Promise<void> {
+    this.isClosingIntentionally = true;
     this.clearPendingCommand();
     this.closeSocket();
     this.incomingBuffer = Buffer.alloc(0);

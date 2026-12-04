@@ -7,6 +7,7 @@ export * from './node-net-routeros.transport';
 export * from './mikrotik-ftp.transport';
 export * from './gateway-agent-routeros.transport';
 export * from './delegating-mikrotik-client.factory';
+export * from './mikrotik-client-factory.provider';
 export * from './mtls-relay.types';
 export * from './mtls-relay.server';
 export * from './mtls-relay-routeros.transport';

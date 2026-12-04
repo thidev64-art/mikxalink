@@ -4,6 +4,7 @@ import {
   AuthorizedRouterConfig,
   MtlsRelayServerOptions,
   RelayHandshakeResponse,
+  RelayRegistryReloadReport,
 } from './mtls-relay.types';
 
 interface ActiveRelaySession {
@@ -22,6 +23,96 @@ interface PendingConnection {
   routerSocket: net.Socket;
   clientCN: string;
   clientFingerprint: string;
+  connectTimer: NodeJS.Timeout | null;
+}
+
+function normalizeFingerprint(value: string): string {
+  return value.trim().toUpperCase();
+}
+
+function cloneRouterConfig(router: AuthorizedRouterConfig): AuthorizedRouterConfig {
+  return {
+    routerId: router.routerId,
+    vpnIp: router.vpnIp,
+    port: router.port,
+    authorizedCertCNs: [...router.authorizedCertCNs],
+    ...(router.authorizedCertFingerprints !== undefined
+      ? { authorizedCertFingerprints: [...router.authorizedCertFingerprints] }
+      : {}),
+    isRevoked: Boolean(router.isRevoked),
+  };
+}
+
+function validateRouterConfig(router: AuthorizedRouterConfig): AuthorizedRouterConfig {
+  if (!router || typeof router !== 'object') {
+    throw new Error('Entrée de registre routeur invalide (objet attendu)');
+  }
+
+  if (typeof router.routerId !== 'string' || router.routerId.trim().length === 0) {
+    throw new Error('Champ "routerId" obligatoire et non vide dans le registre mTLS');
+  }
+  // Respect strict de la casse existante (ex: RTR-230a61aeaabe413b) sans aucune normalisation de casse
+  const exactRouterId = router.routerId.trim();
+
+  if (typeof router.vpnIp !== 'string' || router.vpnIp.trim().length === 0) {
+    throw new Error(`Champ "vpnIp" invalide pour le routeur "${exactRouterId}"`);
+  }
+
+  if (!Number.isInteger(router.port) || router.port < 1 || router.port > 65535) {
+    throw new Error(`Champ "port" invalide pour le routeur "${exactRouterId}" (1..65535 attendu)`);
+  }
+
+  if (
+    !Array.isArray(router.authorizedCertCNs) ||
+    !router.authorizedCertCNs.every((cn) => typeof cn === 'string' && cn.trim().length > 0)
+  ) {
+    throw new Error(
+      `Champ "authorizedCertCNs" invalide pour le routeur "${exactRouterId}" (tableau de chaînes non vides attendu)`
+    );
+  }
+
+  if (
+    router.authorizedCertFingerprints !== undefined &&
+    (!Array.isArray(router.authorizedCertFingerprints) ||
+      !router.authorizedCertFingerprints.every((fp) => typeof fp === 'string' && fp.trim().length > 0))
+  ) {
+    throw new Error(
+      `Champ "authorizedCertFingerprints" invalide pour le routeur "${exactRouterId}"`
+    );
+  }
+
+  if (typeof router.isRevoked !== 'boolean') {
+    throw new Error(`Champ "isRevoked" booléen obligatoire pour le routeur "${exactRouterId}"`);
+  }
+
+  return cloneRouterConfig({
+    ...router,
+    routerId: exactRouterId,
+    vpnIp: router.vpnIp.trim(),
+    authorizedCertCNs: router.authorizedCertCNs.map((cn) => cn.trim()),
+    authorizedCertFingerprints: router.authorizedCertFingerprints?.map((fp) =>
+      normalizeFingerprint(fp)
+    ),
+  });
+}
+
+function areRouterConfigsEqual(a: AuthorizedRouterConfig, b: AuthorizedRouterConfig): boolean {
+  if (a.routerId !== b.routerId || a.vpnIp !== b.vpnIp || a.port !== b.port || a.isRevoked !== b.isRevoked) {
+    return false;
+  }
+  if (a.authorizedCertCNs.length !== b.authorizedCertCNs.length) {
+    return false;
+  }
+  for (let i = 0; i < a.authorizedCertCNs.length; i++) {
+    if (a.authorizedCertCNs[i] !== b.authorizedCertCNs[i]) return false;
+  }
+  const fpA = a.authorizedCertFingerprints || [];
+  const fpB = b.authorizedCertFingerprints || [];
+  if (fpA.length !== fpB.length) return false;
+  for (let i = 0; i < fpA.length; i++) {
+    if (normalizeFingerprint(fpA[i]) !== normalizeFingerprint(fpB[i])) return false;
+  }
+  return true;
 }
 
 export class TikWiFiMtlsRelayServer {
@@ -44,10 +135,221 @@ export class TikWiFiMtlsRelayServer {
     this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 3000;
     this.connectTimeoutMs = options.connectTimeoutMs ?? 3000;
     this.idleTimeoutMs = options.idleTimeoutMs ?? 30000;
+
+    if (options.authorizedRouters && options.authorizedRouters.length > 0) {
+      for (const router of options.authorizedRouters) {
+        this.registerRouter(router);
+      }
+    }
+
+    if (options.revokedCertificates && options.revokedCertificates.length > 0) {
+      for (const certId of options.revokedCertificates) {
+        if (typeof certId === 'string' && certId.trim().length > 0) {
+          this.revokedCertificates.add(certId.trim());
+        }
+      }
+    }
   }
 
   public registerRouter(router: AuthorizedRouterConfig): void {
-    this.routerRegistry.set(router.routerId, { ...router });
+    const validated = validateRouterConfig(router);
+    this.routerRegistry.set(validated.routerId, validated);
+
+    if (validated.isRevoked) {
+      this.abortPendingForRouter(
+        validated.routerId,
+        'ROUTER_REVOKED',
+        `L'accès au routeur "${validated.routerId}" est révoqué`
+      );
+      this.terminateSessionsForRouter(validated.routerId, 'ROUTER_REVOKED');
+    }
+  }
+
+  public removeRouter(routerId: string): boolean {
+    const exactId = routerId.trim();
+    const existed = this.routerRegistry.delete(exactId);
+
+    this.abortPendingForRouter(
+      exactId,
+      'ROUTER_NOT_FOUND',
+      `Le routeur "${exactId}" a été retiré du registre de gestion`
+    );
+    this.terminateSessionsForRouter(exactId, 'ROUTER_REMOVED');
+
+    return existed;
+  }
+
+  public getRegisteredRouters(): AuthorizedRouterConfig[] {
+    return Array.from(this.routerRegistry.values()).map(cloneRouterConfig);
+  }
+
+  public getRouterConfig(routerId: string): AuthorizedRouterConfig | undefined {
+    const entry = this.routerRegistry.get(routerId);
+    return entry ? cloneRouterConfig(entry) : undefined;
+  }
+
+  public getRevokedCertificates(): string[] {
+    return Array.from(this.revokedCertificates.values());
+  }
+
+  /**
+   * Recharge atomiquement le registre complet des routeurs autorisés (ex: signal SIGHUP).
+   * - Valide l'ensemble avant toute mutation (fail-closed : un fichier invalide ne corrompt pas l'état actif).
+   * - Supprime les routeurs retirés et ferme immédiatement leurs sessions/connexions en cours.
+   * - Applique les révocations et ferme immédiatement les sessions concernées.
+   * - Coupe les sessions dont le certificat ou la cible VPN n'est plus conforme après modification.
+   * - Respecte strictement la casse des routerId (aucune normalisation en minuscules).
+   */
+  public reloadRegistry(
+    routers: AuthorizedRouterConfig[],
+    revokedCertificates?: string[]
+  ): RelayRegistryReloadReport {
+    if (!Array.isArray(routers)) {
+      throw new Error('Le registre des routeurs à recharger doit être un tableau');
+    }
+
+    const validatedNextMap = new Map<string, AuthorizedRouterConfig>();
+    for (const rawRouter of routers) {
+      const validated = validateRouterConfig(rawRouter);
+      if (validatedNextMap.has(validated.routerId)) {
+        throw new Error(`Doublon détecté dans le registre mTLS pour le routeur "${validated.routerId}"`);
+      }
+      validatedNextMap.set(validated.routerId, validated);
+    }
+
+    let validatedRevokedCerts: Set<string> | null = null;
+    if (revokedCertificates !== undefined) {
+      if (
+        !Array.isArray(revokedCertificates) ||
+        !revokedCertificates.every((c) => typeof c === 'string' && c.trim().length > 0)
+      ) {
+        throw new Error('La liste revokedCertificates doit être un tableau de chaînes non vides');
+      }
+      validatedRevokedCerts = new Set(revokedCertificates.map((c) => c.trim()));
+    }
+
+    const added: string[] = [];
+    const updated: string[] = [];
+    const removed: string[] = [];
+    const revoked: string[] = [];
+    let terminatedSessions = 0;
+    let abortedPendingConnections = 0;
+
+    // 1. Suppression des routeurs absents du nouveau registre
+    for (const existingId of Array.from(this.routerRegistry.keys())) {
+      if (!validatedNextMap.has(existingId)) {
+        this.routerRegistry.delete(existingId);
+        removed.push(existingId);
+        abortedPendingConnections += this.abortPendingForRouter(
+          existingId,
+          'ROUTER_NOT_FOUND',
+          `Le routeur "${existingId}" a été retiré du registre`
+        );
+        terminatedSessions += this.terminateSessionsForRouter(existingId, 'ROUTER_REMOVED');
+      }
+    }
+
+    // 2. Ajout, mise à jour et révocation des routeurs présents
+    for (const [routerId, nextConfig] of validatedNextMap.entries()) {
+      const prevConfig = this.routerRegistry.get(routerId);
+      this.routerRegistry.set(routerId, nextConfig);
+
+      if (!prevConfig) {
+        added.push(routerId);
+      } else if (!areRouterConfigsEqual(prevConfig, nextConfig)) {
+        updated.push(routerId);
+      }
+
+      if (nextConfig.isRevoked) {
+        if (!prevConfig || !prevConfig.isRevoked) {
+          revoked.push(routerId);
+        }
+        abortedPendingConnections += this.abortPendingForRouter(
+          routerId,
+          'ROUTER_REVOKED',
+          `L'accès au routeur "${routerId}" a été révoqué`
+        );
+        terminatedSessions += this.terminateSessionsForRouter(routerId, 'ROUTER_REVOKED');
+        continue;
+      }
+
+      if (prevConfig && (prevConfig.vpnIp !== nextConfig.vpnIp || prevConfig.port !== nextConfig.port)) {
+        abortedPendingConnections += this.abortPendingForRouter(
+          routerId,
+          'ROUTER_UNREACHABLE',
+          `La cible VPN du routeur "${routerId}" a été modifiée lors du rechargement`
+        );
+        terminatedSessions += this.terminateSessionsForRouter(routerId, 'ROUTER_CONFIG_CHANGED');
+        continue;
+      }
+
+      // Vérifier que les sessions existantes/pending restent autorisées par la nouvelle ACL certificat
+      for (const pending of Array.from(this.pendingConnections)) {
+        if (
+          pending.routerId === routerId &&
+          !this.isCertificateAuthorizedForRouter(nextConfig, {
+            clientCN: pending.clientCN,
+            clientFingerprint: pending.clientFingerprint,
+          })
+        ) {
+          this.abortPendingConnection(pending, {
+            status: 'error',
+            code: 'CERTIFICATE_UNAUTHORIZED_FOR_ROUTER',
+            message: `Certificat client "${pending.clientCN}" non autorisé pour le routeur "${routerId}" après rechargement`,
+          });
+          abortedPendingConnections++;
+        }
+      }
+
+      for (const [sessionId, session] of Array.from(this.activeSessions.entries())) {
+        if (
+          session.routerId === routerId &&
+          !this.isCertificateAuthorizedForRouter(nextConfig, {
+            clientCN: session.clientCN,
+            clientFingerprint: session.clientFingerprint,
+          })
+        ) {
+          this.terminateSession(sessionId, 'CERTIFICATE_UNAUTHORIZED_AFTER_RELOAD');
+          terminatedSessions++;
+        }
+      }
+    }
+
+    // 3. Synchronisation de la liste des certificats révoqués si fournie
+    if (validatedRevokedCerts !== null) {
+      this.revokedCertificates.clear();
+      for (const certId of validatedRevokedCerts) {
+        this.revokedCertificates.add(certId);
+      }
+
+      for (const pending of Array.from(this.pendingConnections)) {
+        if (this.isCertificateRevoked(pending.clientCN, pending.clientFingerprint)) {
+          this.abortPendingConnection(pending, {
+            status: 'error',
+            code: 'CERTIFICATE_UNAUTHORIZED_FOR_ROUTER',
+            message: 'Certificat client révoqué',
+          });
+          abortedPendingConnections++;
+        }
+      }
+
+      for (const [sessionId, session] of Array.from(this.activeSessions.entries())) {
+        if (this.isCertificateRevoked(session.clientCN, session.clientFingerprint)) {
+          this.terminateSession(sessionId, 'CERTIFICATE_REVOKED');
+          terminatedSessions++;
+        }
+      }
+    }
+
+    return {
+      totalRouters: this.routerRegistry.size,
+      added,
+      updated,
+      removed,
+      revoked,
+      terminatedSessions,
+      abortedPendingConnections,
+    };
   }
 
   public revokeRouter(routerId: string): void {
@@ -57,55 +359,48 @@ export class TikWiFiMtlsRelayServer {
       this.routerRegistry.set(routerId, existing);
     }
     // Clôture immédiate de toutes les connexions en cours d'établissement (anti race-condition)
-    for (const pending of this.pendingConnections) {
-      if (pending.routerId === routerId) {
-        pending.routerSocket.destroy();
-        this.sendErrorAndClose(pending.clientSocket, {
-          status: 'error',
-          code: 'ROUTER_REVOKED',
-          message: `L'accès au routeur "${routerId}" a été révoqué pendant l'établissement de la connexion`,
-        });
-        this.pendingConnections.delete(pending);
-      }
-    }
+    this.abortPendingForRouter(
+      routerId,
+      'ROUTER_REVOKED',
+      `L'accès au routeur "${routerId}" a été révoqué pendant l'établissement de la connexion`
+    );
     // Clôture immédiate de toutes les sessions actives sur ce routeur révoqué
     this.terminateSessionsForRouter(routerId, 'ROUTER_REVOKED');
   }
 
   public revokeCertificate(cnOrFingerprint: string): void {
-    this.revokedCertificates.add(cnOrFingerprint);
+    const clean = cnOrFingerprint.trim();
+    if (!clean) return;
+    this.revokedCertificates.add(clean);
 
     // Clôture immédiate des connexions en cours d'établissement pour ce certificat
-    for (const pending of this.pendingConnections) {
-      if (pending.clientCN === cnOrFingerprint || pending.clientFingerprint === cnOrFingerprint) {
-        pending.routerSocket.destroy();
-        this.sendErrorAndClose(pending.clientSocket, {
+    for (const pending of Array.from(this.pendingConnections)) {
+      if (this.isCertificateRevoked(pending.clientCN, pending.clientFingerprint)) {
+        this.abortPendingConnection(pending, {
           status: 'error',
           code: 'CERTIFICATE_UNAUTHORIZED_FOR_ROUTER',
           message: 'Certificat client révoqué',
         });
-        this.pendingConnections.delete(pending);
       }
     }
 
     // Clôture immédiate des sessions actives utilisant ce certificat
-    for (const [id, session] of this.activeSessions.entries()) {
-      if (session.clientCN === cnOrFingerprint || session.clientFingerprint === cnOrFingerprint) {
-        session.clientSocket.destroy(new Error('Certificat client révoqué en cours de session'));
-        session.routerSocket.destroy(new Error('Certificat client révoqué en cours de session'));
-        this.activeSessions.delete(id);
+    for (const [id, session] of Array.from(this.activeSessions.entries())) {
+      if (this.isCertificateRevoked(session.clientCN, session.clientFingerprint)) {
+        this.terminateSession(id, 'CERTIFICATE_REVOKED');
       }
     }
   }
 
-  public terminateSessionsForRouter(routerId: string, reason = 'MANUAL_TERMINATION'): void {
-    for (const [id, session] of this.activeSessions.entries()) {
+  public terminateSessionsForRouter(routerId: string, reason = 'MANUAL_TERMINATION'): number {
+    let terminated = 0;
+    for (const [id, session] of Array.from(this.activeSessions.entries())) {
       if (session.routerId === routerId) {
-        session.clientSocket.destroy(new Error(`Session fermée : ${reason}`));
-        session.routerSocket.destroy(new Error(`Session fermée : ${reason}`));
-        this.activeSessions.delete(id);
+        this.terminateSession(id, reason);
+        terminated++;
       }
     }
+    return terminated;
   }
 
   public getActiveSessionsCount(): number {
@@ -136,23 +431,105 @@ export class TikWiFiMtlsRelayServer {
   }
 
   public async stop(): Promise<void> {
-    for (const pending of this.pendingConnections) {
+    for (const pending of Array.from(this.pendingConnections)) {
+      if (pending.connectTimer) {
+        clearTimeout(pending.connectTimer);
+        pending.connectTimer = null;
+      }
       pending.clientSocket.destroy();
       pending.routerSocket.destroy();
     }
     this.pendingConnections.clear();
 
-    for (const session of this.activeSessions.values()) {
+    for (const session of Array.from(this.activeSessions.values())) {
       session.clientSocket.destroy();
       session.routerSocket.destroy();
     }
     this.activeSessions.clear();
 
     if (this.server) {
-      return new Promise((resolve) => {
-        this.server!.close(() => resolve());
+      const serverToClose = this.server;
+      this.server = null;
+      await new Promise<void>((resolve) => {
+        serverToClose.close(() => resolve());
       });
     }
+  }
+
+  private isCertificateRevoked(clientCN: string, clientFingerprint: string): boolean {
+    if (this.revokedCertificates.has(clientCN)) {
+      return true;
+    }
+    if (!clientFingerprint) {
+      return false;
+    }
+    const normalizedFp = normalizeFingerprint(clientFingerprint);
+    for (const revokedEntry of this.revokedCertificates) {
+      if (normalizeFingerprint(revokedEntry) === normalizedFp) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private isCertificateAuthorizedForRouter(
+    router: AuthorizedRouterConfig,
+    certInfo: { clientCN: string; clientFingerprint: string }
+  ): boolean {
+    if (this.isCertificateRevoked(certInfo.clientCN, certInfo.clientFingerprint)) {
+      return false;
+    }
+
+    const hasCNs = Array.isArray(router.authorizedCertCNs) && router.authorizedCertCNs.length > 0;
+    const hasFingerprints =
+      Array.isArray(router.authorizedCertFingerprints) &&
+      router.authorizedCertFingerprints.length > 0;
+
+    if (!hasCNs && !hasFingerprints) {
+      return false;
+    }
+
+    const isCnAuthorized = hasCNs && router.authorizedCertCNs.includes(certInfo.clientCN);
+    const normalizedClientFp = normalizeFingerprint(certInfo.clientFingerprint || '');
+    const isFingerprintAuthorized =
+      hasFingerprints &&
+      normalizedClientFp.length > 0 &&
+      router.authorizedCertFingerprints!.some((fp) => normalizeFingerprint(fp) === normalizedClientFp);
+
+    if (hasCNs && hasFingerprints) {
+      return isCnAuthorized && isFingerprintAuthorized;
+    }
+
+    return isCnAuthorized || isFingerprintAuthorized;
+  }
+
+  private abortPendingConnection(pending: PendingConnection, error: RelayHandshakeResponse): void {
+    if (pending.connectTimer) {
+      clearTimeout(pending.connectTimer);
+      pending.connectTimer = null;
+    }
+    this.pendingConnections.delete(pending);
+    pending.routerSocket.destroy();
+    this.sendErrorAndClose(pending.clientSocket, error);
+  }
+
+  private abortPendingForRouter(
+    routerId: string,
+    code: NonNullable<RelayHandshakeResponse['code']>,
+    message: string
+  ): number {
+    let aborted = 0;
+    for (const pending of Array.from(this.pendingConnections)) {
+      if (pending.routerId === routerId) {
+        this.abortPendingConnection(pending, {
+          status: 'error',
+          code,
+          message,
+        });
+        aborted++;
+      }
+    }
+    return aborted;
   }
 
   private handleClientConnection(clientSocket: tls.TLSSocket): void {
@@ -163,11 +540,11 @@ export class TikWiFiMtlsRelayServer {
     }
 
     const rawCN = peerCert.subject.CN;
-    const clientCN: string = Array.isArray(rawCN) ? rawCN[0] || 'UNKNOWN' : (rawCN || 'UNKNOWN');
+    const clientCN: string = Array.isArray(rawCN) ? rawCN[0] || 'UNKNOWN' : rawCN || 'UNKNOWN';
     const clientFingerprint = peerCert.fingerprint256 || peerCert.fingerprint || '';
 
     // Vérification de révocation préalable du certificat
-    if (this.revokedCertificates.has(clientCN) || this.revokedCertificates.has(clientFingerprint)) {
+    if (this.isCertificateRevoked(clientCN, clientFingerprint)) {
       this.sendErrorAndClose(clientSocket, {
         status: 'error',
         code: 'CERTIFICATE_UNAUTHORIZED_FOR_ROUTER',
@@ -177,7 +554,7 @@ export class TikWiFiMtlsRelayServer {
     }
 
     // Vérification de limite globale de concurrence
-    if (this.activeSessions.size >= this.maxConcurrentConnections) {
+    if (this.activeSessions.size + this.pendingConnections.size >= this.maxConcurrentConnections) {
       this.sendErrorAndClose(clientSocket, {
         status: 'error',
         code: 'CONCURRENCY_LIMIT_EXCEEDED',
@@ -192,6 +569,8 @@ export class TikWiFiMtlsRelayServer {
     // Timeout de handshake initial
     const handshakeTimer = setTimeout(() => {
       if (!isHandshakeComplete) {
+        isHandshakeComplete = true;
+        clientSocket.removeListener('data', onData);
         this.sendErrorAndClose(clientSocket, {
           status: 'error',
           code: 'INVALID_HANDSHAKE',
@@ -211,6 +590,7 @@ export class TikWiFiMtlsRelayServer {
       if (newlineIdx === -1) {
         if (buffer.length > 4096) {
           clearTimeout(handshakeTimer);
+          isHandshakeComplete = true;
           clientSocket.removeListener('data', onData);
           this.sendErrorAndClose(clientSocket, {
             status: 'error',
@@ -238,6 +618,9 @@ export class TikWiFiMtlsRelayServer {
     clientSocket.on('error', () => {
       clearTimeout(handshakeTimer);
     });
+    clientSocket.on('close', () => {
+      clearTimeout(handshakeTimer);
+    });
   }
 
   private processHandshake(
@@ -246,9 +629,13 @@ export class TikWiFiMtlsRelayServer {
     remainingBytes: Buffer,
     certInfo: { clientCN: string; clientFingerprint: string }
   ): void {
-    let request: any;
+    let request: Record<string, unknown>;
     try {
-      request = JSON.parse(line.trim());
+      const parsed = JSON.parse(line.trim());
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Objet JSON attendu');
+      }
+      request = parsed as Record<string, unknown>;
     } catch {
       this.sendErrorAndClose(clientSocket, {
         status: 'error',
@@ -259,16 +646,26 @@ export class TikWiFiMtlsRelayServer {
     }
 
     // 1. RÈGLE STRICTE : Interdiction absolue de ciblage arbitraire
-    if (request.host || request.ip || request.port || request.dstPort || request.dstIp) {
+    if (
+      request.host !== undefined ||
+      request.ip !== undefined ||
+      request.port !== undefined ||
+      request.dstPort !== undefined ||
+      request.dstIp !== undefined
+    ) {
       this.sendErrorAndClose(clientSocket, {
         status: 'error',
         code: 'FORBIDDEN_ARBITRARY_TARGET',
-        message: 'Spécification directe d\'une adresse IP ou d\'un port formellement interdite',
+        message: "Spécification directe d'une adresse IP ou d'un port formellement interdite",
       });
       return;
     }
 
-    if (request.action !== 'connect' || !request.routerId || typeof request.routerId !== 'string') {
+    if (
+      request.action !== 'connect' ||
+      typeof request.routerId !== 'string' ||
+      request.routerId.trim().length === 0
+    ) {
       this.sendErrorAndClose(clientSocket, {
         status: 'error',
         code: 'INVALID_HANDSHAKE',
@@ -277,6 +674,7 @@ export class TikWiFiMtlsRelayServer {
       return;
     }
 
+    // Respect strict de la casse (ex: RTR-230a61aeaabe413b)
     const routerId = request.routerId.trim();
     const router = this.routerRegistry.get(routerId);
 
@@ -300,12 +698,7 @@ export class TikWiFiMtlsRelayServer {
     }
 
     // 3. Vérification de l'autorisation du certificat client pour ce routeur spécifique
-    const isCnAuthorized = router.authorizedCertCNs.includes(certInfo.clientCN);
-    const isFingerprintAuthorized =
-      router.authorizedCertFingerprints &&
-      router.authorizedCertFingerprints.includes(certInfo.clientFingerprint);
-
-    if (!isCnAuthorized && !isFingerprintAuthorized) {
+    if (!this.isCertificateAuthorizedForRouter(router, certInfo)) {
       this.sendErrorAndClose(clientSocket, {
         status: 'error',
         code: 'CERTIFICATE_UNAUTHORIZED_FOR_ROUTER',
@@ -346,11 +739,26 @@ export class TikWiFiMtlsRelayServer {
       routerSocket,
       clientCN: certInfo.clientCN,
       clientFingerprint: certInfo.clientFingerprint,
+      connectTimer: null,
     };
     this.pendingConnections.add(pendingItem);
 
-    const routerConnectTimer = setTimeout(() => {
+    const onClientAbortBeforeConnect = () => {
+      if (!isConnectedToRouter && this.pendingConnections.has(pendingItem)) {
+        if (pendingItem.connectTimer) {
+          clearTimeout(pendingItem.connectTimer);
+          pendingItem.connectTimer = null;
+        }
+        this.pendingConnections.delete(pendingItem);
+        routerSocket.destroy();
+      }
+    };
+    clientSocket.once('close', onClientAbortBeforeConnect);
+
+    pendingItem.connectTimer = setTimeout(() => {
+      pendingItem.connectTimer = null;
       this.pendingConnections.delete(pendingItem);
+      clientSocket.removeListener('close', onClientAbortBeforeConnect);
       if (!isConnectedToRouter) {
         routerSocket.destroy();
         this.sendErrorAndClose(clientSocket, {
@@ -367,14 +775,33 @@ export class TikWiFiMtlsRelayServer {
         port: router.port,
       },
       () => {
-        clearTimeout(routerConnectTimer);
+        if (pendingItem.connectTimer) {
+          clearTimeout(pendingItem.connectTimer);
+          pendingItem.connectTimer = null;
+        }
         this.pendingConnections.delete(pendingItem);
+        clientSocket.removeListener('close', onClientAbortBeforeConnect);
         isConnectedToRouter = true;
 
+        if (clientSocket.destroyed) {
+          routerSocket.destroy();
+          return;
+        }
+
         // VÉRIFICATION CRITIQUE DE SÉCURITÉ POST-CONNECT :
-        // Le routeur ou le certificat ont-ils été révoqués pendant l'établissement de la socket TCP ?
+        // Le routeur ou le certificat ont-ils été supprimés/révoqués pendant l'établissement TCP ?
         const liveRouter = this.routerRegistry.get(routerId);
-        if (!liveRouter || liveRouter.isRevoked) {
+        if (!liveRouter) {
+          routerSocket.destroy();
+          this.sendErrorAndClose(clientSocket, {
+            status: 'error',
+            code: 'ROUTER_NOT_FOUND',
+            message: `Le routeur "${routerId}" a été retiré du registre pendant l'établissement de la connexion`,
+          });
+          return;
+        }
+
+        if (liveRouter.isRevoked) {
           routerSocket.destroy();
           this.sendErrorAndClose(clientSocket, {
             status: 'error',
@@ -384,15 +811,12 @@ export class TikWiFiMtlsRelayServer {
           return;
         }
 
-        if (
-          this.revokedCertificates.has(certInfo.clientCN) ||
-          this.revokedCertificates.has(certInfo.clientFingerprint)
-        ) {
+        if (!this.isCertificateAuthorizedForRouter(liveRouter, certInfo)) {
           routerSocket.destroy();
           this.sendErrorAndClose(clientSocket, {
             status: 'error',
             code: 'CERTIFICATE_UNAUTHORIZED_FOR_ROUTER',
-            message: 'Certificat client révoqué pendant l\'établissement de la connexion',
+            message: "Certificat client révoqué ou non autorisé pendant l'établissement de la connexion",
           });
           return;
         }
@@ -400,7 +824,7 @@ export class TikWiFiMtlsRelayServer {
         // Envoi de la confirmation JSON avec saut de ligne
         const responsePayload: RelayHandshakeResponse = {
           status: 'connected',
-          routerId: router.routerId,
+          routerId: liveRouter.routerId,
         };
         clientSocket.write(JSON.stringify(responsePayload) + '\n');
 
@@ -413,7 +837,7 @@ export class TikWiFiMtlsRelayServer {
         const sessionId = `relay-sess-${++this.sessionCounter}`;
         const session: ActiveRelaySession = {
           sessionId,
-          routerId: router.routerId,
+          routerId: liveRouter.routerId,
           clientSocket,
           routerSocket,
           clientCN: certInfo.clientCN,
@@ -433,17 +857,23 @@ export class TikWiFiMtlsRelayServer {
         routerSocket.on('timeout', onTimeout);
 
         // Établissement du pipe binaire transparent bidirectionnel
-        // Une fois le pipe établi, toute nouvelle donnée envoyée par le client (même du texte JSON)
-        // est acheminée directement à la socket du routeur et ne peut en aucun cas réassigner
-        // la session à un autre routerId.
         clientSocket.pipe(routerSocket);
         routerSocket.pipe(clientSocket);
 
-        // Fermeture symétrique et propre en cas d'erreur ou de fermeture
+        // Fermeture symétrique et idempotente en cas d'erreur ou de fermeture
+        let cleaned = false;
         const cleanup = () => {
+          if (cleaned) return;
+          cleaned = true;
           this.activeSessions.delete(sessionId);
-          clientSocket.destroy();
-          routerSocket.destroy();
+          clientSocket.unpipe(routerSocket);
+          routerSocket.unpipe(clientSocket);
+          if (!clientSocket.destroyed) {
+            clientSocket.destroy();
+          }
+          if (!routerSocket.destroyed) {
+            routerSocket.destroy();
+          }
         };
 
         clientSocket.on('close', cleanup);
@@ -454,8 +884,12 @@ export class TikWiFiMtlsRelayServer {
     );
 
     routerSocket.on('error', (err) => {
-      clearTimeout(routerConnectTimer);
+      if (pendingItem.connectTimer) {
+        clearTimeout(pendingItem.connectTimer);
+        pendingItem.connectTimer = null;
+      }
       this.pendingConnections.delete(pendingItem);
+      clientSocket.removeListener('close', onClientAbortBeforeConnect);
       if (!isConnectedToRouter) {
         this.sendErrorAndClose(clientSocket, {
           status: 'error',
@@ -469,19 +903,32 @@ export class TikWiFiMtlsRelayServer {
   private terminateSession(sessionId: string, reason: string): void {
     const session = this.activeSessions.get(sessionId);
     if (session) {
-      session.clientSocket.destroy(new Error(`Fermeture session : ${reason}`));
-      session.routerSocket.destroy(new Error(`Fermeture session : ${reason}`));
       this.activeSessions.delete(sessionId);
+      session.clientSocket.unpipe(session.routerSocket);
+      session.routerSocket.unpipe(session.clientSocket);
+      if (!session.clientSocket.destroyed) {
+        session.clientSocket.destroy(new Error(`Fermeture session : ${reason}`));
+      }
+      if (!session.routerSocket.destroyed) {
+        session.routerSocket.destroy(new Error(`Fermeture session : ${reason}`));
+      }
     }
   }
 
   private sendErrorAndClose(clientSocket: tls.TLSSocket, error: RelayHandshakeResponse): void {
+    if (clientSocket.destroyed) {
+      return;
+    }
     try {
       clientSocket.write(JSON.stringify(error) + '\n', () => {
-        clientSocket.destroy();
+        if (!clientSocket.destroyed) {
+          clientSocket.destroy();
+        }
       });
     } catch {
-      clientSocket.destroy();
+      if (!clientSocket.destroyed) {
+        clientSocket.destroy();
+      }
     }
   }
 }

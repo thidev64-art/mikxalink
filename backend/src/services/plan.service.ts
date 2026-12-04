@@ -31,6 +31,7 @@ import {
   MikrotikAuthenticationError,
   MikrotikCommandRejectedError,
   MikrotikUnsupportedVersionError,
+  buildMikrotikConnectionConfig,
 } from '../network/mikrotik';
 
 export interface PlanListFilters {
@@ -87,14 +88,9 @@ export class PlanService {
       this.masterKeyHexOverride
     );
 
-    return this.mikrotikClientFactory!.createClient({
-      routerId: router.id,
-      host: router.ipAddress,
-      port: router.apiPort,
-      username: decryptedCredentials.username,
-      password: decryptedCredentials.password,
-      expectedRosVersion: router.rosVersion,
-    });
+    return this.mikrotikClientFactory!.createClient(
+      buildMikrotikConnectionConfig(router, decryptedCredentials)
+    );
   }
 
   /**

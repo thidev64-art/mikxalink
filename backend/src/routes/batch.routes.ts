@@ -26,7 +26,7 @@ import {
   IRouterRepository,
   IWifiZoneRepository,
 } from '../repositories/interfaces/repository.interfaces';
-import { IMikrotikClientFactory, RouterOSBinaryClientFactory } from '../network/mikrotik';
+import { IMikrotikClientFactory, getDefaultMikrotikClientFactory } from '../network/mikrotik';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
 import {
@@ -68,7 +68,7 @@ export const createBatchRouter = (
   const txRunner = new FirestoreTransactionRunner();
   const routerRepo = customRouterRepo || new FirestoreRouterRepository();
   const zoneRepo = customZoneRepo || new FirestoreWifiZoneRepository();
-  const mikrotikFactory = customMikrotikFactory || new RouterOSBinaryClientFactory();
+  const mikrotikFactory = customMikrotikFactory || getDefaultMikrotikClientFactory();
 
   const ticketService =
     customTicketService ||

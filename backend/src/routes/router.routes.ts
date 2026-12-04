@@ -25,22 +25,18 @@ import {
 import { idParamSchema } from '../domain/schemas/common.schema';
 import {
   IMikrotikClientFactory,
-  InMemoryMikrotikClientFactory,
-  RouterOSBinaryClientFactory,
+  getDefaultMikrotikClientFactory,
 } from '../network/mikrotik';
 import { MikrotikWalledGardenService } from '../services/mikrotik-walled-garden.service';
 
 /**
- * Résout la fabrique MikroTik par défaut :
- * - En environnement de développement explicite (si USE_MIKROTIK_SIMULATOR === 'true'), le simulateur en mémoire est autorisé.
- * - Dans tous les autres cas (production, environnement de test matériel réel), la fabrique binaire réelle RouterOS
- *   utilisant le transport TCP natif Node.js (`node:net`) est strictement requise (aucun fallback silencieux).
+ * Résout la fabrique MikroTik déléguée par défaut :
+ * - En développement/test explicite (USE_MIKROTIK_SIMULATOR === 'true' hors production), le simulateur mémoire est autorisé.
+ * - Dans tous les autres cas, retourne DelegatingMikrotikClientFactory raccordée au relais mTLS,
+ *   au Gateway Hub et au transport TCP direct uniquement si explicitement autorisé.
  */
 export function getDefaultMikrotikFactory(): IMikrotikClientFactory {
-  if (process.env.USE_MIKROTIK_SIMULATOR === 'true') {
-    return new InMemoryMikrotikClientFactory();
-  }
-  return new RouterOSBinaryClientFactory();
+  return getDefaultMikrotikClientFactory();
 }
 
 export const createRouterRouter = (

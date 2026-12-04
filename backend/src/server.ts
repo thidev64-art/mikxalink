@@ -10,6 +10,7 @@ import { FirestoreRouterGatewayLeaseRepository } from './repositories/firestore/
 import { GatewayAuthService } from './services/gateway-auth.service';
 import { GatewayConnectionManager } from './services/gateway-connection-manager';
 import { GatewayWebSocketServer } from './services/gateway-websocket.server';
+import { registerDefaultGatewayConnectionManager } from './network/mikrotik';
 
 // 1. Initialisation et démarrage du planificateur de nettoyage périodique des commandes expirées et de reprise Outbox C3
 const orderCleanupScheduler = new OrderCleanupScheduler(defaultPublicOrderService, {
@@ -48,6 +49,7 @@ export const defaultGatewayConnectionManager = new GatewayConnectionManager(
   gatewayAgentRepo,
   gatewayLeaseRepo
 );
+registerDefaultGatewayConnectionManager(defaultGatewayConnectionManager);
 export const defaultGatewayWsServer = new GatewayWebSocketServer(
   defaultGatewayAuthService,
   defaultGatewayConnectionManager

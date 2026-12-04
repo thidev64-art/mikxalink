@@ -22,6 +22,7 @@ import {
   MikrotikAuthenticationError,
   MikrotikInvalidResponseError,
   validateAndResolveHotspotPath,
+  buildMikrotikConnectionConfig,
 } from '../network/mikrotik';
 import { RouterEntity, RouterStatus, RouterOSVersion } from '../domain/types';
 import { ExecutionContext } from './interfaces/context.interface';
@@ -289,14 +290,9 @@ export class CaptivePortalFileService {
       this.masterKeyHexOverride
     );
 
-    const client = this.mikrotikClientFactory.createClient({
-      routerId: router.id,
-      host: router.ipAddress,
-      port: router.apiPort,
-      username: decryptedCredentials.username,
-      password: decryptedCredentials.password,
-      expectedRosVersion: router.rosVersion,
-    });
+    const client = this.mikrotikClientFactory.createClient(
+      buildMikrotikConnectionConfig(router, decryptedCredentials)
+    );
 
     return { router, client, decryptedCredentials };
   }

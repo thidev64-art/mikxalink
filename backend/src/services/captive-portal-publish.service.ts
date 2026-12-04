@@ -32,6 +32,7 @@ import {
   MAX_HOTSPOT_PACKAGE_FILES,
   MAX_HOTSPOT_PACKAGE_TOTAL_BYTES,
   ROUTEROS_V6_API_CONTENT_LIMIT_BYTES,
+  buildMikrotikConnectionConfig,
 } from '../network/mikrotik';
 import {
   RouterCryptoUtil,
@@ -231,14 +232,9 @@ export class CaptivePortalPublishService {
       this.masterKeyHexOverride
     );
 
-    const client = this.mikrotikClientFactory.createClient({
-      routerId: router.id,
-      host: router.ipAddress,
-      port: router.apiPort,
-      username: decryptedCredentials.username,
-      password: decryptedCredentials.password,
-      expectedRosVersion: router.rosVersion,
-    });
+    const client = this.mikrotikClientFactory.createClient(
+      buildMikrotikConnectionConfig(router, decryptedCredentials)
+    );
 
     return { router, client, decryptedCredentials };
   }

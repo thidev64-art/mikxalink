@@ -17,13 +17,29 @@ if ! command -v node &>/dev/null; then
 fi
 echo "Node.js version : $(node -v)"
 
-echo "==> [2/5] Déploiement des fichiers du relais dans ${INSTALL_DIR}..."
+echo "==> [2/5] Déploiement et compilation stricte du relais dans ${INSTALL_DIR}..."
 mkdir -p "${INSTALL_DIR}"
-cp -r "${RELAY_SOURCE}"/* "${INSTALL_DIR}/"
+rm -rf "${INSTALL_DIR}/src" "${INSTALL_DIR}/dist"
+cp "${RELAY_SOURCE}/package.json" "${RELAY_SOURCE}/tsconfig.json" "${INSTALL_DIR}/"
+if [ -f "${RELAY_SOURCE}/package-lock.json" ]; then
+    cp "${RELAY_SOURCE}/package-lock.json" "${INSTALL_DIR}/"
+fi
+cp -r "${RELAY_SOURCE}/src" "${INSTALL_DIR}/src"
 
 cd "${INSTALL_DIR}"
-npm install --omit=dev || true
-npm run build || true
+if [ -f package-lock.json ]; then
+    npm ci
+else
+    npm install
+fi
+npm run build
+
+if [ ! -f "${INSTALL_DIR}/dist/daemon.js" ]; then
+    echo "[ERREUR] Compilation échouée : ${INSTALL_DIR}/dist/daemon.js introuvable."
+    exit 1
+fi
+
+npm prune --omit=dev
 
 echo "==> [3/5] Déploiement du registre de routeurs et fichier d'environnement..."
 if [ ! -f /etc/tikwifi/routers.json ]; then
@@ -46,8 +62,31 @@ cp "${VPS_DIR}/config/tikwifi-mtls-relay.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable tikwifi-mtls-relay.service
 
-echo "==> [5/5] Ajustement des droits..."
-chown -R tikwifi:tikwifi "${INSTALL_DIR}" /etc/tikwifi /var/log/tikwifi
+echo "==> [5/5] Ajustement des droits (principe du moindre privilège)..."
+chown -R tikwifi:tikwifi "${INSTALL_DIR}" /var/log/tikwifi
+chown root:tikwifi /etc/tikwifi /etc/tikwifi/certs
+chmod 750 /etc/tikwifi /etc/tikwifi/certs
+chown tikwifi:tikwifi /etc/tikwifi/routers.json /etc/tikwifi/relay.env
+chmod 600 /etc/tikwifi/routers.json /etc/tikwifi/relay.env
+
+# Le démon relais a besoin uniquement de ca.crt, relay-server.crt et relay-server.key
+for f in /etc/tikwifi/certs/ca.crt /etc/tikwifi/certs/relay-server.crt; do
+    if [ -f "$f" ]; then
+        chown root:tikwifi "$f"
+        chmod 640 "$f"
+    fi
+done
+if [ -f /etc/tikwifi/certs/relay-server.key ]; then
+    chown tikwifi:tikwifi /etc/tikwifi/certs/relay-server.key
+    chmod 600 /etc/tikwifi/certs/relay-server.key
+fi
+# La clé privée de l'autorité CA et les clés clientes Fly.io restent strictement réservées à root
+for root_only in /etc/tikwifi/certs/ca.key /etc/tikwifi/certs/flyio-staging.key /etc/tikwifi/certs/flyio-prod.key; do
+    if [ -f "$root_only" ]; then
+        chown root:root "$root_only"
+        chmod 600 "$root_only"
+    fi
+done
 
 echo "==> Relais mTLS installé. Démarrez-le avec: sudo systemctl start tikwifi-mtls-relay"
 

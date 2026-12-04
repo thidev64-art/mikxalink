@@ -4,7 +4,7 @@ import {
   NodeNetRouterOSTransport,
   RouterOSProtocolCodec,
   RouterOSBinaryClientAdapter,
-  RouterOSBinaryClientFactory,
+  DelegatingMikrotikClientFactory,
   InMemoryMikrotikClientFactory,
   MikrotikAuthenticationError,
   MikrotikUnreachableError,
@@ -380,13 +380,25 @@ describe('MISSION 05.12-B — Transport TCP Réel RouterOS et Première Connexio
   // =========================================================================
   // 8. ABSENCE DE FALLBACK SIMULATEUR EN PRODUCTION
   // =========================================================================
-  it('8. Vérifie que la factory par défaut est RouterOSBinaryClientFactory et refuse le fallback silencieux', () => {
+  it('8. Vérifie que la factory par défaut est DelegatingMikrotikClientFactory et refuse le fallback silencieux', () => {
     delete process.env.USE_MIKROTIK_SIMULATOR;
 
     const factory = getDefaultMikrotikFactory();
-    expect(factory).toBeInstanceOf(RouterOSBinaryClientFactory);
+    expect(factory).toBeInstanceOf(DelegatingMikrotikClientFactory);
 
-    // Instancie un adaptateur raccordé à NodeNetRouterOSTransport
+    // Sans allowDirectTcp explicite, la connexion TCP directe est refusée
+    expect(() =>
+      factory.createClient({
+        routerId: 'RTR-NO-FALLBACK',
+        host: '192.168.88.1',
+        port: 8728,
+        username: 'admin',
+        password: 'pwd',
+        expectedRosVersion: 'v6',
+      })
+    ).toThrow();
+
+    // Avec autorisation TCP directe explicite, instancie un adaptateur raccordé à NodeNetRouterOSTransport
     const client = factory.createClient({
       routerId: 'RTR-NO-FALLBACK',
       host: '192.168.88.1',
@@ -394,6 +406,8 @@ describe('MISSION 05.12-B — Transport TCP Réel RouterOS et Première Connexio
       username: 'admin',
       password: 'pwd',
       expectedRosVersion: 'v6',
+      connectionMode: 'direct',
+      allowDirectTcp: true,
     });
 
     expect(client).toBeInstanceOf(RouterOSBinaryClientAdapter);

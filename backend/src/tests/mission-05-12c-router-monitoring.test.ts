@@ -15,7 +15,7 @@ import {
 import {
   InMemoryMikrotikSimulator,
   InMemoryMikrotikClientFactory,
-  RouterOSBinaryClientFactory,
+  DelegatingMikrotikClientFactory,
   MikrotikUnreachableError,
   MikrotikTimeoutError,
 } from '../network/mikrotik';
@@ -363,12 +363,12 @@ describe('MISSION 05.12-C — Tableau de Bord de Supervision Réelle MikroTik', 
   // 5. PRODUCTION : ABSENCE DE DONNÉES SIMULÉES
   // =========================================================================
   describe('5. Règle absolue de production : absence de simulateur', () => {
-    it('Instancie RouterOSBinaryClientFactory par défaut quand USE_MIKROTIK_SIMULATOR !== "true"', () => {
+    it('Instancie DelegatingMikrotikClientFactory par défaut quand USE_MIKROTIK_SIMULATOR !== "true"', () => {
       const originalEnv = process.env.USE_MIKROTIK_SIMULATOR;
       try {
         delete process.env.USE_MIKROTIK_SIMULATOR;
         const factory = getDefaultMikrotikFactory();
-        expect(factory).toBeInstanceOf(RouterOSBinaryClientFactory);
+        expect(factory).toBeInstanceOf(DelegatingMikrotikClientFactory);
         expect(factory).not.toBeInstanceOf(InMemoryMikrotikClientFactory);
       } finally {
         if (originalEnv !== undefined) {

@@ -7,6 +7,7 @@ import {
   UpdateMikrotikWalledGardenWebRuleInput,
   CreateMikrotikWalledGardenIpRuleInput,
   UpdateMikrotikWalledGardenIpRuleInput,
+  buildMikrotikConnectionConfig,
 } from '../network/mikrotik/mikrotik-client.interface';
 import { IRouterRepository } from '../repositories/interfaces/repository.interfaces';
 import { RouterCryptoUtil } from '../domain/utils/router-crypto.utils';
@@ -295,17 +296,9 @@ export class MikrotikWalledGardenService {
       this.config.masterKeyHexOverride
     );
 
-    return this.config.clientFactory.createClient({
-      routerId: router.id,
-      host: router.ipAddress,
-      port: router.apiPort,
-      username: creds.username,
-      password: creds.password,
-      expectedRosVersion: router.rosVersion,
-      connectionMode: (router as any).connectionMode,
-      agentId: (router as any).agentId,
-      timeoutMs: 10000,
-    });
+    return this.config.clientFactory.createClient(
+      buildMikrotikConnectionConfig(router, creds, { timeoutMs: 10000 })
+    );
   }
 
   /**

@@ -1,7 +1,6 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { TikWiFiMtlsRelayServer } from '../../../../backend/src/network/mikrotik/mtls-relay.server';
-import { AuthorizedRouterConfig } from '../../../../backend/src/network/mikrotik/mtls-relay.types';
+import { TikWiFiMtlsRelayServer } from './mtls-relay.server';
+import { loadRouterRegistryFile } from './registry';
 
 // ==============================================================================
 // Démon Relais TCP mTLS TikWiFi pour Passerelle SSTP VPS
@@ -15,44 +14,35 @@ const SERVER_CERT_PATH = process.env.MTLS_RELAY_CERT_PATH || '/etc/tikwifi/certs
 const SERVER_KEY_PATH = process.env.MTLS_RELAY_KEY_PATH || '/etc/tikwifi/certs/relay-server.key';
 const ROUTERS_CONFIG_PATH = process.env.ROUTERS_REGISTRY_PATH || '/etc/tikwifi/routers.json';
 
-function loadFile(filePath: string, description: string): Buffer {
+function loadRequiredFile(filePath: string, description: string): Buffer {
   if (!fs.existsSync(filePath)) {
     throw new Error(`Fichier obligatoire manquant [${description}] : ${filePath}`);
   }
   return fs.readFileSync(filePath);
 }
 
-function loadRouterRegistry(registryPath: string): AuthorizedRouterConfig[] {
-  if (!fs.existsSync(registryPath)) {
-    console.warn(`[WARN] Fichier de registre introuvable (${registryPath}). Démarrage avec registre vide.`);
-    return [];
-  }
-  try {
-    const raw = fs.readFileSync(registryPath, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      throw new Error('Le registre des routeurs doit être un tableau JSON.');
-    }
-    return parsed as AuthorizedRouterConfig[];
-  } catch (err: any) {
-    throw new Error(`Erreur de lecture du registre des routeurs : ${err.message}`);
-  }
-}
-
 async function main(): Promise<void> {
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+    throw new Error(`Port relais mTLS invalide : ${process.env.MTLS_RELAY_PORT}`);
+  }
+
   console.log('================================================================');
   console.log(' Démarrage du Relais TCP mTLS TikWiFi (Bridge Fly.io <-> SSTP)  ');
   console.log('================================================================');
 
-  const caCert = loadFile(CA_CERT_PATH, 'Certificat CA racine privé');
-  const serverCert = loadFile(SERVER_CERT_PATH, 'Certificat serveur mTLS');
-  const serverKey = loadFile(SERVER_KEY_PATH, 'Clé privée serveur mTLS');
-  const routers = loadRouterRegistry(ROUTERS_CONFIG_PATH);
+  const caCert = loadRequiredFile(CA_CERT_PATH, 'Certificat CA racine privé');
+  const serverCert = loadRequiredFile(SERVER_CERT_PATH, 'Certificat serveur mTLS');
+  const serverKey = loadRequiredFile(SERVER_KEY_PATH, 'Clé privée serveur mTLS');
+  const initialRegistry = loadRouterRegistryFile(ROUTERS_CONFIG_PATH);
 
-  console.log(`[INIT] ${routers.length} routeur(s) répertorié(s) dans le registre initial.`);
-  routers.forEach((r) => {
-    console.log(`  -> [Routeur: ${r.routerId}] VPN IP: ${r.vpnIp}:${r.port} (Révoqué: ${r.isRevoked})`);
-  });
+  console.log(
+    `[INIT] ${initialRegistry.routers.length} routeur(s) répertorié(s) dans le registre initial.`
+  );
+  for (const r of initialRegistry.routers) {
+    console.log(
+      `  -> [Routeur: ${r.routerId}] VPN IP: ${r.vpnIp}:${r.port} (CNs: ${r.authorizedCertCNs.length}, Révoqué: ${r.isRevoked})`
+    );
+  }
 
   const server = new TikWiFiMtlsRelayServer({
     host: HOST,
@@ -60,7 +50,8 @@ async function main(): Promise<void> {
     ca: caCert,
     cert: serverCert,
     key: serverKey,
-    authorizedRouters: routers,
+    authorizedRouters: initialRegistry.routers,
+    revokedCertificates: initialRegistry.revokedCertificates,
     maxConcurrentConnections: 100,
     maxConnectionsPerRouter: 3,
     connectTimeoutMs: 10000,
@@ -71,33 +62,49 @@ async function main(): Promise<void> {
   await server.start();
   console.log(`[OK] Serveur relais mTLS à l'écoute sur ${HOST}:${PORT}`);
 
-  // Rechargement à chaud du registre sur signal SIGHUP
+  // Rechargement atomique à chaud du registre sur signal SIGHUP
+  // Prend en charge ajouts, modifications, suppressions et révocations sans redémarrage
   process.on('SIGHUP', () => {
-    console.log('[SIGNAL] Rechargement du registre des routeurs (SIGHUP)...');
+    console.log('[SIGNAL] Rechargement atomique du registre des routeurs (SIGHUP)...');
     try {
-      const reloaded = loadRouterRegistry(ROUTERS_CONFIG_PATH);
-      for (const r of reloaded) {
-        server.registerRouter(r);
-      }
-      console.log(`[OK] Registre mis à jour : ${reloaded.length} routeurs.`);
-    } catch (err: any) {
-      console.error(`[ERR] Échec du rechargement à chaud : ${err.message}`);
+      const reloaded = loadRouterRegistryFile(ROUTERS_CONFIG_PATH);
+      const report = server.reloadRegistry(reloaded.routers, reloaded.revokedCertificates);
+      console.log(
+        `[OK] Registre rechargé : total=${report.totalRouters}, ajoutés=${report.added.length}, modifiés=${report.updated.length}, supprimés=${report.removed.length}, révoqués=${report.revoked.length}, sessions_fermées=${report.terminatedSessions}, pending_annulées=${report.abortedPendingConnections}`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[ERR] Échec du rechargement à chaud (registre précédent conservé) : ${msg}`);
     }
   });
 
-  // Arrêt propre
-  const shutdown = async (signal: string) => {
+  // Arrêt propre et idempotent
+  let isShuttingDown = false;
+  const shutdown = async (signal: string): Promise<void> => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
     console.log(`\n[SIGNAL] Signal ${signal} reçu. Arrêt gracieux du relais mTLS...`);
-    await server.stop();
-    console.log('[OK] Relais arrêté proprement. Descripteurs libérés.');
-    process.exit(0);
+    try {
+      await server.stop();
+      console.log('[OK] Relais arrêté proprement. Descripteurs libérés.');
+      process.exit(0);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[ERR] Erreur lors de l'arrêt gracieux : ${msg}`);
+      process.exit(1);
+    }
   };
 
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM');
+  });
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT');
+  });
 }
 
 main().catch((err) => {
-  console.error('[FATAL] Erreur critique au démarrage du relais :', err);
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error(`[FATAL] Erreur critique au démarrage du relais : ${msg}`);
   process.exit(1);
 });
