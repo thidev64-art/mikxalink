@@ -248,8 +248,9 @@ describe('MISSION 06.06 — Préparation technique SSTP + Relais mTLS + Raccorde
         'utf8'
       );
 
-      expect(relayTypes).toBe(backendTypes);
-      expect(relayServerSrc).toBe(backendServer);
+      const normalizeEol = (s: string) => s.replace(/\r\n/g, '\n');
+      expect(normalizeEol(relayTypes)).toBe(normalizeEol(backendTypes));
+      expect(normalizeEol(relayServerSrc)).toBe(normalizeEol(backendServer));
 
       // Exécute la compilation TypeScript réelle du démon relais via le binaire tsc du relais
       const tscBin = path.join(
