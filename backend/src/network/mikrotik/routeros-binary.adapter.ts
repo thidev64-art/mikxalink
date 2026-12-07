@@ -94,39 +94,39 @@ export class RouterOSProtocolCodec {
   }
 
   /**
-   * Convertit une durée RouterOS (ex: "1w2d3h4m5s", "02:30:00", "45m10s") en secondes entières.
+   * Convertit une durée RouterOS (ex: "1w2d3h4m5s", "10:00:00", "24:00:00", "1d00:00:00", "1d 04:22:15", "45m10s")
+   * en secondes entières.
    */
   static parseRouterOSUptimeToSeconds(uptimeStr: string | null | undefined): number {
     if (!uptimeStr || typeof uptimeStr !== 'string') return 0;
     const trimmed = uptimeStr.trim();
     if (!trimmed || trimmed === '0s') return 0;
 
-    // Format HH:MM:SS
-    if (/^\d{1,2}:\d{2}:\d{2}$/.test(trimmed)) {
-      const [h, m, s] = trimmed.split(':').map((v) => parseInt(v, 10));
-      return h * 3600 + m * 60 + s;
+    // Format HH:MM:SS ou [Xw][Xd]HH:MM:SS (ex: "10:00:00", "24:00:00", "1d00:00:00", "1d 04:22:15", "1w2d03:04:05")
+    const colonMatch = trimmed.match(
+      /^(?:(\d+)w\s*)?(?:(\d+)d\s*)?(\d{1,2}):([0-5]\d):([0-5]\d)$/i
+    );
+    if (colonMatch) {
+      const weeks = parseInt(colonMatch[1] || '0', 10);
+      const days = parseInt(colonMatch[2] || '0', 10);
+      const h = parseInt(colonMatch[3], 10);
+      const m = parseInt(colonMatch[4], 10);
+      const s = parseInt(colonMatch[5], 10);
+      if ((colonMatch[1] !== undefined || colonMatch[2] !== undefined) && h >= 24) {
+        return 0;
+      }
+      return weeks * 604800 + days * 86400 + h * 3600 + m * 60 + s;
     }
 
-    // Format RouterOS mixte : XdHH:MM:SS (ex: "1d04:22:15" ou "1d 04:22:15")
-    const dayColonMatch = trimmed.match(/^(\d+)d\s*(\d{1,2}):(\d{2}):(\d{2})$/);
-    if (dayColonMatch) {
-      const days = parseInt(dayColonMatch[1], 10);
-      const h = parseInt(dayColonMatch[2], 10);
-      const m = parseInt(dayColonMatch[3], 10);
-      const s = parseInt(dayColonMatch[4], 10);
-      return days * 86400 + h * 3600 + m * 60 + s;
-    }
+    // Format combiné RouterOS strict : 1w2d3h4m5s (ancré de bout en bout)
+    const unitMatch = trimmed.match(/^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+    if (!unitMatch || unitMatch[0].length === 0) return 0;
 
-    // Format combiné RouterOS : 1w2d3h4m5s
-    const regex = /(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i;
-    const match = trimmed.match(regex);
-    if (!match || match[0].length === 0) return 0;
-
-    const weeks = parseInt(match[1] || '0', 10);
-    const days = parseInt(match[2] || '0', 10);
-    const hours = parseInt(match[3] || '0', 10);
-    const minutes = parseInt(match[4] || '0', 10);
-    const seconds = parseInt(match[5] || '0', 10);
+    const weeks = parseInt(unitMatch[1] || '0', 10);
+    const days = parseInt(unitMatch[2] || '0', 10);
+    const hours = parseInt(unitMatch[3] || '0', 10);
+    const minutes = parseInt(unitMatch[4] || '0', 10);
+    const seconds = parseInt(unitMatch[5] || '0', 10);
 
     return weeks * 604800 + days * 86400 + hours * 3600 + minutes * 60 + seconds;
   }

@@ -12,7 +12,12 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
-import { batchService, TicketBatchItem, TicketItem } from '@/services/batchService';
+import {
+  batchService,
+  buildGenerateTicketsOptions,
+  TicketBatchItem,
+  TicketItem,
+} from '@/services/batchService';
 import { planService, PlanItem } from '@/services/planService';
 import {
   infrastructureService,
@@ -177,15 +182,12 @@ export function BatchesPage(): React.JSX.Element {
     }
   };
 
-  // Generate Tickets (avec synchronisation réseau immédiate)
+  // Generate Tickets (avec synchronisation réseau immédiate, sans écraser batchGenerationOptions.codeLength)
   const handleGenerateTickets = async (batch: TicketBatchItem, autoSync: boolean = true) => {
     setActionLoading(true);
     setGeneratingBatchId(batch.id);
     try {
-      await batchService.generateTickets(batch.id, {
-        codeLength: 6,
-        skipAutoSync: !autoSync,
-      });
+      await batchService.generateTickets(batch.id, buildGenerateTicketsOptions({ autoSync }));
       setFeedback({
         type: 'success',
         message: autoSync

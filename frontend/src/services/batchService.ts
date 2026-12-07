@@ -124,6 +124,44 @@ export interface TicketItem {
   createdAt: string;
 }
 
+export interface GenerateBatchTicketsOptions {
+  codeLength?: number;
+  ticketPrefix?: string;
+  voucherMode?: 'vc' | 'up';
+  targetRouterId?: string;
+  skipAutoSync?: boolean;
+}
+
+/**
+ * Construit le payload d'options pour `POST /batches/:id/generate`.
+ * Ne renseigne `codeLength` que si une surcharge explicite est fournie afin que le backend
+ * reprenne fidèlement `batch.batchGenerationOptions.codeLength` (et le défaut 6 pour les lots historiques).
+ */
+export function buildGenerateTicketsOptions(params: {
+  autoSync?: boolean;
+  codeLength?: number;
+  ticketPrefix?: string;
+  voucherMode?: 'vc' | 'up';
+  targetRouterId?: string;
+}): GenerateBatchTicketsOptions {
+  const payload: GenerateBatchTicketsOptions = {
+    skipAutoSync: params.autoSync === false,
+  };
+  if (params.codeLength !== undefined) {
+    payload.codeLength = params.codeLength;
+  }
+  if (params.ticketPrefix !== undefined) {
+    payload.ticketPrefix = params.ticketPrefix;
+  }
+  if (params.voucherMode !== undefined) {
+    payload.voucherMode = params.voucherMode;
+  }
+  if (params.targetRouterId !== undefined) {
+    payload.targetRouterId = params.targetRouterId;
+  }
+  return payload;
+}
+
 export const batchService = {
   async listBatches(params?: { pointOfSaleId?: string; vendorId?: string }): Promise<TicketBatchItem[]> {
     const query = new URLSearchParams();
@@ -145,7 +183,7 @@ export const batchService = {
     return apiClient.post<{ batch: TicketBatchItem }>(`/batches/${id}/assign`, payload);
   },
 
-  async generateTickets(id: string, options?: { codeLength?: number; ticketPrefix?: string; voucherMode?: 'vc' | 'up'; skipAutoSync?: boolean }): Promise<{ status: string; generatedCount: number }> {
+  async generateTickets(id: string, options?: GenerateBatchTicketsOptions): Promise<{ status: string; generatedCount: number }> {
     return apiClient.post<{ status: string; generatedCount: number }>(`/batches/${id}/generate`, options || {});
   },
 

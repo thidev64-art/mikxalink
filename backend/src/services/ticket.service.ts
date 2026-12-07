@@ -179,6 +179,35 @@ export interface PaginatedBatchTicketsResult {
   items: BatchTicketPublicItem[];
 }
 
+/**
+ * Valide qu'une chaîne correspond strictement à un format de durée RouterOS
+ * pris en charge par `RouterOSProtocolCodec.parseRouterOSUptimeToSeconds()` :
+ * - `HH:MM:SS` (ex: `10:00:00`, `24:00:00`)
+ * - `[Xw][Xd]HH:MM:SS` (ex: `1d00:00:00`, `1d 04:22:15`, `1w2d03:04:05`)
+ * - Format composé unités RouterOS : `[Xw][Xd][Xh][Xm][Xs]` (ex: `600m`, `1440m`, `1d`, `1w2d3h4m5s`)
+ */
+export function isValidRouterOSDurationFormat(str: string): boolean {
+  if (!str || typeof str !== 'string') return false;
+  const trimmed = str.trim();
+  if (!trimmed) return false;
+
+  const colonMatch = trimmed.match(
+    /^(?:(\d+)w\s*)?(?:(\d+)d\s*)?(\d{1,2}):([0-5]\d):([0-5]\d)$/i
+  );
+  if (colonMatch) {
+    const h = parseInt(colonMatch[3], 10);
+    if ((colonMatch[1] !== undefined || colonMatch[2] !== undefined) && h >= 24) {
+      return false;
+    }
+    return true;
+  }
+
+  return (
+    /^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i.test(trimmed) &&
+    /[wdhms]/i.test(trimmed)
+  );
+}
+
 export class TicketService {
   constructor(
     private ticketRepo: ITicketRepository,
@@ -1291,18 +1320,10 @@ export class TicketService {
       };
     }
 
-    // P-04 : Normalisation et comparaison numérique des durées RouterOS (120m == 2h == 02:00:00, 1440m == 1d)
+    // P-04 : Normalisation et comparaison numérique des durées RouterOS
+    // (120m == 2h == 02:00:00, 1440m == 24:00:00 == 1d == 1d00:00:00)
     const expectedDurationSeconds = (ticket.planSnapshot.durationMinutes || 0) * 60;
     const existingUptimeStr = existingUser.limitUptime ? existingUser.limitUptime.trim() : '';
-
-    const isValidRouterOSDurationFormat = (str: string): boolean => {
-      if (!str) return false;
-      if (/^\d{1,2}:\d{2}:\d{2}$/.test(str)) return true;
-      return (
-        /^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i.test(str) &&
-        /[wdhms]/i.test(str)
-      );
-    };
 
     if (!existingUptimeStr || !isValidRouterOSDurationFormat(existingUptimeStr)) {
       return {
