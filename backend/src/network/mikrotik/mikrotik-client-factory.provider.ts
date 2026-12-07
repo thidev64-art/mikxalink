@@ -40,8 +40,11 @@ export function normalizePemEnvValue(rawValue?: string): string | undefined {
     value = value.slice(1, -1).trim();
   }
 
-  if (value.includes('\\n')) {
-    value = value.replace(/\\n/g, '\n');
+  if (value.includes('\\r\\n') || value.includes('\\n')) {
+    value = value.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n');
+  }
+  if (value.includes('\r\n')) {
+    value = value.replace(/\r\n/g, '\n');
   }
 
   if (value.includes('-----BEGIN ')) {
@@ -49,7 +52,7 @@ export function normalizePemEnvValue(rawValue?: string): string | undefined {
   }
 
   try {
-    const decoded = Buffer.from(value, 'base64').toString('utf8').trim();
+    const decoded = Buffer.from(value, 'base64').toString('utf8').replace(/\r\n/g, '\n').trim();
     if (decoded.includes('-----BEGIN ')) {
       return decoded;
     }

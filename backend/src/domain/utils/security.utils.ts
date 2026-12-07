@@ -18,6 +18,12 @@ const SENSITIVE_KEYS = new Set([
   'ticketcode',
   'username',
   'voucherpassword',
+  'clientkey',
+  'clientcert',
+  'cacert',
+  'mtlsrelayclientkey',
+  'mtlsrelayclientcert',
+  'mtlsrelaycacert',
 ]);
 
 /**
@@ -45,9 +51,13 @@ export const sanitizeForAudit = (
         lowerKey.includes('token') ||
         lowerKey.includes('password') ||
         lowerKey.includes('credential') ||
-        lowerKey.includes('masterkey')
+        lowerKey.includes('masterkey') ||
+        lowerKey.includes('privatekey') ||
+        lowerKey.includes('clientkey')
       ) {
         clean[key] = '[MASKED_SECRET]';
+      } else if (typeof value === 'string' && value.includes('-----BEGIN ')) {
+        clean[key] = redactSensitiveText(value);
       } else {
         clean[key] = sanitizeForAudit(value, depth + 1);
       }
@@ -98,9 +108,19 @@ export const maskTicketPassword = (password: string): string => {
 export const redactSensitiveText = (input: string): string => {
   if (!input) return input;
   let clean = input;
+  // Masquer les blocs PEM de clés privées (bruts ou échappés avec \n)
+  clean = clean.replace(
+    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+    '[REDACTED_PRIVATE_KEY]'
+  );
+  // Masquer les blocs PEM de certificats X.509 (bruts ou échappés avec \n)
+  clean = clean.replace(
+    /-----BEGIN [A-Z0-9 ]*CERTIFICATE-----[\s\S]*?-----END [A-Z0-9 ]*CERTIFICATE-----/g,
+    '[REDACTED_CERTIFICATE]'
+  );
   // Masquer les paramètres sensibles dans une query string ou dans du texte libre (password=..., token=..., etc.)
   clean = clean.replace(
-    /((?:[?&]|\b)(?:token|orderSecretToken|x-order-token|password|voucherPassword|username|code|ticketCode|secret)\s*[:=]\s*)[^&\s#"',;]+/gi,
+    /((?:[?&]|\b)(?:token|orderSecretToken|x-order-token|password|voucherPassword|username|code|ticketCode|secret|privateKey|clientKey|MTLS_RELAY_CLIENT_KEY|MTLS_RELAY_CLIENT_CERT|MTLS_RELAY_CA_CERT)\s*[:=]\s*)[^&\s#"',;]+/gi,
     '$1[REDACTED]'
   );
   // Masquer les valeurs d'identifiants chiffrés AES-256-GCM (v1:iv:authTag:cipher)

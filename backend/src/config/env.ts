@@ -101,17 +101,28 @@ const envSchema = z.object({
     .default('false')
     .transform((val) => val === 'true'),
 
-  // Configuration du relais TCP mTLS VPN Hetzner CX23 (Mission 05.21)
+  // Configuration du relais TCP mTLS VPS (Architecture Fly.io -> Relais mTLS -> Tunnel SSTP -> MikroTik)
   MTLS_RELAY_ENABLED: z
     .string()
     .optional()
-    .transform((val) => val === 'true'),
-  MTLS_RELAY_HOST: z.string().optional().default('vpn.tikwifi.com'),
+    .transform((val) => (val || '').trim().toLowerCase() === 'true'),
+  MTLS_RELAY_HOST: z.string().trim().min(1).optional().default('vpn.tikwifi.com'),
   MTLS_RELAY_PORT: z
     .string()
     .optional()
     .default('8443')
-    .transform((val) => parseInt(val, 10)),
+    .transform((val) => parseInt(val.trim(), 10))
+    .refine((val) => !isNaN(val) && val > 0 && val < 65536, {
+      message: 'MTLS_RELAY_PORT doit être un numéro de port valide (1-65535)',
+    }),
+  MTLS_RELAY_TIMEOUT_MS: z
+    .string()
+    .optional()
+    .default('10000')
+    .transform((val) => parseInt(val.trim(), 10))
+    .refine((val) => !isNaN(val) && val >= 1000 && val <= 60000, {
+      message: 'MTLS_RELAY_TIMEOUT_MS doit être compris entre 1000 et 60000 ms',
+    }),
   MTLS_RELAY_CA_CERT: z.string().optional(),
   MTLS_RELAY_CLIENT_CERT: z.string().optional(),
   MTLS_RELAY_CLIENT_KEY: z.string().optional(),

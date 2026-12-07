@@ -12,6 +12,7 @@ import {
   MikrotikUnreachableError,
 } from './mikrotik.errors';
 import { RelayHandshakeResponse } from './mtls-relay.types';
+import { redactSensitiveText } from '../../domain/utils/security.utils';
 
 export interface MtlsRelayClientOptions {
   relayHost: string;
@@ -45,6 +46,7 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
   private sentenceResolver: ((sentences: RouterOSRawSentence[]) => void) | null = null;
   private sentenceRejecter: ((error: Error) => void) | null = null;
   private commandTimeoutTimer: NodeJS.Timeout | null = null;
+  private sessionTimeoutMs: number | null = null;
 
   constructor(private readonly relayOptions: MtlsRelayClientOptions) {}
 
@@ -57,20 +59,31 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
     }
 
     const timeout = config.timeoutMs || this.relayOptions.defaultTimeoutMs || 5000;
-    const routerId = config.routerId;
+    const rawRouterId = config.routerId;
 
-    if (!routerId || typeof routerId !== 'string' || routerId.trim() === '') {
+    if (!rawRouterId || typeof rawRouterId !== 'string' || rawRouterId.trim() === '') {
       throw new MikrotikUnreachableError('Identifiant unique de routeur (routerId) obligatoire pour le transport mTLS');
     }
+    const routerId = rawRouterId.trim();
 
     this.isClosingIntentionally = false;
+    this.sessionTimeoutMs = timeout;
+
     // Étape 1 : Établissement du canal mTLS et négociation initiale avec le relais
     await this.establishMtlsSession(routerId, timeout);
 
     // Étape 2 : Authentification RouterOS native (/login post-6.43)
-    await this.authenticate(config, timeout);
-
-    this.isAuthenticated = true;
+    // Si l'authentification échoue après ouverture du tunnel relais, fermer immédiatement la socket
+    // pour éviter toute fuite de slot sur le relais VPS (maxConnectionsPerRouter).
+    try {
+      await this.authenticate(config, timeout);
+      this.isAuthenticated = true;
+    } catch (err) {
+      this.isClosingIntentionally = true;
+      this.clearPendingCommand();
+      this.closeSocket();
+      throw err;
+    }
   }
 
   private establishMtlsSession(routerId: string, timeoutMs: number): Promise<void> {
@@ -96,6 +109,7 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
             ca: this.relayOptions.ca,
             cert: this.relayOptions.cert,
             key: this.relayOptions.key,
+            minVersion: 'TLSv1.2',
             rejectUnauthorized: true,
           },
           () => {
@@ -157,7 +171,23 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
                 this.closeSocket();
                 reject(
                   new MikrotikUnreachableError(
-                    `Rejet par le relais mTLS (${response.code || 'UNKNOWN'}) : ${response.message || 'Connexion refusée'}`
+                    `Rejet par le relais mTLS (${response.code || 'UNKNOWN'}) : ${redactSensitiveText(
+                      response.message || 'Connexion refusée'
+                    )}`
+                  )
+                );
+              }
+              return;
+            }
+
+            if (response.routerId !== undefined && response.routerId !== routerId) {
+              if (!isResolved) {
+                isResolved = true;
+                clearTimeout(timer);
+                this.closeSocket();
+                reject(
+                  new MikrotikUnreachableError(
+                    `Incohérence de routage du relais mTLS : routeur "${response.routerId}" reçu au lieu de "${routerId}"`
                   )
                 );
               }
@@ -185,8 +215,9 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
         socket.on('data', onData);
 
         socket.on('error', (err: any) => {
+          const safeErrMsg = redactSensitiveText(err?.message || 'Erreur TLS/réseau inconnue');
           const mikrotikErr = new MikrotikUnreachableError(
-            `Erreur réseau avec le relais mTLS (${err.message})`
+            `Erreur réseau avec le relais mTLS (${safeErrMsg})`
           );
           if (!isResolved) {
             isResolved = true;
@@ -219,7 +250,8 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
           isResolved = true;
           clearTimeout(timer);
           this.closeSocket();
-          reject(new MikrotikUnreachableError(`Impossible d'initialiser la connexion mTLS : ${err.message}`));
+          const safeInitMsg = redactSensitiveText(err?.message || 'Erreur initialisation TLS');
+          reject(new MikrotikUnreachableError(`Impossible d'initialiser la connexion mTLS : ${safeInitMsg}`));
         }
       }
     });
@@ -282,7 +314,7 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
       }
     }
 
-    const timeout = this.relayOptions.defaultTimeoutMs || 5000;
+    const timeout = this.sessionTimeoutMs || this.relayOptions.defaultTimeoutMs || 5000;
     return this.sendSentenceInternal(words, timeout);
   }
 
@@ -323,9 +355,10 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
         this.socket!.write(payload, (writeErr) => {
           if (writeErr) {
             this.clearPendingCommand();
+            this.closeSocket();
             reject(
               new MikrotikUnreachableError(
-                `Échec d'envoi réseau vers le routeur : ${writeErr.message}`
+                `Échec d'envoi réseau vers le routeur : ${redactSensitiveText(writeErr.message)}`
               )
             );
           }
@@ -350,7 +383,15 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
 
   private handleIncomingData(chunk: Buffer): void {
     this.incomingBuffer = Buffer.concat([this.incomingBuffer, chunk]);
-    this.drainIncomingBuffer();
+    try {
+      this.drainIncomingBuffer();
+    } catch (err) {
+      const protocolErr =
+        err instanceof Error
+          ? err
+          : new MikrotikInvalidResponseError(`Flux binaire RouterOS invalide : ${String(err)}`);
+      this.handleSocketFailure(protocolErr);
+    }
   }
 
   private drainIncomingBuffer(): void {
@@ -518,6 +559,10 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
     this.isConnected = false;
     this.isAuthenticated = false;
     this.isRelayHandshakeDone = false;
+    this.incomingBuffer = Buffer.alloc(0);
+    this.currentSentenceWords = [];
+    this.currentSentenceWordBuffers = [];
+    this.currentCommandSentences = [];
   }
 
   async close(): Promise<void> {
