@@ -15,13 +15,20 @@ export class FirestoreNotificationRepository
   }
 
   async findForUser(options: FindNotificationsOptions): Promise<NotificationEntity[]> {
-    const { userId, role, unreadOnly = false, limit = 50 } = options;
-    const all = await this.findAll(200);
+    const { userId, vendorId, role, unreadOnly = false, limit = 50 } = options;
+    const all = await this.findAll(300);
 
     const filtered = all.filter((n) => {
-      // 1. Isolation stricte vendeur
+      // 1. Isolation stricte vendeur (correspondance par Clerk userId OU par vendorId métier rattaché)
       if (role === 'vendor') {
-        if (!userId || n.recipientUserId !== userId) {
+        const matchesUser = Boolean(userId && n.recipientUserId === userId);
+        const matchesVendor = Boolean(
+          vendorId &&
+            n.recipientRole === 'vendor' &&
+            n.metadata &&
+            n.metadata.vendorId === vendorId
+        );
+        if (!matchesUser && !matchesVendor) {
           return false;
         }
       }
@@ -73,9 +80,10 @@ export class FirestoreNotificationRepository
     return updated;
   }
 
-  async markAllAsRead(options: { userId?: string; role?: UserRole }): Promise<number> {
+  async markAllAsRead(options: { userId?: string; vendorId?: string | null; role?: UserRole }): Promise<number> {
     const list = await this.findForUser({
       userId: options.userId,
+      vendorId: options.vendorId,
       role: options.role,
       unreadOnly: true,
       limit: 100,
@@ -96,9 +104,10 @@ export class FirestoreNotificationRepository
     return list.length;
   }
 
-  async countUnread(options: { userId?: string; role?: UserRole }): Promise<number> {
+  async countUnread(options: { userId?: string; vendorId?: string | null; role?: UserRole }): Promise<number> {
     const list = await this.findForUser({
       userId: options.userId,
+      vendorId: options.vendorId,
       role: options.role,
       unreadOnly: true,
       limit: 100,

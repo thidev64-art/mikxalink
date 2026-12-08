@@ -1,6 +1,10 @@
 import { BaseDomainEntity, UserRole } from './common';
 
 export type NotificationType =
+  | 'batch_assigned'
+  | 'ticket_first_used'
+  | 'ticket_revoked'
+  | 'ticket_expired'
   | 'discrepancy_declared'
   | 'discrepancy_in_review'
   | 'discrepancy_resolved'

@@ -380,6 +380,13 @@ export interface TicketEntity extends BaseDomainEntity {
   expiresAt: Date | null; // Date d'expiration calculée (un ticket physique n'expire PAS avant 1ère connexion)
   consumedUptimeSeconds: number; // Pour le mode temps cumulé (accumulated_uptime)
   macAddress: string | null;
+  // Télémétrie de session réelle observée sur MikroTik (optionnelle, rétrocompatible)
+  lastClientIp?: string | null;
+  lastActiveSessionId?: string | null;
+  lastBytesIn?: number;
+  lastBytesOut?: number;
+  sessionsCount?: number;
+  isSessionActive?: boolean;
 }
 
 // -------------------------------------------------------------

@@ -15,7 +15,9 @@ import {
   FirestoreVendorRepository,
   FirestoreCommissionRepository,
   FirestoreAuditLogRepository,
+  FirestoreNotificationRepository,
 } from '../repositories/firestore';
+import { NotificationService } from '../services/notification.service';
 import { getDefaultMikrotikClientFactory, IMikrotikClientFactory } from '../network/mikrotik';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
@@ -46,7 +48,9 @@ export const createAdminCommerceRouter = (
       new FirestoreVendorRepository(),
       new FirestoreCommissionRepository(),
       new FirestoreAuditLogRepository(),
-      customMikrotikFactory || getDefaultMikrotikClientFactory()
+      customMikrotikFactory || getDefaultMikrotikClientFactory(),
+      undefined,
+      new NotificationService(new FirestoreNotificationRepository())
     );
 
   const controller = new AdminCommerceController(service);

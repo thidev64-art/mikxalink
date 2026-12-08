@@ -14,7 +14,7 @@ export const createNotificationRouter = (
   const notificationRepo = customNotificationRepo || new FirestoreNotificationRepository();
   const vendorRepo = customVendorRepo || new FirestoreVendorRepository();
   const service = customNotificationService || new NotificationService(notificationRepo);
-  const controller = new NotificationController(service);
+  const controller = new NotificationController(service, vendorRepo);
 
   router.use(requireAuth(vendorRepo));
 

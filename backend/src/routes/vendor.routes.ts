@@ -14,8 +14,11 @@ import {
   FirestoreUniqueLockRepository,
   FirestoreTransactionRunner,
   FirestoreNotificationRepository,
+  FirestoreSaleRepository,
 } from '../repositories/firestore';
 import { NotificationService } from '../services/notification.service';
+import { getDefaultTicketUsageSyncService } from '../services/default-usage-sync';
+import { MikrotikTicketUsageSyncService } from '../services/mikrotik-ticket-usage-sync.service';
 import {
   IVendorRepository,
   IPointOfSaleRepository,
@@ -23,6 +26,7 @@ import {
   ITicketRepository,
   ICommissionRepository,
   IWithdrawalRepository,
+  ISaleRepository,
 } from '../repositories/interfaces/repository.interfaces';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
@@ -44,7 +48,9 @@ export const createVendorRouter = (
   customBatchRepo?: ITicketBatchRepository,
   customTicketRepo?: ITicketRepository,
   customCommissionRepo?: ICommissionRepository,
-  customWithdrawalService?: WithdrawalService
+  customWithdrawalService?: WithdrawalService,
+  customUsageSyncService?: MikrotikTicketUsageSyncService,
+  customSaleRepo?: ISaleRepository
 ): Router => {
   const router = Router();
 
@@ -76,6 +82,18 @@ export const createVendorRouter = (
       new FirestoreBatchAssignmentRepository()
     );
 
+  const usageSyncService =
+    customUsageSyncService !== undefined
+      ? customUsageSyncService
+      : customVendorRepo || customBatchRepo || customTicketRepo
+        ? undefined
+        : getDefaultTicketUsageSyncService();
+  const saleRepo =
+    customSaleRepo ||
+    (customVendorRepo || customBatchRepo || customTicketRepo
+      ? undefined
+      : new FirestoreSaleRepository());
+
   const controller = new VendorController(
     vendorService,
     vendorRepo,
@@ -83,7 +101,9 @@ export const createVendorRouter = (
     batchRepo,
     ticketRepo,
     commissionRepo,
-    withdrawalService
+    withdrawalService,
+    usageSyncService,
+    saleRepo
   );
 
   // 1. INVITATIONS (Doivent être déclarées AVANT /:id)
@@ -125,6 +145,14 @@ export const createVendorRouter = (
     requireAuth(vendorRepo),
     requireRole(['super_admin', 'admin', 'vendor']),
     controller.getMyTickets
+  );
+
+  // POST /api/v1/vendors/me/tickets/sync (Synchronisation immédiate d'utilisation MikroTik pour le vendeur)
+  router.post(
+    '/me/tickets/sync',
+    requireAuth(vendorRepo),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    controller.syncMyTicketsUsage
   );
 
   // GET /api/v1/vendors/me/tickets/:id (Page 3 Action — Vendre un ticket / Détails sécurisés)

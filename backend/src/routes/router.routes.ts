@@ -33,6 +33,7 @@ import {
   getDefaultMikrotikClientFactory,
 } from '../network/mikrotik';
 import { MikrotikWalledGardenService } from '../services/mikrotik-walled-garden.service';
+import { getDefaultTicketUsageSyncService } from '../services/default-usage-sync';
 
 /**
  * Résout la fabrique MikroTik déléguée par défaut :
@@ -72,7 +73,7 @@ export const createRouterRouter = (
       new NotificationService(new FirestoreNotificationRepository())
     );
 
-  const controller = new RouterController(routerService);
+  const controller = new RouterController(routerService, getDefaultTicketUsageSyncService());
 
   // GET /api/v1/routers (Liste paginée des routeurs - Super Admin & Admin)
   router.get(
@@ -161,6 +162,15 @@ export const createRouterRouter = (
     requireAuth(),
     requireRole(['super_admin', 'admin']),
     controller.disconnectHotspotSession
+  );
+
+  // POST /api/v1/routers/:id/sync-ticket-usage (Synchronisation immédiate d'utilisation tickets via mTLS)
+  router.post(
+    '/:id/sync-ticket-usage',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.syncTicketUsage
   );
 
   // GET /api/v1/routers/:id/purchase-journey/readiness (Audit état parcours d'achat - Super Admin & Admin)

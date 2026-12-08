@@ -445,7 +445,21 @@ export class BatchService {
     const validated = assignBatchSchema.parse(input);
 
     if (this.transactionRunner) {
-      return this.transactionRunner.runTransaction(async (tx) => {
+      let notifyPayload: {
+        batchId: string;
+        batchNumber: string;
+        vendorId: string;
+        vendorUserId?: string | null;
+        quantity: number;
+        planName: string;
+        unitPriceXOF: number;
+        totalNominalValueXOF: number;
+        pointOfSaleName?: string | null;
+        assignedAt: Date;
+      } | null = null;
+
+      const txResult = await this.transactionRunner.runTransaction(async (tx) => {
+        notifyPayload = null;
         // 1. Lectures transactionnelles préalables (Reads before writes)
         const batch = await this.batchRepo.findById(batchId, tx);
         if (!batch) {
@@ -547,8 +561,31 @@ export class BatchService {
           tx
         );
 
+        notifyPayload = {
+          batchId: updatedBatch.id,
+          batchNumber: updatedBatch.batchNumber,
+          vendorId: vendor.id,
+          vendorUserId: vendor.userId ?? null,
+          quantity: updatedBatch.ticketsGeneratedCount || updatedBatch.quantity,
+          planName: updatedBatch.planSnapshot?.planName || 'Forfait Wi-Fi',
+          unitPriceXOF: updatedBatch.planSnapshot?.priceAmountXOF || 0,
+          totalNominalValueXOF: updatedBatch.totalNominalValueXOF,
+          pointOfSaleName: pos.name,
+          assignedAt: now,
+        };
+
         return { batch: updatedBatch, assignment };
       });
+
+      if (this.notificationService && notifyPayload) {
+        try {
+          await this.notificationService.notifyVendorBatchAssigned(notifyPayload);
+        } catch {
+          // Non bloquant : l'attribution reste persistée
+        }
+      }
+
+      return txResult;
     }
 
     // Mode séquentiel avec compensation (fallback sans TransactionRunner)
@@ -635,6 +672,25 @@ export class BatchService {
       ipAddress: context.ipAddress ?? null,
       userAgent: context.userAgent ?? null,
     });
+
+    if (this.notificationService) {
+      try {
+        await this.notificationService.notifyVendorBatchAssigned({
+          batchId: updatedBatch.id,
+          batchNumber: updatedBatch.batchNumber,
+          vendorId: vendor.id,
+          vendorUserId: vendor.userId ?? null,
+          quantity: updatedBatch.ticketsGeneratedCount || updatedBatch.quantity,
+          planName: updatedBatch.planSnapshot?.planName || 'Forfait Wi-Fi',
+          unitPriceXOF: updatedBatch.planSnapshot?.priceAmountXOF || 0,
+          totalNominalValueXOF: updatedBatch.totalNominalValueXOF,
+          pointOfSaleName: pos.name,
+          assignedAt: now,
+        });
+      } catch {
+        // Non bloquant
+      }
+    }
 
     return { batch: updatedBatch, assignment };
   }
@@ -1707,6 +1763,31 @@ export class BatchService {
         newlyReturnedTicketIds,
         context
       );
+    }
+
+    if (
+      this.notificationService &&
+      newlyReturnedTicketIds.length > 0 &&
+      updatedBatch.assignedVendorId
+    ) {
+      try {
+        const vendor = await this.vendorRepo.findById(updatedBatch.assignedVendorId);
+        const lastReturn = (updatedBatch.returnHistory || []).slice(-1)[0];
+        if (vendor && lastReturn) {
+          await this.notificationService.notifyVendorBatchStockReturned({
+            batchId: updatedBatch.id,
+            batchNumber: updatedBatch.batchNumber,
+            returnId: lastReturn.returnId,
+            vendorId: vendor.id,
+            vendorUserId: vendor.userId ?? null,
+            returnedCount: lastReturn.returnedCount,
+            returnedValueXOF: lastReturn.returnedValueXOF,
+            reason: lastReturn.reason,
+          });
+        }
+      } catch {
+        // Non bloquant
+      }
     }
 
     return updatedBatch;

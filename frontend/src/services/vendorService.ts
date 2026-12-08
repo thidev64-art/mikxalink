@@ -14,11 +14,20 @@ export interface VendorDashboardData {
   commissionsPendingXOF: number;
   commissionsPaidXOF: number;
   totalEarnedXOF: number;
+  ticketsTotalCount?: number;
   ticketsAvailableCount: number;
+  ticketsUsedCount?: number;
   ticketsActiveCount: number;
+  ticketsOnlineNowCount?: number;
   ticketsSoldKnownCount: number;
   ticketsExpiredCount: number;
+  ticketsDisabledCount?: number;
+  availableStockValueXOF?: number;
+  usedTicketsNominalValueXOF?: number;
+  registeredSalesCount?: number;
+  registeredRevenueXOF?: number;
   todayEarningsXOF: number;
+  lastUsageSyncAt?: string | null;
   vendor: {
     id: string;
     fullName: string;
@@ -61,15 +70,70 @@ export interface VendorTicketItem {
   id: string;
   code: string;
   password?: string;
+  voucherMode?: 'vc' | 'up';
   planId: string;
   planName: string;
   priceAmountXOF: number;
   durationMinutes: number;
   status: string;
+  isUsed?: boolean;
   batchId: string;
+  batchNumber?: string | null;
+  assignedAt?: string | null;
   firstLoginAt?: string | null;
+  lastSeenAt?: string | null;
   expiresAt?: string | null;
+  consumedUptimeSeconds?: number;
+  isSessionActive?: boolean;
+  sessionsCount?: number;
+  lastClientIp?: string | null;
   createdAt: string;
+}
+
+export interface VendorTicketsSummary {
+  totalCount: number;
+  availableCount: number;
+  usedCount: number;
+  activeCount: number;
+  onlineNowCount: number;
+  expiredCount: number;
+  disabledCount: number;
+  availableStockValueXOF: number;
+  usedNominalValueXOF: number;
+}
+
+export interface VendorAttributionItem {
+  batchId: string;
+  batchNumber: string;
+  planName: string;
+  unitPriceXOF: number;
+  quantity: number;
+  totalNominalValueXOF: number;
+  assignedAt: string | null;
+  status: string;
+  availableCount: number;
+  usedCount: number;
+  expiredCount: number;
+  disabledCount: number;
+}
+
+export interface VendorTicketsResponse {
+  items: VendorTicketItem[];
+  total: number;
+  page: number;
+  totalPages: number;
+  summary?: VendorTicketsSummary;
+  attributions?: VendorAttributionItem[];
+  lastUsageSyncAt?: string | null;
+}
+
+export interface VendorUsageSyncResult {
+  routersChecked: number;
+  routersReachable: number;
+  firstLoginsRecorded: number;
+  sessionsUpdated: number;
+  expiredOrExhausted: number;
+  syncedAt: string;
 }
 
 export interface TicketSalePreview {
@@ -147,8 +211,9 @@ export interface RequestWithdrawalPayload {
 
 export const vendorService = {
   // Page 1 — Accueil
-  async getDashboard(): Promise<VendorDashboardData> {
-    return apiClient.get<VendorDashboardData>('/vendors/me/dashboard');
+  async getDashboard(options?: { sync?: boolean }): Promise<VendorDashboardData> {
+    const qs = options?.sync ? '?sync=true' : '';
+    return apiClient.get<VendorDashboardData>(`/vendors/me/dashboard${qs}`);
   },
 
   // Page 2 — Mon Point de Vente
@@ -156,24 +221,30 @@ export const vendorService = {
     return apiClient.get<VendorPointOfSaleData[]>('/vendors/me/point-of-sale');
   },
 
-  // Page 3 — Mes Tickets
+  // Page 3 — Mes Tickets (Stock, filtres & historique d'attributions)
   async getTickets(params?: {
     page?: number;
     limit?: number;
     status?: string;
     search?: string;
     batchId?: string;
-  }): Promise<{ items: VendorTicketItem[]; total: number; page: number; totalPages: number }> {
+    sync?: boolean;
+  }): Promise<VendorTicketsResponse> {
     const query = new URLSearchParams();
     if (params?.page) query.set('page', String(params.page));
     if (params?.limit) query.set('limit', String(params.limit));
     if (params?.status) query.set('status', params.status);
     if (params?.search) query.set('search', params.search);
     if (params?.batchId) query.set('batchId', params.batchId);
+    if (params?.sync) query.set('sync', 'true');
     const qs = query.toString();
-    return apiClient.get<{ items: VendorTicketItem[]; total: number; page: number; totalPages: number }>(
+    return apiClient.get<VendorTicketsResponse>(
       `/vendors/me/tickets${qs ? `?${qs}` : ''}`
     );
+  },
+
+  async syncMyTicketsUsage(): Promise<VendorUsageSyncResult> {
+    return apiClient.post<VendorUsageSyncResult>('/vendors/me/tickets/sync', {});
   },
 
   // Page 3 Action — Détail sécurisé pour vente

@@ -241,6 +241,158 @@ export class NotificationService {
   }
 
   /**
+   * Notifie le vendeur concerné lorsqu'un lot de tickets lui est attribué (idempotent via eventKey).
+   */
+  async notifyVendorBatchAssigned(params: {
+    batchId: string;
+    batchNumber: string;
+    vendorId: string;
+    vendorUserId?: string | null;
+    quantity: number;
+    planName: string;
+    unitPriceXOF: number;
+    totalNominalValueXOF: number;
+    pointOfSaleName?: string | null;
+    assignedAt?: Date | string;
+  }): Promise<NotificationEntity> {
+    const posSuffix = params.pointOfSaleName ? ` (${params.pointOfSaleName})` : '';
+    const assignedIso = params.assignedAt
+      ? new Date(params.assignedAt).toISOString()
+      : new Date().toISOString();
+
+    return this.createNotification({
+      recipientRole: 'vendor',
+      recipientUserId: params.vendorUserId || null,
+      type: 'batch_assigned',
+      priority: 'high',
+      title: 'Nouveau stock de tickets attribué',
+      message: `Nouveau stock de tickets : ${params.quantity} ticket(s) « ${params.planName} » (${params.unitPriceXOF.toLocaleString('fr-FR')} FCFA/u — valeur totale ${params.totalNominalValueXOF.toLocaleString('fr-FR')} FCFA) vous ont été attribués${posSuffix}, lot ${params.batchNumber}. Consultez votre espace Mes tickets pour les retrouver.`,
+      link: `/vendor/tickets?batchId=${encodeURIComponent(params.batchId)}`,
+      eventKey: `batch:${params.batchId}:assigned:${params.vendorId}`,
+      metadata: {
+        vendorId: params.vendorId,
+        batchId: params.batchId,
+        batchNumber: params.batchNumber,
+        quantity: params.quantity,
+        planName: params.planName,
+        unitPriceXOF: params.unitPriceXOF,
+        totalNominalValueXOF: params.totalNominalValueXOF,
+        pointOfSaleName: params.pointOfSaleName || null,
+        assignedAt: assignedIso,
+      },
+    });
+  }
+
+  /**
+   * Notifie le vendeur concerné lors de la PREMIÈRE utilisation réelle d'un ticket de son stock sur MikroTik.
+   * SÉCURITÉ : n'expose JAMAIS le code complet du ticket dans la notification.
+   * Strictement idempotent via eventKey = ticket:<ticketId>:first_used.
+   */
+  async notifyVendorTicketFirstUsed(params: {
+    ticketId: string;
+    batchId: string;
+    batchNumber?: string | null;
+    vendorId: string;
+    vendorUserId?: string | null;
+    planName: string;
+    priceAmountXOF: number;
+    routerName?: string | null;
+    usedAt?: Date | string;
+  }): Promise<NotificationEntity> {
+    const routerPart = params.routerName ? ` sur ${params.routerName}` : '';
+    const batchPart = params.batchNumber ? ` (lot ${params.batchNumber})` : '';
+    const usedIso = params.usedAt
+      ? new Date(params.usedAt).toISOString()
+      : new Date().toISOString();
+
+    return this.createNotification({
+      recipientRole: 'vendor',
+      recipientUserId: params.vendorUserId || null,
+      type: 'ticket_first_used',
+      priority: 'normal',
+      title: 'Ticket utilisé sur le réseau Wi-Fi',
+      message: `Un ticket de votre stock vient d'être utilisé${routerPart}. Forfait : ${params.planName} (${params.priceAmountXOF.toLocaleString('fr-FR')} FCFA)${batchPart}.`,
+      link: '/vendor/tickets?status=used',
+      eventKey: `ticket:${params.ticketId}:first_used`,
+      metadata: {
+        vendorId: params.vendorId,
+        ticketId: params.ticketId,
+        batchId: params.batchId,
+        batchNumber: params.batchNumber || null,
+        planName: params.planName,
+        priceAmountXOF: params.priceAmountXOF,
+        routerName: params.routerName || null,
+        usedAt: usedIso,
+      },
+    });
+  }
+
+  /**
+   * Notifie le vendeur lorsqu'un ticket de son stock est révoqué/désactivé par l'administration.
+   * SÉCURITÉ : n'expose JAMAIS le code complet du ticket.
+   */
+  async notifyVendorTicketRevoked(params: {
+    ticketId: string;
+    batchId: string;
+    vendorId: string;
+    vendorUserId?: string | null;
+    planName: string;
+    priceAmountXOF: number;
+    reason?: string | null;
+  }): Promise<NotificationEntity> {
+    const reasonPart = params.reason?.trim() ? ` Motif : ${params.reason.trim()}.` : '';
+    return this.createNotification({
+      recipientRole: 'vendor',
+      recipientUserId: params.vendorUserId || null,
+      type: 'ticket_revoked',
+      priority: 'high',
+      title: 'Ticket désactivé de votre stock',
+      message: `Un ticket « ${params.planName} » (${params.priceAmountXOF.toLocaleString('fr-FR')} FCFA) de votre stock a été désactivé par l'administration.${reasonPart}`,
+      link: '/vendor/tickets?status=disabled',
+      eventKey: `ticket:${params.ticketId}:revoked`,
+      metadata: {
+        vendorId: params.vendorId,
+        ticketId: params.ticketId,
+        batchId: params.batchId,
+        planName: params.planName,
+        priceAmountXOF: params.priceAmountXOF,
+      },
+    });
+  }
+
+  /**
+   * Notifie le vendeur lorsqu'un retour / retrait de stock invendu est enregistré sur un lot.
+   */
+  async notifyVendorBatchStockReturned(params: {
+    batchId: string;
+    batchNumber: string;
+    returnId: string;
+    vendorId: string;
+    vendorUserId?: string | null;
+    returnedCount: number;
+    returnedValueXOF: number;
+    reason?: string | null;
+  }): Promise<NotificationEntity> {
+    return this.createNotification({
+      recipientRole: 'vendor',
+      recipientUserId: params.vendorUserId || null,
+      type: 'ticket_revoked',
+      priority: 'normal',
+      title: 'Mise à jour de votre stock (retour)',
+      message: `${params.returnedCount} ticket(s) invendu(s) (${params.returnedValueXOF.toLocaleString('fr-FR')} FCFA) ont été retirés de votre lot ${params.batchNumber}${params.reason ? ` — ${params.reason}` : ''}.`,
+      link: `/vendor/tickets?batchId=${encodeURIComponent(params.batchId)}&status=disabled`,
+      eventKey: `batch:${params.batchId}:returned:${params.returnId}`,
+      metadata: {
+        vendorId: params.vendorId,
+        batchId: params.batchId,
+        batchNumber: params.batchNumber,
+        returnedCount: params.returnedCount,
+        returnedValueXOF: params.returnedValueXOF,
+      },
+    });
+  }
+
+  /**
    * Notifie l'administration en cas d'indisponibilité MikroTik / mTLS ou d'échec Walled Garden (fenêtre horaire anti-spam).
    */
   async notifyAdminRouterAlert(params: {
@@ -276,11 +428,12 @@ export class NotificationService {
    * Retourne la liste des notifications destinées à l'utilisateur connecté selon son rôle.
    */
   async listForUser(
-    user: { userId: string; role: UserRole },
+    user: { userId: string; vendorId?: string | null; role: UserRole },
     options: { unreadOnly?: boolean; limit?: number } = {}
   ): Promise<NotificationEntity[]> {
     return this.notificationRepo.findForUser({
       userId: user.userId,
+      vendorId: user.vendorId,
       role: user.role,
       unreadOnly: options.unreadOnly,
       limit: options.limit || 50,
@@ -292,14 +445,23 @@ export class NotificationService {
    */
   async markAsRead(
     notificationId: string,
-    user: { userId: string; role: UserRole }
+    user: { userId: string; vendorId?: string | null; role: UserRole }
   ): Promise<NotificationEntity | null> {
     const notif = await this.notificationRepo.findById(notificationId);
     if (!notif) return null;
 
-    // Contrôle de sécurité d'accès
-    if (user.role === 'vendor' && notif.recipientUserId !== user.userId) {
-      return null;
+    // Contrôle de sécurité d'accès strict
+    if (user.role === 'vendor') {
+      const matchesUser = notif.recipientUserId === user.userId;
+      const matchesVendor = Boolean(
+        user.vendorId &&
+          notif.recipientRole === 'vendor' &&
+          notif.metadata &&
+          notif.metadata.vendorId === user.vendorId
+      );
+      if (!matchesUser && !matchesVendor) {
+        return null;
+      }
     }
 
     return this.notificationRepo.markAsRead(notificationId, user.userId);
@@ -308,9 +470,10 @@ export class NotificationService {
   /**
    * Marque toutes les notifications non lues comme lues.
    */
-  async markAllAsRead(user: { userId: string; role: UserRole }): Promise<number> {
+  async markAllAsRead(user: { userId: string; vendorId?: string | null; role: UserRole }): Promise<number> {
     return this.notificationRepo.markAllAsRead({
       userId: user.userId,
+      vendorId: user.vendorId,
       role: user.role,
     });
   }
@@ -318,9 +481,10 @@ export class NotificationService {
   /**
    * Compte le nombre de notifications non lues pour l'utilisateur / rôle.
    */
-  async getUnreadCount(user: { userId: string; role: UserRole }): Promise<number> {
+  async getUnreadCount(user: { userId: string; vendorId?: string | null; role: UserRole }): Promise<number> {
     return this.notificationRepo.countUnread({
       userId: user.userId,
+      vendorId: user.vendorId,
       role: user.role,
     });
   }

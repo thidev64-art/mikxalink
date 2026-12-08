@@ -34,6 +34,7 @@ import {
 } from '../network/mikrotik';
 import { RouterCryptoUtil } from '../domain/utils/router-crypto.utils';
 import { redactSensitiveText } from '../domain/utils/security.utils';
+import { NotificationService } from './notification.service';
 
 export type TransactionAnomalyCode =
   | 'paid_without_ticket'
@@ -296,7 +297,8 @@ export class AdminCommerceService {
     private readonly commissionRepo: ICommissionRepository,
     private readonly auditLogRepo: IAuditLogRepository,
     private readonly mikrotikClientFactory?: IMikrotikClientFactory,
-    private readonly masterKeyHexOverride?: string
+    private readonly masterKeyHexOverride?: string,
+    private readonly notificationService?: NotificationService
   ) {}
 
   private requireAdmin(context: ExecutionContext): void {
@@ -1554,6 +1556,26 @@ export class AdminCommerceService {
       ipAddress: context.ipAddress ?? null,
       userAgent: context.userAgent ?? null,
     });
+
+    if (this.notificationService && ticket.originType === 'physical_batch' && ticket.batchId) {
+      try {
+        const batch = await this.batchRepo.findById(ticket.batchId);
+        if (batch?.assignedVendorId) {
+          const vendor = await this.vendorRepo.findById(batch.assignedVendorId);
+          await this.notificationService.notifyVendorTicketRevoked({
+            ticketId: ticket.id,
+            batchId: batch.id,
+            vendorId: batch.assignedVendorId,
+            vendorUserId: vendor?.userId ?? null,
+            planName: ticket.planSnapshot?.planName || 'Forfait Wi-Fi',
+            priceAmountXOF: ticket.planSnapshot?.priceAmountXOF || 0,
+            reason: reason.trim() || null,
+          });
+        }
+      } catch {
+        // Non bloquant
+      }
+    }
 
     return { ticket: updated, disabledOnRouter, routerMessage };
   }

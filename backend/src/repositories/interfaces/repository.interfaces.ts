@@ -156,6 +156,7 @@ export interface IWithdrawalRepository extends IBaseRepository<WithdrawalEntity>
 
 export interface FindNotificationsOptions {
   userId?: string;
+  vendorId?: string | null;
   role?: UserRole;
   unreadOnly?: boolean;
   limit?: number;
@@ -165,7 +166,7 @@ export interface INotificationRepository extends IBaseRepository<NotificationEnt
   findForUser(options: FindNotificationsOptions): Promise<NotificationEntity[]>;
   findByEventKey(eventKey: string): Promise<NotificationEntity | null>;
   markAsRead(id: string, userId?: string): Promise<NotificationEntity | null>;
-  markAllAsRead(options: { userId?: string; role?: UserRole }): Promise<number>;
-  countUnread(options: { userId?: string; role?: UserRole }): Promise<number>;
+  markAllAsRead(options: { userId?: string; vendorId?: string | null; role?: UserRole }): Promise<number>;
+  countUnread(options: { userId?: string; vendorId?: string | null; role?: UserRole }): Promise<number>;
 }
 

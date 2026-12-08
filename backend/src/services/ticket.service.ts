@@ -62,6 +62,7 @@ import {
 } from '../domain/schemas/batch.schema';
 import { createSaleSchema } from '../domain/schemas/sale.schema';
 import { RouterCryptoUtil, RouterCredentialsPayload } from '../domain/utils/router-crypto.utils';
+import { NotificationService } from './notification.service';
 import {
   IMikrotikClient,
   IMikrotikClientFactory,
@@ -222,8 +223,13 @@ export class TicketService {
     private posRepo?: IPointOfSaleRepository,
     private zoneRepo?: IWifiZoneRepository,
     private mikrotikClientFactory?: IMikrotikClientFactory,
-    private masterKeyHexOverride?: string
+    private masterKeyHexOverride?: string,
+    private notificationService?: NotificationService
   ) { }
+
+  setNotificationService(notificationService: NotificationService): void {
+    this.notificationService = notificationService;
+  }
 
   /**
    * Configure ou met à jour les dépendances de synchronisation réseau MikroTik.
@@ -2622,7 +2628,7 @@ export class TicketService {
     this.requireSystemOrSuperAdmin(context);
     const validated = recordTicketFirstLoginSchema.parse(input);
 
-    return this.executeTx(async (tx) => {
+    const result = await this.executeTx(async (tx) => {
       // -----------------------------------------------------------------
       // PHASE 1 : LECTURES TRANSACTIONNELLES PRÉALABLES (Reads before writes)
       // -----------------------------------------------------------------
@@ -2886,6 +2892,39 @@ export class TicketService {
         idempotentReplay: false,
       };
     });
+
+    // Notification vendeur idempotente uniquement lors de la PREMIÈRE utilisation réelle d'un ticket physique
+    if (
+      this.notificationService &&
+      !result.idempotentReplay &&
+      result.ticket.originType === 'physical_batch' &&
+      result.batch?.assignedVendorId
+    ) {
+      try {
+        const vendor = this.vendorRepo
+          ? await this.vendorRepo.findById(result.batch.assignedVendorId)
+          : null;
+        const router =
+          this.routerRepo && validated.routerId
+            ? await this.routerRepo.findById(validated.routerId).catch(() => null)
+            : null;
+        await this.notificationService.notifyVendorTicketFirstUsed({
+          ticketId: result.ticket.id,
+          batchId: result.batch.id,
+          batchNumber: result.batch.batchNumber,
+          vendorId: result.batch.assignedVendorId,
+          vendorUserId: vendor?.userId ?? null,
+          planName: result.ticket.planSnapshot?.planName || 'Forfait Wi-Fi',
+          priceAmountXOF: result.ticket.planSnapshot?.priceAmountXOF || 0,
+          routerName: router?.name ?? null,
+          usedAt: result.ticket.firstLoginAt ?? validated.observedAt,
+        });
+      } catch {
+        // Non bloquant : l'enregistrement de la 1re utilisation reste acquis
+      }
+    }
+
+    return result;
   }
 
   /**

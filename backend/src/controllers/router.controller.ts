@@ -1,9 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
 import { RouterService } from '../services/router.service';
+import { MikrotikTicketUsageSyncService } from '../services/mikrotik-ticket-usage-sync.service';
 import { getExecutionContext } from './context.helper';
 
 export class RouterController {
-  constructor(private routerService: RouterService) {}
+  constructor(
+    private routerService: RouterService,
+    private usageSyncService?: MikrotikTicketUsageSyncService
+  ) {}
 
   listRouters = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -158,6 +162,31 @@ export class RouterController {
       res.status(200).json({
         success: true,
         data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  syncTicketUsage = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      getExecutionContext(req);
+      const id = req.params.id as string;
+      if (!this.usageSyncService) {
+        res.status(503).json({
+          success: false,
+          error: { code: 'SERVICE_UNAVAILABLE', message: 'Service de synchronisation usage indisponible' },
+        });
+        return;
+      }
+      const report = await this.usageSyncService.syncRouterUsage(id, { force: true });
+      res.status(200).json({
+        success: true,
+        data: report,
       });
     } catch (error) {
       next(error);

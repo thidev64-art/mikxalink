@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { Wifi, Layers } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -17,7 +18,6 @@ import {
 import { vendorService, VendorDashboardData } from '@/services/vendorService';
 
 export function VendorDashboardPage(): React.JSX.Element {
-  const navigate = useNavigate();
   const [data, setData] = useState<VendorDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,11 +34,11 @@ export function VendorDashboardPage(): React.JSX.Element {
     notes: '',
   });
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (forceSync = false) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await vendorService.getDashboard();
+      const res = await vendorService.getDashboard(forceSync ? { sync: true } : undefined);
       setData(res);
       // Préremplir le formulaire de retrait avec le nom du vendeur
       if (res.vendor) {
@@ -56,7 +56,7 @@ export function VendorDashboardPage(): React.JSX.Element {
   }, []);
 
   useEffect(() => {
-    fetchData();
+    fetchData(false);
   }, [fetchData]);
 
   const handleWithdrawSubmit = async (e: React.FormEvent) => {
@@ -130,7 +130,7 @@ export function VendorDashboardPage(): React.JSX.Element {
         <Button
           variant="outline"
           size="sm"
-          onClick={fetchData}
+          onClick={() => fetchData(true)}
           disabled={loading}
           className="self-start sm:self-auto text-xs"
         >
@@ -145,35 +145,37 @@ export function VendorDashboardPage(): React.JSX.Element {
             <WarningIcon className="w-4 h-4 text-amber-600 shrink-0" />
             <span>{error}</span>
           </div>
-          <Button size="sm" variant="outline" onClick={fetchData}>
+          <Button size="sm" variant="outline" onClick={() => fetchData(true)}>
             Réessayer
           </Button>
         </div>
       )}
 
-      {/* 4 BOUTONS D'ACTIONS RAPIDES (Grandes tuiles tactiles) */}
+      {/* 4 RACCOURCIS RAPIDES ADAPTÉS AU COMMERCE QUOTIDIEN (SANS REMISE MANUELLE FORCÉE) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <button
-          onClick={() => navigate('/vendor/tickets?action=sell')}
+        <Link
+          to="/vendor/tickets"
           className="flex flex-col items-center justify-center p-4 rounded-2xl bg-yellow-400 hover:bg-yellow-500 active:scale-95 transition-all shadow-sm text-slate-950 font-bold text-center group"
         >
           <div className="w-10 h-10 rounded-xl bg-slate-950 text-yellow-400 flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
             <TicketIcon className="w-5 h-5" />
           </div>
-          <span className="text-sm">Vendre un Ticket</span>
-          <span className="text-[10px] text-slate-800 font-normal">Fournir un code client</span>
-        </button>
+          <span className="text-sm">Mon Stock Tickets</span>
+          <span className="text-[10px] text-slate-800 font-normal">
+            {data ? `${data.ticketsAvailableCount} disponibles` : 'Voir mes codes'}
+          </span>
+        </Link>
 
         <Link
-          to="/vendor/tickets"
+          to="/vendor/tickets?status=used"
           className="flex flex-col items-center justify-center p-4 rounded-2xl bg-white border border-slate-200 hover:border-yellow-400 hover:shadow-sm active:scale-95 transition-all text-center group"
         >
-          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center mb-2 group-hover:bg-yellow-50 group-hover:text-yellow-600 transition-colors">
-            <TicketIcon className="w-5 h-5" />
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-2 group-hover:bg-blue-100 transition-colors">
+            <Wifi className="w-5 h-5" />
           </div>
-          <span className="text-sm font-bold text-slate-900">Mes Tickets</span>
+          <span className="text-sm font-bold text-slate-900">Tickets Utilisés</span>
           <span className="text-[10px] text-slate-500">
-            {data ? `${data.ticketsAvailableCount} disponibles` : 'Inventaire'}
+            {data ? `${data.ticketsUsedCount ?? data.ticketsSoldKnownCount} consommé(s)` : 'Suivi MikroTik'}
           </span>
         </Link>
 
@@ -272,22 +274,29 @@ export function VendorDashboardPage(): React.JSX.Element {
             </div>
             <div className="text-2xl font-black text-slate-900 mt-2">
               {loading ? '...' : (data?.ticketsAvailableCount ?? 0).toLocaleString('fr-FR')}
-              <span className="text-xs font-normal text-slate-500 ml-1.5">disponibles</span>
+              <span className="text-xs font-normal text-slate-500 ml-1.5">
+                disponibles ({(data?.availableStockValueXOF || 0).toLocaleString('fr-FR')} F)
+              </span>
             </div>
           </div>
 
           <div className="pt-3 border-t border-slate-100 mt-3 space-y-1.5 text-xs text-slate-600">
             <div className="flex justify-between items-center">
-              <span>Consommés / Vendus :</span>
+              <span>Utilisés / Consommés :</span>
               <span className="font-semibold text-emerald-600">
-                {(data?.ticketsSoldKnownCount ?? 0).toLocaleString('fr-FR')}
+                {(data?.ticketsUsedCount ?? data?.ticketsSoldKnownCount ?? 0).toLocaleString('fr-FR')}
               </span>
             </div>
             <div className="flex justify-between items-center">
-              <span>Sessions actives en cours :</span>
+              <span>Actifs / En ligne :</span>
               <span className="font-semibold text-blue-600">
                 {(data?.ticketsActiveCount ?? 0).toLocaleString('fr-FR')}
+                {data?.ticketsOnlineNowCount ? ` (${data.ticketsOnlineNowCount} en ligne)` : ''}
               </span>
+            </div>
+            <div className="flex justify-between items-center text-[11px] text-slate-500">
+              <span>Expirés : {data?.ticketsExpiredCount ?? 0}</span>
+              <span>Désactivés : {data?.ticketsDisabledCount ?? 0}</span>
             </div>
           </div>
         </Card>
@@ -301,10 +310,10 @@ export function VendorDashboardPage(): React.JSX.Element {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Activité Récente</h3>
-                <p className="text-xs text-slate-500 mt-0.5">Commissions générées et demandes de retrait</p>
+                <p className="text-xs text-slate-500 mt-0.5">Attributions de stock, tickets utilisés sur MikroTik, commissions et retraits</p>
               </div>
-              <Link to="/vendor/commissions" className="text-xs font-semibold text-yellow-600 hover:text-yellow-700 flex items-center gap-1">
-                Historique complet <ArrowRightIcon className="w-3.5 h-3.5" />
+              <Link to="/vendor/tickets" className="text-xs font-semibold text-yellow-600 hover:text-yellow-700 flex items-center gap-1">
+                Voir mon stock <ArrowRightIcon className="w-3.5 h-3.5" />
               </Link>
             </div>
 
@@ -312,7 +321,7 @@ export function VendorDashboardPage(): React.JSX.Element {
               <div className="py-8 text-center text-xs text-slate-400">Chargement de l'activité...</div>
             ) : !data?.recentActivities || data.recentActivities.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-400">
-                Aucune activité enregistrée pour le moment. Commencez à distribuer des tickets pour cumuler des commissions !
+                Aucune activité enregistrée pour le moment. Vos attributions de stock et utilisations de tickets apparaîtront automatiquement ici.
               </div>
             ) : (
               <div className="space-y-3">
@@ -320,9 +329,21 @@ export function VendorDashboardPage(): React.JSX.Element {
                   <div key={act.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100">
                     <div className="flex items-center gap-3">
                       <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                        act.type === 'commission_earned' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'
+                        act.type === 'commission_earned'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : act.type === 'batch_assigned'
+                            ? 'bg-amber-100 text-amber-800'
+                            : act.type === 'ticket_used'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-slate-200 text-slate-700'
                       }`}>
-                        <CommissionIcon className="w-4 h-4" />
+                        {act.type === 'batch_assigned' ? (
+                          <Layers className="w-4 h-4" />
+                        ) : act.type === 'ticket_used' ? (
+                          <Wifi className="w-4 h-4" />
+                        ) : (
+                          <CommissionIcon className="w-4 h-4" />
+                        )}
                       </div>
                       <div>
                         <div className="text-xs font-bold text-slate-900">{act.title}</div>

@@ -70,6 +70,9 @@ export const createBatchRouter = (
   const zoneRepo = customZoneRepo || new FirestoreWifiZoneRepository();
   const mikrotikFactory = customMikrotikFactory || getDefaultMikrotikClientFactory();
 
+  const notifRepo = new FirestoreNotificationRepository();
+  const notifService = new NotificationService(notifRepo);
+
   const ticketService =
     customTicketService ||
     new TicketService(
@@ -84,11 +87,10 @@ export const createBatchRouter = (
       routerRepo,
       posRepo,
       zoneRepo,
-      mikrotikFactory
+      mikrotikFactory,
+      undefined,
+      notifService
     );
-
-  const notifRepo = new FirestoreNotificationRepository();
-  const notifService = new NotificationService(notifRepo);
 
   const batchService =
     customService ||

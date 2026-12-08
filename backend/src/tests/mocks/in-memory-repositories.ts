@@ -711,12 +711,19 @@ export class InMemoryNotificationRepository
   implements INotificationRepository
 {
   async findForUser(options: FindNotificationsOptions): Promise<NotificationEntity[]> {
-    const { userId, role, unreadOnly = false, limit = 50 } = options;
+    const { userId, vendorId, role, unreadOnly = false, limit = 50 } = options;
     const all = Array.from(this.items.values());
 
     const filtered = all.filter((n) => {
       if (role === 'vendor') {
-        if (!userId || n.recipientUserId !== userId) {
+        const matchesUser = Boolean(userId && n.recipientUserId === userId);
+        const matchesVendor = Boolean(
+          vendorId &&
+            n.recipientRole === 'vendor' &&
+            n.metadata &&
+            n.metadata.vendorId === vendorId
+        );
+        if (!matchesUser && !matchesVendor) {
           return false;
         }
       } else if (role === 'super_admin' || role === 'admin') {
@@ -763,9 +770,10 @@ export class InMemoryNotificationRepository
     return updated;
   }
 
-  async markAllAsRead(options: { userId?: string; role?: UserRole }): Promise<number> {
+  async markAllAsRead(options: { userId?: string; vendorId?: string | null; role?: UserRole }): Promise<number> {
     const unread = await this.findForUser({
       userId: options.userId,
+      vendorId: options.vendorId,
       role: options.role,
       unreadOnly: true,
       limit: 200,
@@ -786,9 +794,10 @@ export class InMemoryNotificationRepository
     return unread.length;
   }
 
-  async countUnread(options: { userId?: string; role?: UserRole }): Promise<number> {
+  async countUnread(options: { userId?: string; vendorId?: string | null; role?: UserRole }): Promise<number> {
     const unread = await this.findForUser({
       userId: options.userId,
+      vendorId: options.vendorId,
       role: options.role,
       unreadOnly: true,
       limit: 200,

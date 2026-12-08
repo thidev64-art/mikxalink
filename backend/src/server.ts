@@ -5,6 +5,8 @@ import {
   defaultOrderFulfillmentService,
 } from './routes/public.routes';
 import { OrderCleanupScheduler } from './services/order-cleanup.scheduler';
+import { TicketUsageSyncScheduler } from './services/ticket-usage-sync.scheduler';
+import { getDefaultTicketUsageSyncService } from './services/default-usage-sync';
 import { FirestoreGatewayAgentRepository } from './repositories/firestore/gateway-agent.repository';
 import { FirestoreRouterGatewayLeaseRepository } from './repositories/firestore/router-gateway-lease.repository';
 import { GatewayAuthService } from './services/gateway-auth.service';
@@ -18,8 +20,15 @@ const orderCleanupScheduler = new OrderCleanupScheduler(defaultPublicOrderServic
   orderFulfillmentService: defaultOrderFulfillmentService,
 });
 
+// 1b. Planificateur de synchronisation périodique de l'utilisation réelle des tickets MikroTik (via relais mTLS)
+const ticketUsageSyncScheduler = new TicketUsageSyncScheduler(
+  getDefaultTicketUsageSyncService(),
+  { intervalMs: 30 * 1000 }
+);
+
 if (env.NODE_ENV !== 'test') {
   orderCleanupScheduler.start();
+  ticketUsageSyncScheduler.start();
   // Exécution d'un balayage immédiat au boot pour nettoyer les commandes échues pendant l'arrêt éventuel
   orderCleanupScheduler.runOnce().catch((err) => {
     // eslint-disable-next-line no-console
@@ -64,8 +73,9 @@ const handleShutdown = (signal: string) => {
   // eslint-disable-next-line no-console
   console.log(`\nSignal ${signal} reçu. Fermeture gracieuse du serveur HTTP & Gateway...`);
 
-  // Arrêt propre du timer de nettoyage et du serveur WebSocket
+  // Arrêt propre des timers et du serveur WebSocket
   orderCleanupScheduler.stop();
+  ticketUsageSyncScheduler.stop();
   defaultGatewayWsServer.close();
 
   server.close(() => {
