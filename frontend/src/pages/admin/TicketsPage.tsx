@@ -14,10 +14,12 @@ import { Modal } from '@/components/ui/Modal';
 import { batchService, TicketBatchItem, TicketItem } from '@/services/batchService';
 import { infrastructureService, PointOfSaleItem } from '@/services/infrastructureService';
 import { PrintableTicketsSheet } from '@/components/common/PrintableTicketsSheet';
+import { GlobalTicketsTab } from '@/components/admin/GlobalTicketsTab';
 
 export function TicketsPage(): React.JSX.Element {
   const [searchParams] = useSearchParams();
   const urlBatchId = searchParams.get('batchId') || '';
+  const [viewMode, setViewMode] = useState<'global' | 'batch'>(urlBatchId ? 'batch' : 'global');
 
   const [batches, setBatches] = useState<TicketBatchItem[]>([]);
   const [pointsOfSale, setPointsOfSale] = useState<PointOfSaleItem[]>([]);
@@ -136,14 +138,14 @@ export function TicketsPage(): React.JSX.Element {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
             <TicketIcon className="w-6 h-6 text-yellow-500" />
-            Inventaire des Tickets Physiques
+            Inventaire des Tickets Hotspot
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Consultation détaillée des coupons par lot, état d'activation sur routeur et sessions actives.
+            Vue globale (achats en ligne MoneyFusion + lots physiques), vérification MikroTik en direct, désactivation et impression par lots.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {activeBatch && tickets.length > 0 && (
+          {viewMode === 'batch' && activeBatch && tickets.length > 0 && (
             <Button
               size="sm"
               onClick={() => setIsPrintSheetOpen(true)}
@@ -152,12 +154,45 @@ export function TicketsPage(): React.JSX.Element {
               <span>🖨️ Imprimer la Planche</span>
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={fetchBatchesAndTickets} disabled={loading}>
-            <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          {viewMode === 'batch' && (
+            <Button variant="outline" size="sm" onClick={fetchBatchesAndTickets} disabled={loading}>
+              <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+              Actualiser
+            </Button>
+          )}
         </div>
       </div>
+
+      {/* Onglets Global vs Lot Imprimable */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setViewMode('global')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+            viewMode === 'global'
+              ? 'bg-neutral-950 text-white shadow-xs'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          Tous les tickets (En ligne + Physiques)
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('batch')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+            viewMode === 'batch'
+              ? 'bg-neutral-950 text-white shadow-xs'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          Par lot &amp; Planche imprimable
+        </button>
+      </div>
+
+      {viewMode === 'global' ? (
+        <GlobalTicketsTab />
+      ) : (
+        <>
 
       {/* Selector & Filters */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -530,6 +565,8 @@ export function TicketsPage(): React.JSX.Element {
           planName={activeBatch.planName}
           onClose={() => setIsPrintSheetOpen(false)}
         />
+      )}
+        </>
       )}
     </div>
   );

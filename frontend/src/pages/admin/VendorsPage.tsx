@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { History, Layers } from 'lucide-react';
+import { History, Layers, Wallet, ArrowDownRight, ArrowUpRight, Clock } from 'lucide-react';
 import {
   VendorIcon,
   AddIcon,
@@ -19,6 +19,7 @@ import {
   VendorItem,
   PointOfSaleItem,
 } from '@/services/infrastructureService';
+import { vendorService, VendorWalletDetail } from '@/services/vendorService';
 
 export function VendorsPage(): React.JSX.Element {
   const [vendors, setVendors] = useState<VendorItem[]>([]);
@@ -31,6 +32,10 @@ export function VendorsPage(): React.JSX.Element {
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [selectedVendor, setSelectedVendor] = useState<VendorItem | null>(null);
   const [lifecycleVendor, setLifecycleVendor] = useState<VendorItem | null>(null);
+  const [walletVendor, setWalletVendor] = useState<VendorItem | null>(null);
+  const [walletDetail, setWalletDetail] = useState<VendorWalletDetail | null>(null);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -140,6 +145,21 @@ export function VendorsPage(): React.JSX.Element {
     setSelectedVendor(v);
     setCopied(false);
     setIsInviteModalOpen(true);
+  };
+
+  const openWalletModal = async (v: VendorItem) => {
+    setWalletVendor(v);
+    setWalletDetail(null);
+    setWalletError(null);
+    setWalletLoading(true);
+    try {
+      const data = await vendorService.getVendorWallet(v.id);
+      setWalletDetail(data);
+    } catch (err: any) {
+      setWalletError(err?.message || 'Impossible de charger le portefeuille vendeur.');
+    } finally {
+      setWalletLoading(false);
+    }
   };
 
   const handleSendOrResendInvite = async () => {
@@ -475,7 +495,16 @@ export function VendorsPage(): React.JSX.Element {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openWalletModal(vendor)}
+                            className="text-xs h-7 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                          >
+                            <Wallet className="w-3 h-3 mr-1" />
+                            Portefeuille
+                          </Button>
                           {vendor.status !== 'archived' && (
                             <>
                               <Button
@@ -849,6 +878,129 @@ export function VendorsPage(): React.JSX.Element {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modale Portefeuille & Journal des Mouvements Vendeur */}
+      <Modal
+        isOpen={Boolean(walletVendor)}
+        onClose={() => {
+          setWalletVendor(null);
+          setWalletDetail(null);
+          setWalletError(null);
+        }}
+        title={walletVendor ? `Portefeuille — ${walletVendor.businessName}` : 'Portefeuille Vendeur'}
+        description="Soldes réels des commissions, retraits en cours et journal chronologique des mouvements financiers."
+        size="lg"
+      >
+        <div className="space-y-4 pt-2">
+          {walletLoading ? (
+            <div className="py-10 text-center text-xs text-slate-500">
+              <RefreshIcon className="w-5 h-5 animate-spin mx-auto mb-2 text-yellow-500" />
+              Chargement du portefeuille réel...
+            </div>
+          ) : walletError ? (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+              {walletError}
+            </div>
+          ) : walletDetail ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[11px] font-medium text-slate-500">Total gagné</div>
+                  <div className="text-base font-bold text-slate-900 mt-0.5">
+                    {walletDetail.balance.totalEarnedXOF.toLocaleString('fr-FR')} F
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <div className="text-[11px] font-medium text-emerald-700">Disponible</div>
+                  <div className="text-base font-bold text-emerald-900 mt-0.5">
+                    {walletDetail.balance.availableToWithdrawXOF.toLocaleString('fr-FR')} F
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                  <div className="text-[11px] font-medium text-amber-700">En attente</div>
+                  <div className="text-base font-bold text-amber-900 mt-0.5">
+                    {walletDetail.balance.activeWithdrawalsXOF.toLocaleString('fr-FR')} F
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                  <div className="text-[11px] font-medium text-blue-700">Déjà versé</div>
+                  <div className="text-base font-bold text-blue-900 mt-0.5">
+                    {walletDetail.balance.totalPaidXOF.toLocaleString('fr-FR')} F
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>
+                  {walletDetail.commissionsCount} commission(s) • {walletDetail.withdrawalsCount} retrait(s)
+                </span>
+                <span>Devise : XOF (FCFA)</span>
+              </div>
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="bg-slate-50 px-3 py-2 text-[11px] font-semibold uppercase text-slate-500 border-b border-slate-200">
+                  Journal des mouvements ({walletDetail.movements.length})
+                </div>
+                {walletDetail.movements.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-400">
+                    Aucun mouvement financier enregistré pour ce vendeur.
+                  </div>
+                ) : (
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                    {walletDetail.movements.map((m) => (
+                      <div key={m.id} className="px-3 py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <div className="flex items-start gap-2 min-w-0">
+                          {m.direction === 'credit' ? (
+                            <ArrowDownRight className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                          ) : m.direction === 'debit' ? (
+                            <ArrowUpRight className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                          ) : (
+                            <Clock className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-medium text-slate-800 truncate">{m.label}</div>
+                            <div className="text-[11px] text-slate-400 font-mono">
+                              {m.reference} • {new Date(m.date).toLocaleString('fr-FR')}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div
+                            className={`font-bold ${
+                              m.direction === 'credit'
+                                ? 'text-emerald-700'
+                                : m.direction === 'debit'
+                                ? 'text-blue-700'
+                                : 'text-amber-700'
+                            }`}
+                          >
+                            {m.direction === 'credit' ? '+' : m.direction === 'debit' ? '-' : ''}
+                            {m.amountXOF.toLocaleString('fr-FR')} F
+                          </div>
+                          <div className="text-[10px] uppercase text-slate-400">{m.status}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-slate-100">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setWalletVendor(null);
+                    setWalletDetail(null);
+                  }}
+                >
+                  Fermer
+                </Button>
+              </div>
+            </>
+          ) : null}
+        </div>
       </Modal>
 
       {/* Modale de cycle de vie (Désactivation / Archivage / Suppression protégée) */}

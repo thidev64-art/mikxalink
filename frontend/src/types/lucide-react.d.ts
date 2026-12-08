@@ -22,6 +22,7 @@ declare module 'lucide-react' {
   export const ArrowUp: LucideIcon;
   export const ArrowUpIcon: LucideIcon;
   export const ArrowUpRight: LucideIcon;
+  export const Ban: LucideIcon;
   export const BarChart3: LucideIcon;
   export const Bell: LucideIcon;
   export const Calculator: LucideIcon;
@@ -72,7 +73,9 @@ declare module 'lucide-react' {
   export const Percent: LucideIcon;
   export const Phone: LucideIcon;
   export const Plus: LucideIcon;
+  export const Printer: LucideIcon;
   export const Receipt: LucideIcon;
+  export const ReceiptText: LucideIcon;
   export const RefreshCw: LucideIcon;
   export const RotateCw: LucideIcon;
   export const Router: LucideIcon;
@@ -81,6 +84,7 @@ declare module 'lucide-react' {
   export const Server: LucideIcon;
   export const ServerCog: LucideIcon;
   export const Settings: LucideIcon;
+  export const Share2: LucideIcon;
   export const Shield: LucideIcon;
   export const ShieldAlert: LucideIcon;
   export const ShieldCheck: LucideIcon;
@@ -98,6 +102,7 @@ declare module 'lucide-react' {
   export const Upload: LucideIcon;
   export const User: LucideIcon;
   export const Users: LucideIcon;
+  export const Wallet: LucideIcon;
   export const Wifi: LucideIcon;
   export const WifiOff: LucideIcon;
   export const X: LucideIcon;

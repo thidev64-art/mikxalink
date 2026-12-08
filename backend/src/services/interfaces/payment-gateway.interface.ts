@@ -47,6 +47,10 @@ export interface WebhookVerificationResult {
 export interface PaymentStatusCheckResult {
   status: 'pending' | 'processing' | 'confirmed' | 'failed';
   amountXOF: number;
+  grossAmountXOF?: number | null;
+  orderReference?: string | null;
+  paymentReference?: string | null;
+  providerStatus?: string | null;
   confirmedAt?: Date | null;
   rawResponse?: Record<string, unknown>;
 }

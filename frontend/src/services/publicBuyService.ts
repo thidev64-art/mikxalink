@@ -81,6 +81,7 @@ export interface PublicDeliveredTicketCredentialsDto {
   code: string;
   username: string;
   password: string;
+  voucherMode?: 'vc' | 'up';
   planName: string;
   durationMinutes: number;
   timeAccountingMode: string;
@@ -89,6 +90,13 @@ export interface PublicDeliveredTicketCredentialsDto {
   hotspotLoginUrl: string | null;
   hotspotLoginForm: PublicHotspotLoginFormDto | null;
   instructions: string;
+  orderReference?: string;
+  amountXOF?: number;
+  currency?: 'XOF';
+  paidAt?: string | null;
+  completedAt?: string | null;
+  routerName?: string | null;
+  zoneName?: string | null;
 }
 
 export interface CreatePublicOrderInput {
@@ -690,6 +698,42 @@ export const publicBuyService = {
     });
 
     return created;
+  },
+
+  /**
+   * POST /api/v1/public/orders/recover
+   * Restaure la session d'une commande à partir de la référence (CMD-...) et du numéro de téléphone
+   * utilisés à l'achat (utile lorsqu'un téléphone ferme l'onglet du portail captif après paiement).
+   */
+  async recoverOrder(
+    orderReference: string,
+    phoneNumber: string
+  ): Promise<PublicOrderCreatedDto> {
+    const cleanRef = orderReference.trim().toUpperCase();
+    const cleanPhone = phoneNumber.replace(/\s+/g, '').trim();
+
+    const recovered = await publicRequest<PublicOrderCreatedDto>('/public/orders/recover', {
+      method: 'POST',
+      body: JSON.stringify({
+        orderReference: cleanRef,
+        phoneNumber: cleanPhone,
+      }),
+    });
+
+    this.saveOrderSession({
+      orderReference: recovered.orderReference,
+      orderSecretToken: recovered.orderSecretToken,
+      planId: '',
+      planName: recovered.planName,
+      amountXOF: recovered.amountXOF,
+      durationMinutes: recovered.durationMinutes,
+      phoneNumber: cleanPhone,
+      expiresAt: recovered.expiresAt,
+      createdAt: recovered.createdAt,
+      paymentSession: null,
+    });
+
+    return recovered;
   },
 
   /**

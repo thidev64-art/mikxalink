@@ -10,6 +10,7 @@ import {
   AlertCircle,
   MapPin,
   Check,
+  Search,
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -40,10 +41,15 @@ export function PublicCatalogPage(): React.JSX.Element {
 
   const urlRouterId = searchParams.get('routerId')?.trim() || null;
   const urlZoneId = searchParams.get('zoneId')?.trim() || null;
+  const urlPlanId = searchParams.get('planId')?.trim() || null;
   const urlLinkLoginOnly =
     searchParams.get('link-login-only')?.trim() ||
     searchParams.get('link_login_only')?.trim() ||
+    searchParams.get('linkLoginOnly')?.trim() ||
+    searchParams.get('loginUrl')?.trim() ||
     null;
+
+  const [plansLoadingForZone, setPlansLoadingForZone] = useState<boolean>(false);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -53,20 +59,31 @@ export function PublicCatalogPage(): React.JSX.Element {
     try {
       const savedCtx = publicBuyService.getContext();
       const effectiveRouterId = urlRouterId ?? savedCtx.routerId;
-      let effectiveZoneId = urlZoneId ?? savedCtx.zoneId;
+      // Ne jamais hériter d'une zoneId périmée d'une session antérieure si un nouveau routerId est fourni dans l'URL
+      const canReuseSavedZone =
+        !urlRouterId || !savedCtx.routerId || savedCtx.routerId === urlRouterId;
+      let effectiveZoneId = urlZoneId ?? (canReuseSavedZone ? savedCtx.zoneId : null);
 
       // Conservation temporaire de link-login-only s'il est transmis par le portail captif MikroTik
       if (urlLinkLoginOnly !== null) {
-        publicBuyService.setHotspotContext({
-          linkLoginOnly: sanitizeHotspotLoginUrl(urlLinkLoginOnly),
-        });
+        const sanitizedLoginUrl = sanitizeHotspotLoginUrl(urlLinkLoginOnly);
+        if (sanitizedLoginUrl) {
+          publicBuyService.setHotspotContext({
+            linkLoginOnly: sanitizedLoginUrl,
+          });
+        }
       }
 
       if (urlRouterId || urlZoneId) {
         publicBuyService.setHotspotContext({
           routerId: urlRouterId,
           zoneId: urlZoneId,
+          ...(!urlZoneId && !canReuseSavedZone ? { zoneName: null } : {}),
         });
+      }
+
+      if (urlPlanId) {
+        publicBuyService.selectPlan(urlPlanId);
       }
 
       if (savedCtx.activeOrderReference) {
@@ -136,13 +153,13 @@ export function PublicCatalogPage(): React.JSX.Element {
     } finally {
       setLoading(false);
     }
-  }, [urlRouterId, urlZoneId, urlLinkLoginOnly]);
+  }, [urlRouterId, urlZoneId, urlPlanId, urlLinkLoginOnly]);
 
   useEffect(() => {
     loadCatalog();
   }, [loadCatalog]);
 
-  const handleSelectZone = (zone: PublicZoneDto) => {
+  const handleSelectZone = async (zone: PublicZoneDto) => {
     setSelectedZoneId(zone.id);
     setZoneName(zone.name);
     setZoneSelectionError(null);
@@ -151,6 +168,25 @@ export function PublicCatalogPage(): React.JSX.Element {
       zoneName: zone.name,
       routerId: urlRouterId || null,
     });
+
+    // Recharger dynamiquement les forfaits réellement rattachés à la zone sélectionnée
+    setPlansLoadingForZone(true);
+    setError(null);
+    try {
+      const zonePlans = await publicBuyService.listPublicPlans({
+        routerId: urlRouterId,
+        zoneId: zone.id,
+      });
+      setPlans(zonePlans);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger les forfaits de cette zone Wi-Fi.';
+      setError(msg);
+    } finally {
+      setPlansLoadingForZone(false);
+    }
   };
 
   const handleSelectPlan = (plan: PublicPlanDto) => {
@@ -215,17 +251,28 @@ export function PublicCatalogPage(): React.JSX.Element {
             Ticket Wi-Fi instantané après paiement
           </p>
         </div>
-        {zoneName && (
-          <Badge
-            variant="yellow"
-            size="sm"
-            className="gap-1 shrink-0"
-            data-testid="active-zone-badge"
+        <div className="flex items-center gap-1.5 shrink-0">
+          {zoneName && (
+            <Badge
+              variant="yellow"
+              size="sm"
+              className="gap-1 shrink-0"
+              data-testid="active-zone-badge"
+            >
+              <MapPin className="w-3 h-3" />
+              <span>{zoneName}</span>
+            </Badge>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate('/buy/recover')}
+            data-testid="catalog-recover-ticket-btn"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white border border-slate-200 text-slate-700 hover:border-tikwifi-black hover:text-tikwifi-black cursor-pointer transition-colors"
           >
-            <MapPin className="w-3 h-3" />
-            <span>{zoneName}</span>
-          </Badge>
-        )}
+            <Search className="w-3 h-3" />
+            <span>Mon ticket</span>
+          </button>
+        </div>
       </div>
 
       {/* Sélecteur de zone épuré en pilules scrollables */}
@@ -280,7 +327,7 @@ export function PublicCatalogPage(): React.JSX.Element {
       )}
 
       {/* État 1 : Chargement */}
-      {loading && (
+      {(loading || plansLoadingForZone) && (
         <div
           role="status"
           aria-live="polite"
@@ -333,7 +380,7 @@ export function PublicCatalogPage(): React.JSX.Element {
       )}
 
       {/* État 3 : Aucun forfait disponible */}
-      {!loading && !error && plans.length === 0 && (
+      {!loading && !plansLoadingForZone && !error && plans.length === 0 && (
         <Card
           data-testid="catalog-empty"
           className="p-6 text-center space-y-3 border-slate-200 bg-white"
@@ -362,16 +409,21 @@ export function PublicCatalogPage(): React.JSX.Element {
       )}
 
       {/* État 4 : Liste épurée des forfaits */}
-      {!loading && !error && plans.length > 0 && (
+      {!loading && !plansLoadingForZone && !error && plans.length > 0 && (
         <div className="space-y-3" data-testid="catalog-plans-list">
           {plans.map((plan) => {
             const dataCap = formatDataLimit(plan.dataLimitBytes);
+            const isPreselected = Boolean(urlPlanId && plan.id === urlPlanId);
 
             return (
               <Card
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
-                className="p-4 rounded-2xl border-slate-200 bg-white hover:border-amber-400 transition-colors space-y-3"
+                className={`p-4 rounded-2xl bg-white hover:border-amber-400 transition-colors space-y-3 ${
+                  isPreselected
+                    ? 'border-2 border-amber-400 ring-2 ring-amber-200/70'
+                    : 'border-slate-200'
+                }`}
               >
                 {/* Titre + Prix */}
                 <div className="flex items-start justify-between gap-3">

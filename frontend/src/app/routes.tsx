@@ -30,6 +30,11 @@ import { AdminRoutersPage } from '@/pages/admin/AdminRoutersPage';
 import { AdminRouterMonitoringPage } from '@/pages/admin/AdminRouterMonitoringPage';
 import { AdminCaptivePortalExplorerPage } from '@/pages/admin/AdminCaptivePortalExplorerPage';
 import { AdminCaptivePortalEditorPage } from '@/pages/admin/AdminCaptivePortalEditorPage';
+import { AdminWalledGardenPage } from '@/pages/admin/AdminWalledGardenPage';
+import { AdminOnlineTicketsConfigPage } from '@/pages/admin/AdminOnlineTicketsConfigPage';
+import { AdminSalesTransactionsPage } from '@/pages/admin/AdminSalesTransactionsPage';
+import { AdminCustomersPage } from '@/pages/admin/AdminCustomersPage';
+import { AdminAuditLogsPage } from '@/pages/admin/AdminAuditLogsPage';
 import { VendorDashboardPage } from '@/pages/vendor/VendorDashboardPage';
 import { VendorPointsOfSalePage } from '@/pages/vendor/VendorPointsOfSalePage';
 import { VendorBatchesPage } from '@/pages/vendor/VendorBatchesPage';
@@ -45,6 +50,7 @@ import { PublicCatalogPage } from '@/pages/public/PublicCatalogPage';
 import { PublicCheckoutPage } from '@/pages/public/PublicCheckoutPage';
 import { PublicPaymentPage } from '@/pages/public/PublicPaymentPage';
 import { PublicOrderStatusPage } from '@/pages/public/PublicOrderStatusPage';
+import { PublicRecoverTicketPage } from '@/pages/public/PublicRecoverTicketPage';
 import { PublicPointsOfSalePage } from '@/pages/public/PublicPointsOfSalePage';
 import { LandingPage } from '@/pages/public/LandingPage';
 import { useAuthUser } from '@/hooks/useAuthUser';
@@ -113,6 +119,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="checkout" element={<PublicCheckoutPage />} />
         <Route path="payment" element={<PublicPaymentPage />} />
         <Route path="order/:reference" element={<PublicOrderStatusPage />} />
+        <Route path="recover" element={<PublicRecoverTicketPage />} />
       </Route>
 
       {/* Page publique d'information Points de Vente (Mission 05.16-A) */}
@@ -156,6 +163,11 @@ export function AppRoutes(): React.JSX.Element {
         <Route index element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="dashboard" element={<AdminOverviewPage />} />
 
+        {/* Commerce, Ventes, Transactions & Clients */}
+        <Route path="sales" element={<AdminSalesTransactionsPage />} />
+        <Route path="customers" element={<AdminCustomersPage />} />
+        <Route path="audit-logs" element={<AdminAuditLogsPage />} />
+
         {/* Lots de tickets */}
         <Route path="batches" element={<BatchesPage />} />
 
@@ -187,10 +199,14 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="routers" element={<AdminRoutersPage />} />
         <Route path="routers/:id/monitor" element={<AdminRouterMonitoringPage />} />
 
-        {/* Portails captifs — Explorateur et Éditeur */}
+        {/* Portails captifs — Explorateur, Éditeur et Walled Garden */}
         <Route path="captive-portals/files" element={<AdminCaptivePortalExplorerPage />} />
         <Route path="captive-portals/editor" element={<AdminCaptivePortalEditorPage />} />
         <Route path="captive-portals/editor/:routerId" element={<AdminCaptivePortalEditorPage />} />
+        <Route path="walled-garden" element={<AdminWalledGardenPage />} />
+        <Route path="walled-garden/:routerId" element={<AdminWalledGardenPage />} />
+        <Route path="online-tickets" element={<AdminOnlineTicketsConfigPage />} />
+        <Route path="online-tickets/:routerId" element={<AdminOnlineTicketsConfigPage />} />
       </Route>
 
       {/* =================================================================== */}

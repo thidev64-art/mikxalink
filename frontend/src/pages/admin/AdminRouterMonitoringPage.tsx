@@ -5,10 +5,13 @@ import {
   RouterMonitoringOverview,
   MikrotikInterfaceTraffic,
   RouterPurchaseJourneyReadiness,
+  MikrotikActiveSession,
 } from '@/services/routerService';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
+import { Input } from '@/components/ui/Input';
 import {
   ArrowLeft,
   RefreshCw,
@@ -20,6 +23,9 @@ import {
   ShoppingCart,
   CheckCircle2,
   XCircle,
+  ShieldCheck,
+  Ticket,
+  WifiOff,
 } from 'lucide-react';
 
 // Icônes vectorielles standard auto-contenues
@@ -135,6 +141,15 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
   // Parcours d'achat Walled Garden state (Mission 05.20-D)
   const [readiness, setReadiness] = useState<RouterPurchaseJourneyReadiness | null>(null);
   const [readinessLoading, setReadinessLoading] = useState<boolean>(false);
+
+  // Déconnexion de session Hotspot active via Relais mTLS
+  const [sessionToDisconnect, setSessionToDisconnect] = useState<MikrotikActiveSession | null>(null);
+  const [disconnectReason, setDisconnectReason] = useState<string>('');
+  const [disconnectLoading, setDisconnectLoading] = useState<boolean>(false);
+  const [hotspotFeedback, setHotspotFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const fetchReadiness = useCallback(async () => {
     if (!id) return;
@@ -304,6 +319,40 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
   // Interface active actuellement dans la liste
   const selectedIfaceObj = interfaces.find((i) => i.name === selectedInterface);
 
+  const handleConfirmDisconnect = async () => {
+    if (!id || !sessionToDisconnect) return;
+    setDisconnectLoading(true);
+    setHotspotFeedback(null);
+    try {
+      await routerService.disconnectHotspotSession(
+        id,
+        sessionToDisconnect.id,
+        disconnectReason.trim() || undefined
+      );
+      setHotspotFeedback({
+        type: 'success',
+        message: `Session Hotspot "${sessionToDisconnect.user}" (${sessionToDisconnect.address}) déconnectée sur ${router?.name || 'le routeur'}.`,
+      });
+      setSessionToDisconnect(null);
+      setDisconnectReason('');
+      await fetchOverview(true);
+    } catch (err: any) {
+      setHotspotFeedback({
+        type: 'error',
+        message: err?.message || 'Échec de la déconnexion de la session Hotspot.',
+      });
+    } finally {
+      setDisconnectLoading(false);
+    }
+  };
+
+  const transportLabel =
+    router?.connectionMode === 'gateway'
+      ? 'Passerelle distante'
+      : router?.connectionMode === 'direct'
+        ? 'TCP Direct'
+        : 'Relais mTLS → SSTP';
+
   return (
     <div className="space-y-6 pb-12">
       {/* -------------------------------------------------------------------- */}
@@ -340,6 +389,9 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
                     Identity : {res.identity}
                   </span>
                 )}
+                <span className="px-2 py-0.5 rounded text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+                  {transportLabel}
+                </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 Hôte : <span className="font-mono">{router?.ipAddress}</span>:{router?.apiPort || 8728}
@@ -358,8 +410,24 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
           </div>
         </div>
 
-        {/* Contrôles de rafraîchissement */}
-        <div className="flex items-center gap-3">
+        {/* Contrôles de rafraîchissement & liens rapides */}
+        <div className="flex flex-wrap items-center gap-2">
+          {id && (
+            <>
+              <Link to={`/admin/walled-garden/${id}`}>
+                <Button size="sm" variant="outline" className="text-xs border-slate-200">
+                  <ShieldCheck className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                  Wallet Garden
+                </Button>
+              </Link>
+              <Link to={`/admin/online-tickets/${id}`}>
+                <Button size="sm" variant="outline" className="text-xs border-slate-200">
+                  <Ticket className="w-3.5 h-3.5 mr-1 text-amber-600" />
+                  Tickets en ligne
+                </Button>
+              </Link>
+            </>
+          )}
           <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-sm">
             <input
               type="checkbox"
@@ -781,9 +849,26 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
       </Card>
 
       {/* -------------------------------------------------------------------- */}
-      {/* 4. SUPERVISION DU SERVICE HOTSPOT (Lecture seule)                    */}
+      {/* 4. SUPERVISION & CONTRÔLE DU SERVICE HOTSPOT (Relais mTLS)           */}
       {/* -------------------------------------------------------------------- */}
       <Card className="p-5 bg-white border border-slate-200 shadow-sm">
+        {hotspotFeedback && (
+          <div
+            className={`mb-4 p-3 rounded-xl border text-xs flex items-center justify-between ${
+              hotspotFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
+          >
+            <span>{hotspotFeedback.message}</span>
+            <button
+              onClick={() => setHotspotFeedback(null)}
+              className="font-bold underline ml-3"
+            >
+              Fermer
+            </button>
+          </div>
+        )}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100 mb-4">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
@@ -828,12 +913,13 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
                 <th className="py-2.5 px-3 text-right">Données In</th>
                 <th className="py-2.5 px-3 text-right">Données Out</th>
                 <th className="py-2.5 px-3">Authentifié via</th>
+                <th className="py-2.5 px-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {(!hotspot?.activeSessions || hotspot.activeSessions.length === 0) ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                  <td colSpan={9} className="py-8 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center space-y-1">
                       <Users className="w-6 h-6 text-slate-300 mb-1" />
                       <span className="font-medium text-slate-600">
@@ -872,6 +958,20 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
                         {session.loginBy || 'standard'}
                       </span>
                     </td>
+                    <td className="py-3 px-3 text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSessionToDisconnect(session);
+                          setDisconnectReason('');
+                        }}
+                        className="text-[11px] h-7 px-2 text-rose-700 border-rose-200 hover:bg-rose-50"
+                      >
+                        <WifiOff className="w-3 h-3 mr-1" />
+                        Déconnecter
+                      </Button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -879,6 +979,71 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
           </table>
         </div>
       </Card>
+
+      {/* Modale de confirmation de déconnexion Hotspot */}
+      <Modal
+        isOpen={Boolean(sessionToDisconnect)}
+        onClose={() => {
+          if (!disconnectLoading) {
+            setSessionToDisconnect(null);
+            setDisconnectReason('');
+          }
+        }}
+        title="Déconnecter la session Hotspot active"
+        description="Cette action coupe immédiatement la session réseau sur le routeur MikroTik via le relais mTLS et est enregistrée dans le journal d'audit."
+        size="sm"
+      >
+        {sessionToDisconnect && (
+          <div className="space-y-4">
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs space-y-1">
+              <div className="font-bold text-rose-900">
+                Utilisateur / Ticket : <span className="font-mono">{sessionToDisconnect.user}</span>
+              </div>
+              <div className="text-rose-800 font-mono">
+                IP : {sessionToDisconnect.address} • MAC : {sessionToDisconnect.macAddress}
+              </div>
+              <div className="text-rose-700 font-mono text-[11px]">
+                ID session RouterOS : {sessionToDisconnect.id}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Motif de la déconnexion (optionnel)
+              </label>
+              <Input
+                value={disconnectReason}
+                onChange={(e) => setDisconnectReason(e.target.value)}
+                placeholder="Ex: Demande client, suspicion de partage, maintenance..."
+                className="text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={disconnectLoading}
+                onClick={() => {
+                  setSessionToDisconnect(null);
+                  setDisconnectReason('');
+                }}
+              >
+                Annuler
+              </Button>
+              <Button
+                size="sm"
+                disabled={disconnectLoading}
+                onClick={handleConfirmDisconnect}
+                className="bg-rose-600 hover:bg-rose-700 text-white font-bold"
+              >
+                <WifiOff className="w-3.5 h-3.5 mr-1.5" />
+                {disconnectLoading ? 'Déconnexion...' : 'Confirmer la déconnexion'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* -------------------------------------------------------------------- */}
       {/* 4.5. PARCOURS D'ACHAT & WALLED GARDEN (Mission 05.20-D)               */}

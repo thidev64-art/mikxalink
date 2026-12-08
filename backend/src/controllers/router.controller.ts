@@ -139,6 +139,31 @@ export class RouterController {
     }
   };
 
+  disconnectHotspotSession = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const sessionId = decodeURIComponent((req.params.sessionId as string) || '');
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined;
+      const result = await this.routerService.disconnectHotspotSession(
+        id,
+        sessionId,
+        reason,
+        context
+      );
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   /**
    * GET /api/v1/routers/:id/purchase-journey/readiness
    * Évalue l'état de préparation du Walled Garden pour le parcours d'achat public (Mission 05.20-D).
@@ -151,6 +176,75 @@ export class RouterController {
       res.status(200).json({
         success: true,
         data: readiness,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * GET /api/v1/routers/:id/walled-garden
+   * Retourne l'état complet du Walled Garden du routeur (règles réelles, diagnostic, historique de sync).
+   */
+  getWalledGardenState = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const state = await this.routerService.getWalledGardenState(id, req.query, context);
+      res.status(200).json({
+        success: true,
+        data: state,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * POST /api/v1/routers/:id/walled-garden/sync
+   * POST /api/v1/routers/:id/purchase-journey/sync
+   * Lance la configuration automatique et idempotente du Walled Garden via le transport mTLS existant.
+   */
+  syncWalledGarden = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const result = await this.routerService.syncWalledGarden(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getOnlineTicketConfig = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const result = await this.routerService.getOnlineTicketConfig(id, context);
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateOnlineTicketConfig = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      const result = await this.routerService.updateOnlineTicketConfig(id, req.body, context);
+      res.status(200).json({
+        success: true,
+        data: result,
       });
     } catch (error) {
       next(error);

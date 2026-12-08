@@ -334,12 +334,22 @@ export class MoneyFusionPaymentGateway implements IPaymentGateway {
     let status: PaymentStatusCheckResult['status'] = 'pending';
     if (rawStatut === 'paid') {
       status = 'confirmed';
-    } else if (rawStatut === 'failure' || rawStatut === 'no paid' || rawStatut === 'cancelled') {
+    } else if (
+      rawStatut === 'failure' ||
+      rawStatut === 'failed' ||
+      rawStatut === 'no paid' ||
+      rawStatut === 'cancelled'
+    ) {
       status = 'failed';
     }
 
     const amountNum = Number(data.Montant);
     const amountXOF = Number.isFinite(amountNum) ? Math.round(amountNum) : 0;
+    const rawFrais = data.frais !== undefined && data.frais !== null ? Number(data.frais) : 0;
+    const hasPositiveFee = Number.isFinite(rawFrais) && rawFrais > 0;
+    const grossAmountXOF =
+      Number.isFinite(amountNum) && hasPositiveFee ? Math.round(amountNum + rawFrais) : null;
+    const refs = extractPersonalInfoRefs(data.personal_Info);
     const createdAt =
       typeof data.createdAt === 'string' && !Number.isNaN(Date.parse(data.createdAt))
         ? new Date(data.createdAt)
@@ -348,6 +358,10 @@ export class MoneyFusionPaymentGateway implements IPaymentGateway {
     return {
       status,
       amountXOF,
+      grossAmountXOF,
+      orderReference: refs.orderReference,
+      paymentReference: refs.paymentReference,
+      providerStatus: rawStatut || null,
       confirmedAt: status === 'confirmed' ? createdAt || new Date() : null,
       rawResponse: data as unknown as Record<string, unknown>,
     };
@@ -460,8 +474,8 @@ export class MoneyFusionPaymentGateway implements IPaymentGateway {
 
     const serverFrais =
       serverData.frais !== undefined && serverData.frais !== null ? Number(serverData.frais) : 0;
-    const feeXOF = Number.isFinite(serverFrais) && serverFrais >= 0 ? Math.round(serverFrais) : 0;
-    const grossAmountXOF = feeXOF > 0 ? amountXOF + feeXOF : null;
+    const hasPositiveFee = Number.isFinite(serverFrais) && serverFrais > 0;
+    const grossAmountXOF = hasPositiveFee ? Math.round(serverMontant + serverFrais) : null;
 
     // Concordance stricte entre l'événement reçu et le statut réel côté MoneyFusion
     const serverStatut =
@@ -495,7 +509,12 @@ export class MoneyFusionPaymentGateway implements IPaymentGateway {
           }
         );
       }
-      if (serverStatut !== 'failure' && serverStatut !== 'no paid' && serverStatut !== 'cancelled') {
+      if (
+        serverStatut !== 'failure' &&
+        serverStatut !== 'failed' &&
+        serverStatut !== 'no paid' &&
+        serverStatut !== 'cancelled'
+      ) {
         return reject(
           `Statut MoneyFusion incohérent (${serverStatut || 'inconnu'}) pour une annulation`,
           {

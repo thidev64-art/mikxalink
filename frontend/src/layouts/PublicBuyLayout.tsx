@@ -1,6 +1,6 @@
 import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
-import { Wifi, ShieldCheck } from 'lucide-react';
+import { Wifi, ShieldCheck, Search } from 'lucide-react';
 
 interface StepItem {
   id: number;
@@ -31,7 +31,7 @@ export function PublicBuyLayout(): React.JSX.Element {
   return (
     <div className="h-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain flex flex-col bg-neutral-50 text-tikwifi-black">
       {/* En-tête mobile-first ultra-compact */}
-      <header className="sticky top-0 z-30 bg-tikwifi-black text-white shadow-xs">
+      <header className="sticky top-0 z-30 bg-tikwifi-black text-white shadow-xs print:hidden">
         <div className="max-w-md mx-auto px-4 h-14 flex items-center justify-between gap-3">
           <Link
             to="/buy"
@@ -77,10 +77,20 @@ export function PublicBuyLayout(): React.JSX.Element {
       </main>
 
       {/* Pied de page minimaliste */}
-      <footer className="border-t border-neutral-200/80 bg-white/80 py-3 px-4 mt-auto">
-        <div className="max-w-md mx-auto flex items-center justify-center gap-1.5 text-[11px] text-slate-500 text-center">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-          <span>Activation automatique après paiement • Tarifs en FCFA</span>
+      <footer className="border-t border-neutral-200/80 bg-white/80 py-3 px-4 mt-auto print:hidden">
+        <div className="max-w-md mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500 text-center">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>Activation automatique après paiement • FCFA</span>
+          </span>
+          <Link
+            to="/buy/recover"
+            data-testid="footer-recover-ticket-link"
+            className="inline-flex items-center gap-1 font-bold text-tikwifi-black hover:text-amber-700 underline underline-offset-2"
+          >
+            <Search className="w-3 h-3" />
+            <span>Retrouver mon ticket</span>
+          </Link>
         </div>
       </footer>
     </div>

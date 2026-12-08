@@ -134,6 +134,145 @@ export class NotificationService {
   }
 
   /**
+   * Notifie l'administration qu'un vendeur a soumis une demande de retrait (idempotent via eventKey).
+   */
+  async notifyWithdrawalRequested(params: {
+    withdrawalId: string;
+    reference: string;
+    vendorId: string;
+    vendorName: string;
+    amountXOF: number;
+    operator: string;
+  }): Promise<NotificationEntity> {
+    return this.createNotification({
+      recipientRole: 'all_admins',
+      type: 'withdrawal_requested',
+      priority: 'high',
+      title: 'Nouvelle demande de retrait vendeur',
+      message: `${params.vendorName} demande un retrait de ${params.amountXOF.toLocaleString('fr-FR')} FCFA (${params.operator}, réf. ${params.reference}).`,
+      link: '/admin/commissions',
+      eventKey: `withdrawal:${params.withdrawalId}:requested`,
+      metadata: {
+        withdrawalId: params.withdrawalId,
+        reference: params.reference,
+        vendorId: params.vendorId,
+        amountXOF: params.amountXOF,
+      },
+    });
+  }
+
+  /**
+   * Notifie le vendeur concerné lorsqu'un retrait est approuvé, rejeté ou payé (idempotent).
+   */
+  async notifyVendorWithdrawalProcessed(params: {
+    withdrawalId: string;
+    reference: string;
+    vendorUserId: string | null;
+    status: 'approved' | 'rejected' | 'paid';
+    amountXOF: number;
+    reasonOrRef?: string | null;
+  }): Promise<NotificationEntity | null> {
+    if (!params.vendorUserId) return null;
+
+    const titleMap = {
+      approved: 'Retrait approuvé',
+      rejected: 'Demande de retrait refusée',
+      paid: 'Retrait versé avec succès',
+    } as const;
+    const typeMap = {
+      approved: 'withdrawal_approved',
+      rejected: 'withdrawal_rejected',
+      paid: 'withdrawal_paid',
+    } as const;
+
+    const suffix = params.reasonOrRef ? ` (${params.reasonOrRef})` : '';
+    const messageMap = {
+      approved: `Votre demande de retrait ${params.reference} (${params.amountXOF.toLocaleString('fr-FR')} FCFA) a été approuvée par l'administration.`,
+      rejected: `Votre demande de retrait ${params.reference} (${params.amountXOF.toLocaleString('fr-FR')} FCFA) a été refusée${suffix}.`,
+      paid: `Votre retrait ${params.reference} de ${params.amountXOF.toLocaleString('fr-FR')} FCFA a été réglé${suffix}.`,
+    } as const;
+
+    return this.createNotification({
+      recipientRole: 'vendor',
+      recipientUserId: params.vendorUserId,
+      type: typeMap[params.status],
+      priority: params.status === 'paid' || params.status === 'rejected' ? 'high' : 'normal',
+      title: titleMap[params.status],
+      message: messageMap[params.status],
+      link: '/vendor/commissions',
+      eventKey: `withdrawal:${params.withdrawalId}:${params.status}`,
+      metadata: {
+        withdrawalId: params.withdrawalId,
+        reference: params.reference,
+        status: params.status,
+        amountXOF: params.amountXOF,
+      },
+    });
+  }
+
+  /**
+   * Notifie l'administration d'un paiement en ligne confirmé ou échoué (idempotent).
+   */
+  async notifyAdminPaymentEvent(params: {
+    orderReference: string;
+    amountXOF: number;
+    provider: string;
+    status: 'confirmed' | 'failed';
+    reason?: string | null;
+  }): Promise<NotificationEntity> {
+    const isConfirmed = params.status === 'confirmed';
+    return this.createNotification({
+      recipientRole: 'all_admins',
+      type: isConfirmed ? 'payment_confirmed' : 'payment_failed',
+      priority: isConfirmed ? 'normal' : 'high',
+      title: isConfirmed ? 'Paiement en ligne confirmé' : 'Échec de paiement en ligne',
+      message: isConfirmed
+        ? `Paiement ${params.provider.toUpperCase()} de ${params.amountXOF.toLocaleString('fr-FR')} FCFA confirmé pour la commande ${params.orderReference}.`
+        : `Paiement ${params.provider.toUpperCase()} échoué pour ${params.orderReference} (${params.reason || 'non abouti'}).`,
+      link: '/admin/sales',
+      eventKey: `payment:${params.orderReference}:${params.status}`,
+      metadata: {
+        orderReference: params.orderReference,
+        amountXOF: params.amountXOF,
+        provider: params.provider,
+        status: params.status,
+      },
+    });
+  }
+
+  /**
+   * Notifie l'administration en cas d'indisponibilité MikroTik / mTLS ou d'échec Walled Garden (fenêtre horaire anti-spam).
+   */
+  async notifyAdminRouterAlert(params: {
+    routerId: string;
+    routerName: string;
+    type: 'router_unreachable' | 'walled_garden_sync_failed';
+    detail: string;
+  }): Promise<NotificationEntity> {
+    const hourBucket = new Date().toISOString().slice(0, 13); // Déduplique à 1 alerte / heure / routeur / type
+    return this.createNotification({
+      recipientRole: 'all_admins',
+      type: params.type,
+      priority: 'urgent',
+      title:
+        params.type === 'router_unreachable'
+          ? `Routeur MikroTik injoignable : ${params.routerName}`
+          : `Échec Wallet Garden : ${params.routerName}`,
+      message: `${params.routerName} (${params.routerId}) : ${params.detail}`,
+      link:
+        params.type === 'walled_garden_sync_failed'
+          ? `/admin/walled-garden/${params.routerId}`
+          : `/admin/routers/${params.routerId}/monitor`,
+      eventKey: `router:${params.routerId}:${params.type}:${hourBucket}`,
+      metadata: {
+        routerId: params.routerId,
+        routerName: params.routerName,
+        type: params.type,
+      },
+    });
+  }
+
+  /**
    * Retourne la liste des notifications destinées à l'utilisateur connecté selon son rôle.
    */
   async listForUser(

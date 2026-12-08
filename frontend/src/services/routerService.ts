@@ -1,18 +1,35 @@
 import { apiClient } from './apiClient';
 import type { EntityDependenciesReport } from './infrastructureService';
 
+export interface RouterOnlineTicketConfig {
+  voucherMode: 'vc' | 'up';
+  codeLength: number;
+  ticketPrefix: string;
+  hotspotLoginUrl: string | null;
+}
+
+export interface RouterOnlineTicketConfigResponse {
+  routerId: string;
+  routerName: string;
+  isDefault: boolean;
+  config: RouterOnlineTicketConfig;
+  router: RouterItem;
+}
+
 export interface RouterItem {
   id: string;
   name: string;
   ipAddress: string;
   apiPort?: number;
   rosVersion: 'v6' | 'v7';
+  connectionMode?: 'mtls-relay' | 'gateway' | 'direct';
   status: 'online' | 'offline' | 'unreachable' | 'maintenance' | 'archived';
   zoneIds?: string[];
   model?: string;
   serialNumber?: string;
   lastSeenAt?: string | null;
   uptimeSeconds?: number | null;
+  onlineTicketConfig?: RouterOnlineTicketConfig | null;
   archivedAt?: string | null;
   archivedBy?: string | null;
   archiveReason?: string | null;
@@ -105,10 +122,130 @@ export interface PurchaseJourneyDomainDetail {
   category: 'frontend' | 'backend' | 'cdn_assets' | 'payment_gateway';
   categoryLabel: string;
   host: string;
+  ruleType?: 'web' | 'ip';
+  targetKey?: string;
+  currentRuleId?: string | null;
+  note?: string | null;
+  conflictReason?: string | null;
   status: 'allowed' | 'missing' | 'conflict' | 'divergent';
   statusLabel: string;
   isTikWiFiOwned: boolean;
   description: string;
+}
+
+export interface WalledGardenWebRuleItem {
+  id: string;
+  action: 'allow' | 'deny';
+  dstHost: string | null;
+  dstAddress?: string | null;
+  dstPort: string | null;
+  path: string | null;
+  method?: string | null;
+  server?: string | null;
+  comment: string | null;
+  disabled: boolean;
+  dynamic?: boolean;
+  invalid?: boolean;
+  isTikWiFiOwned: boolean;
+  targetKey: string | null;
+  isAmbiguous: boolean;
+}
+
+export interface WalledGardenIpRuleItem {
+  id: string;
+  action: 'accept' | 'drop' | 'reject';
+  dstHost: string | null;
+  dstAddress: string | null;
+  dstPort: string | null;
+  protocol: string | null;
+  server: string | null;
+  comment: string | null;
+  disabled: boolean;
+  dynamic?: boolean;
+  invalid?: boolean;
+  isTikWiFiOwned: boolean;
+  targetKey: string | null;
+  isAmbiguous: boolean;
+}
+
+export interface WalledGardenPaymentConfig {
+  provider: string;
+  moneyFusionEnvActive: boolean;
+  activeHosts: string[];
+  availableMoneyFusionHosts: string[];
+}
+
+export interface WalledGardenSyncHistoryEntry {
+  id: string;
+  timestamp: string;
+  actorId: string;
+  actorRole: string;
+  outcome: 'synced' | 'already_ready' | 'blocked' | 'failed';
+  rulesCreatedCount: number;
+  rulesUpdatedCount: number;
+  writePerformed: boolean;
+  includeMoneyFusion?: boolean;
+  error?: string | null;
+}
+
+export interface WalledGardenSyncOptions {
+  includeFontsCdn?: boolean;
+  includeMoneyFusion?: boolean;
+  includeHttpsIpRules?: boolean;
+}
+
+export interface RouterWalledGardenState {
+  router: RouterItem;
+  readiness: RouterPurchaseJourneyReadiness;
+  rules: {
+    webRules: WalledGardenWebRuleItem[];
+    ipRules: WalledGardenIpRuleItem[];
+    staticWebCount: number;
+    dynamicWebCount: number;
+    ipCount: number;
+  };
+  paymentConfig: WalledGardenPaymentConfig;
+  appliedOptions: {
+    includeFontsCdn: boolean;
+    includeMoneyFusion: boolean;
+    includeHttpsIpRules: boolean;
+  };
+  syncHistory: WalledGardenSyncHistoryEntry[];
+}
+
+export interface RouterWalledGardenSyncResult {
+  routerId: string;
+  routerName: string;
+  status: PurchaseJourneyDisplayStatus;
+  synced: boolean;
+  writePerformed: boolean;
+  rulesCreatedCount: number;
+  rulesUpdatedCount: number;
+  syncedAt: string;
+  readiness: RouterPurchaseJourneyReadiness;
+  rules: RouterWalledGardenState['rules'];
+  paymentConfig: WalledGardenPaymentConfig;
+  syncHistory: WalledGardenSyncHistoryEntry[];
+}
+
+/**
+ * Construit un payload strictement contrôlé pour la synchronisation Walled Garden.
+ * N'autorise jamais d'hôte ou d'IP arbitraire côté client.
+ */
+export function buildWalledGardenSyncPayload(
+  options?: WalledGardenSyncOptions
+): WalledGardenSyncOptions {
+  const payload: WalledGardenSyncOptions = {};
+  if (typeof options?.includeFontsCdn === 'boolean') {
+    payload.includeFontsCdn = options.includeFontsCdn;
+  }
+  if (typeof options?.includeMoneyFusion === 'boolean') {
+    payload.includeMoneyFusion = options.includeMoneyFusion;
+  }
+  if (typeof options?.includeHttpsIpRules === 'boolean') {
+    payload.includeHttpsIpRules = options.includeHttpsIpRules;
+  }
+  return payload;
 }
 
 export interface RouterPurchaseJourneyReadiness {
@@ -166,6 +303,21 @@ export const routerService = {
   async getMonitoringHotspot(id: string): Promise<RouterHotspotMonitoring> {
     return apiClient.get<RouterHotspotMonitoring>(`/routers/${id}/monitor/hotspot`);
   },
+  async disconnectHotspotSession(
+    id: string,
+    sessionId: string,
+    reason?: string
+  ): Promise<{
+    routerId: string;
+    routerName: string;
+    sessionId: string;
+    disconnectedAt: string;
+  }> {
+    return apiClient.post(
+      `/routers/${id}/monitor/hotspot/sessions/${encodeURIComponent(sessionId)}/disconnect`,
+      reason ? { reason } : {}
+    );
+  },
   async createRouter(payload: {
     name: string;
     ipAddress: string;
@@ -201,6 +353,51 @@ export const routerService = {
   },
   async checkPurchaseJourneyReadiness(id: string): Promise<RouterPurchaseJourneyReadiness> {
     return apiClient.post<RouterPurchaseJourneyReadiness>(`/routers/${id}/purchase-journey/check`, {});
+  },
+  async getWalledGardenState(
+    id: string,
+    options?: WalledGardenSyncOptions
+  ): Promise<RouterWalledGardenState> {
+    const query = new URLSearchParams();
+    if (typeof options?.includeFontsCdn === 'boolean') {
+      query.set('includeFontsCdn', String(options.includeFontsCdn));
+    }
+    if (typeof options?.includeMoneyFusion === 'boolean') {
+      query.set('includeMoneyFusion', String(options.includeMoneyFusion));
+    }
+    if (typeof options?.includeHttpsIpRules === 'boolean') {
+      query.set('includeHttpsIpRules', String(options.includeHttpsIpRules));
+    }
+    const qs = query.toString();
+    return apiClient.get<RouterWalledGardenState>(
+      `/routers/${id}/walled-garden${qs ? `?${qs}` : ''}`
+    );
+  },
+  async syncWalledGarden(
+    id: string,
+    options?: WalledGardenSyncOptions
+  ): Promise<RouterWalledGardenSyncResult> {
+    return apiClient.post<RouterWalledGardenSyncResult>(
+      `/routers/${id}/walled-garden/sync`,
+      buildWalledGardenSyncPayload(options)
+    );
+  },
+  async getOnlineTicketConfig(id: string): Promise<RouterOnlineTicketConfigResponse> {
+    return apiClient.get<RouterOnlineTicketConfigResponse>(`/routers/${id}/online-ticket-config`);
+  },
+  async updateOnlineTicketConfig(
+    id: string,
+    payload: {
+      voucherMode: 'vc' | 'up';
+      codeLength?: number;
+      ticketPrefix?: string;
+      hotspotLoginUrl?: string | null;
+    }
+  ): Promise<RouterOnlineTicketConfigResponse> {
+    return apiClient.put<RouterOnlineTicketConfigResponse>(
+      `/routers/${id}/online-ticket-config`,
+      payload
+    );
   },
   async getRouterDependencies(id: string): Promise<EntityDependenciesReport> {
     return apiClient.get<EntityDependenciesReport>(`/routers/${id}/dependencies`);

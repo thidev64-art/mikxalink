@@ -4,6 +4,12 @@ import {
   IVendorRepository,
   ITicketRepository,
   IAuditLogRepository,
+  ISaleRepository,
+  IPaymentRepository,
+  IOrderRepository,
+  IRouterRepository,
+  IWithdrawalRepository,
+  IIncidentRepository,
   PaginatedResult,
 } from '../repositories/interfaces/repository.interfaces';
 import {
@@ -18,19 +24,66 @@ import {
   DashboardDiscrepanciesResponse,
   DashboardBatchesQueryInput,
   DashboardDiscrepanciesQueryInput,
+  DashboardPeriod,
+  DashboardAuditLogsQuery,
+  DashboardSystemConfigResponse,
   BatchAnomalyDetail,
   DiscrepancyItemDetail,
   VendorDueAmount,
 } from '../domain/schemas/dashboard.schema';
 import { ExecutionContext } from './interfaces/context.interface';
 import { ForbiddenError } from '../errors/AppError';
+import { env, isPaymentTestModeEnabled } from '../config/env';
+import { HealthService } from './health.service';
+import { getFirebaseHealth } from '../config/firebase';
+import { getClerkHealth } from '../config/clerk';
 
 export interface DashboardServiceOptions {
   paginationPageSize?: number;
+  saleRepo?: ISaleRepository;
+  paymentRepo?: IPaymentRepository;
+  orderRepo?: IOrderRepository;
+  routerRepo?: IRouterRepository;
+  withdrawalRepo?: IWithdrawalRepository;
+  incidentRepo?: IIncidentRepository;
+}
+
+function toTimestampMs(value: Date | string | number | null | undefined): number {
+  if (!value) return 0;
+  if (value instanceof Date) return value.getTime();
+  const parsed = Date.parse(String(value));
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function toIsoStringSafe(value: Date | string | number | null | undefined): string {
+  const ms = toTimestampMs(value);
+  return ms > 0 ? new Date(ms).toISOString() : new Date(0).toISOString();
+}
+
+function resolvePeriodCutoffMs(period: DashboardPeriod): number | null {
+  if (period === 'all') return null;
+  const now = new Date();
+  if (period === 'today') {
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    return startOfDay.getTime();
+  }
+  if (period === '7d') {
+    return now.getTime() - 7 * 24 * 60 * 60 * 1000;
+  }
+  if (period === '30d') {
+    return now.getTime() - 30 * 24 * 60 * 60 * 1000;
+  }
+  return null;
 }
 
 export class DashboardService {
   private pageSize: number;
+  private saleRepo?: ISaleRepository;
+  private paymentRepo?: IPaymentRepository;
+  private orderRepo?: IOrderRepository;
+  private routerRepo?: IRouterRepository;
+  private withdrawalRepo?: IWithdrawalRepository;
+  private incidentRepo?: IIncidentRepository;
 
   constructor(
     private batchRepo: ITicketBatchRepository,
@@ -41,6 +94,12 @@ export class DashboardService {
     options?: DashboardServiceOptions
   ) {
     this.pageSize = options?.paginationPageSize ?? 500;
+    this.saleRepo = options?.saleRepo;
+    this.paymentRepo = options?.paymentRepo;
+    this.orderRepo = options?.orderRepo;
+    this.routerRepo = options?.routerRepo;
+    this.withdrawalRepo = options?.withdrawalRepo;
+    this.incidentRepo = options?.incidentRepo;
   }
 
   private requireSuperAdmin(context: ExecutionContext): void {
@@ -183,15 +242,52 @@ export class DashboardService {
 
   /**
    * GET /api/v1/admin/dashboard/overview
-   * Synthèse globale des opérations, stocks, finances et alertes pour le Super Admin.
+   * Synthèse globale des opérations, stocks, ventes en ligne, retraits, réseau MikroTik, finances et alertes.
    */
-  async getOverview(context: ExecutionContext): Promise<DashboardOverviewResponse> {
+  async getOverview(
+    context: ExecutionContext,
+    options?: { period?: DashboardPeriod }
+  ): Promise<DashboardOverviewResponse> {
     this.requireSuperAdmin(context);
 
-    const [batches, commissions] = await Promise.all([
+    const period: DashboardPeriod =
+      options?.period === 'today' ||
+      options?.period === '7d' ||
+      options?.period === '30d' ||
+      options?.period === 'all'
+        ? options.period
+        : 'all';
+    const cutoffMs = resolvePeriodCutoffMs(period);
+    const inPeriod = (dt: Date | string | number | null | undefined): boolean =>
+      cutoffMs === null || toTimestampMs(dt) >= cutoffMs;
+
+    const [
+      allBatches,
+      allCommissions,
+      allSales,
+      allPayments,
+      allOrders,
+      allRouters,
+      allWithdrawals,
+      allIncidents,
+      recentAuditLogsRaw,
+    ] = await Promise.all([
       this.loadAllEntities(this.batchRepo, this.pageSize),
       this.loadAllEntities(this.commissionRepo, this.pageSize),
+      this.saleRepo ? this.loadAllEntities(this.saleRepo, this.pageSize).catch(() => []) : Promise.resolve([]),
+      this.paymentRepo ? this.loadAllEntities(this.paymentRepo, this.pageSize).catch(() => []) : Promise.resolve([]),
+      this.orderRepo ? this.loadAllEntities(this.orderRepo, this.pageSize).catch(() => []) : Promise.resolve([]),
+      this.routerRepo ? this.routerRepo.findAll(500).catch(() => []) : Promise.resolve([]),
+      this.withdrawalRepo ? this.withdrawalRepo.findAll(500).catch(() => []) : Promise.resolve([]),
+      this.incidentRepo ? this.incidentRepo.findAll(500).catch(() => []) : Promise.resolve([]),
+      this.auditLogRepo && typeof this.auditLogRepo.findRecent === 'function'
+        ? this.auditLogRepo.findRecent(8).catch(() => [])
+        : Promise.resolve([]),
     ]);
+
+    const batches = cutoffMs === null ? allBatches : allBatches.filter((b) => inPeriod(b.createdAt));
+    const commissions =
+      cutoffMs === null ? allCommissions : allCommissions.filter((c) => inPeriod(c.createdAt));
 
     // 1. Synthèse des lots par statut
     const batchesByStatus: Record<TicketBatchStatus, number> = {
@@ -300,7 +396,111 @@ export class DashboardService {
       totalRefundDueAmountXOF - totalRefundPaidAmountXOF
     );
 
+    // 3. Synthèse Ventes en ligne & Paiements MoneyFusion (réels)
+    const filteredOrders = allOrders.filter((o) => inPeriod(o.createdAt));
+    const filteredSales = allSales.filter((s) => inPeriod(s.createdAt));
+    const filteredPayments = allPayments.filter((p) => inPeriod(p.createdAt));
+
+    const onlineSales = filteredSales.filter((s) => s.saleType === 'online_direct');
+    const onlineRevenueXOF = onlineSales.reduce(
+      (sum, s) => sum + (s.netAmountXOF || s.nominalAmountXOF || 0),
+      0
+    );
+    const paidOrders = filteredOrders.filter(
+      (o) => o.status === 'paid' || o.status === 'ticket_provisioning' || o.status === 'completed'
+    ).length;
+    const pendingOrders = filteredOrders.filter(
+      (o) => o.status === 'pending_payment' || o.status === 'payment_processing'
+    ).length;
+    const failedOrders = filteredOrders.filter(
+      (o) => o.status === 'failed' || o.status === 'cancelled' || o.status === 'expired'
+    ).length;
+
+    const confirmedPaymentsCount = filteredPayments.filter((p) => p.status === 'confirmed').length;
+    const pendingPaymentsCount = filteredPayments.filter((p) => p.status === 'pending').length;
+    const failedPaymentsCount = filteredPayments.filter((p) => p.status === 'failed').length;
+    const averageBasketXOF =
+      onlineSales.length > 0 ? Math.round(onlineRevenueXOF / onlineSales.length) : 0;
+
+    // 4. Synthèse Retraits vendeurs (réels)
+    const filteredWithdrawals = allWithdrawals.filter((w) => inPeriod(w.createdAt));
+    let pendingWthCount = 0;
+    let pendingWthAmount = 0;
+    let approvedWthCount = 0;
+    let approvedWthAmount = 0;
+    let paidWthCount = 0;
+    let paidWthAmount = 0;
+    for (const w of filteredWithdrawals) {
+      if (w.status === 'pending') {
+        pendingWthCount++;
+        pendingWthAmount += w.amountXOF || 0;
+      } else if (w.status === 'approved') {
+        approvedWthCount++;
+        approvedWthAmount += w.amountXOF || 0;
+      } else if (w.status === 'paid') {
+        paidWthCount++;
+        paidWthAmount += w.amountXOF || 0;
+      }
+    }
+
+    // 5. Synthèse Parc MikroTik & Incidents ouverts (réels)
+    const activeRouters = allRouters.filter((r) => r.status !== 'archived');
+    const onlineRouters = activeRouters.filter((r) => r.status === 'online').length;
+    const offlineOrUnreachableRouters = activeRouters.filter(
+      (r) => r.status === 'offline' || r.status === 'unreachable'
+    ).length;
+    const maintenanceRouters = activeRouters.filter((r) => r.status === 'maintenance').length;
+    const openIncidentsCount = allIncidents.filter(
+      (i) => i.status === 'open' || i.status === 'investigating'
+    ).length;
+
+    // 6. Activités récentes réelles
+    const recentTicketsRaw = this.ticketRepo
+      ? await this.ticketRepo.findAll(15).catch(() => [])
+      : [];
+    const recentSales = [...allSales]
+      .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt))
+      .slice(0, 5)
+      .map((s) => ({
+        id: s.id,
+        saleNumber: s.saleNumber,
+        saleType: s.saleType,
+        grossAmountXOF: s.nominalAmountXOF || s.netAmountXOF || 0,
+        createdAt: toIsoStringSafe(s.createdAt),
+      }));
+    const recentPayments = [...allPayments]
+      .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt))
+      .slice(0, 5)
+      .map((p) => ({
+        id: p.id,
+        paymentReference: p.paymentReference,
+        provider: p.provider,
+        amountXOF: p.amountXOF,
+        status: p.status,
+        createdAt: toIsoStringSafe(p.createdAt),
+      }));
+    const recentTickets = [...recentTicketsRaw]
+      .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt))
+      .slice(0, 5)
+      .map((t) => ({
+        id: t.id,
+        code: t.code,
+        originType: t.originType,
+        status: t.status,
+        priceAmountXOF: t.planSnapshot?.priceAmountXOF ?? 0,
+        createdAt: toIsoStringSafe(t.createdAt),
+      }));
+    const recentAuditLogs = recentAuditLogsRaw.slice(0, 8).map((l) => ({
+      id: l.id,
+      action: l.action,
+      actorRole: l.actorRole,
+      targetEntity: l.targetEntity,
+      targetId: l.targetId,
+      createdAt: toIsoStringSafe(l.timestamp),
+    }));
+
     return {
+      period,
       batches: {
         total: batches.length,
         byStatus: batchesByStatus,
@@ -326,6 +526,39 @@ export class DashboardService {
       alerts: {
         pendingDiscrepanciesCount,
         batchesWithAnomaliesCount,
+      },
+      onlineCommerce: {
+        totalOrders: filteredOrders.length,
+        paidOrders,
+        pendingOrders,
+        failedOrders,
+        onlineSalesCount: onlineSales.length,
+        onlineRevenueXOF,
+        confirmedPaymentsCount,
+        pendingPaymentsCount,
+        failedPaymentsCount,
+        averageBasketXOF,
+      },
+      withdrawals: {
+        pendingCount: pendingWthCount,
+        pendingAmountXOF: pendingWthAmount,
+        approvedCount: approvedWthCount,
+        approvedAmountXOF: approvedWthAmount,
+        paidCount: paidWthCount,
+        paidAmountXOF: paidWthAmount,
+      },
+      network: {
+        totalRouters: activeRouters.length,
+        onlineRouters,
+        offlineOrUnreachableRouters,
+        maintenanceRouters,
+        openIncidentsCount,
+      },
+      recentActivity: {
+        recentSales,
+        recentPayments,
+        recentTickets,
+        recentAuditLogs,
       },
     };
   }
@@ -653,13 +886,110 @@ export class DashboardService {
     };
   }
   /**
-   * Consultation du journal d audit temps reel pour le Super Admin & Admin.
+   * Consultation du journal d'audit temps réel pour le Super Admin & Admin,
+   * avec filtres optionnels (action, entité cible, rôle acteur, recherche texte).
    */
-  async getAuditLogs(context: ExecutionContext, limit = 50): Promise<AuditLogEntity[]> {
+  async getAuditLogs(
+    context: ExecutionContext,
+    limitOrFilter: number | DashboardAuditLogsQuery = 50
+  ): Promise<AuditLogEntity[]> {
     this.requireSuperAdmin(context);
     if (!this.auditLogRepo) {
       return [];
     }
-    return this.auditLogRepo.findRecent(limit);
+
+    const filter: DashboardAuditLogsQuery =
+      typeof limitOrFilter === 'number' ? { limit: limitOrFilter } : limitOrFilter || {};
+
+    const requestedLimit = Math.min(Math.max(filter.limit || 50, 1), 250);
+    const hasFilter = Boolean(
+      filter.action || filter.targetEntity || filter.actorRole || filter.search
+    );
+    const fetchLimit = hasFilter ? Math.min(requestedLimit * 4, 400) : requestedLimit;
+
+    let logs = await this.auditLogRepo.findRecent(fetchLimit);
+
+    if (filter.action) {
+      const act = filter.action.trim().toLowerCase();
+      logs = logs.filter((l) => (l.action || '').toLowerCase().includes(act));
+    }
+    if (filter.targetEntity) {
+      const entity = filter.targetEntity.trim().toLowerCase();
+      logs = logs.filter((l) => (l.targetEntity || '').toLowerCase() === entity);
+    }
+    if (filter.actorRole) {
+      const role = filter.actorRole.trim().toLowerCase();
+      logs = logs.filter((l) => (l.actorRole || '').toLowerCase() === role);
+    }
+    if (filter.search) {
+      const q = filter.search.trim().toLowerCase();
+      logs = logs.filter(
+        (l) =>
+          (l.action || '').toLowerCase().includes(q) ||
+          (l.targetId || '').toLowerCase().includes(q) ||
+          (l.targetEntity || '').toLowerCase().includes(q) ||
+          (l.actorId || '').toLowerCase().includes(q)
+      );
+    }
+
+    return logs.slice(0, requestedLimit);
+  }
+
+  /**
+   * GET /api/v1/admin/dashboard/system-config
+   * Retourne la configuration système réelle en lecture seule sans JAMAIS exposer aucun secret,
+   * token, clé privée ou URL API MoneyFusion contenant un jeton marchand.
+   */
+  getSystemConfig(context: ExecutionContext): DashboardSystemConfigResponse {
+    this.requireSuperAdmin(context);
+
+    const effectiveEnv =
+      (process.env.APP_ENV || env.APP_ENV || process.env.NODE_ENV || env.NODE_ENV || 'development').trim();
+    const configuredProviderSetting = (
+      process.env.PAYMENT_PROVIDER || env.PAYMENT_PROVIDER || 'auto'
+    ).trim();
+    const moneyFusionConfigured = Boolean(
+      (process.env.MONEYFUSION_API_URL ?? env.MONEYFUSION_API_URL ?? '').trim()
+    );
+
+    let effectiveProvider: 'moneyfusion' | 'simulator' | 'none' = 'none';
+    if (
+      configuredProviderSetting === 'moneyfusion' ||
+      (configuredProviderSetting === 'auto' && moneyFusionConfigured)
+    ) {
+      effectiveProvider = 'moneyfusion';
+    } else if (effectiveEnv !== 'production') {
+      effectiveProvider = 'simulator';
+    }
+
+    const dbHealth = getFirebaseHealth();
+    const authHealth = getClerkHealth();
+    const mtlsRelay = HealthService.getMtlsRelayHealth();
+
+    return {
+      environment: effectiveEnv,
+      nodeVersion: process.version,
+      apiPrefix: process.env.API_PREFIX || env.API_PREFIX || '/api/v1',
+      publicAppUrl: (process.env.PUBLIC_APP_URL || env.PUBLIC_APP_URL || '').trim() || null,
+      webhookBaseUrl:
+        (process.env.PAYMENT_WEBHOOK_BASE_URL || env.PAYMENT_WEBHOOK_BASE_URL || '').trim() || null,
+      payment: {
+        provider: effectiveProvider,
+        configuredProviderSetting,
+        moneyFusionConfigured,
+        paymentTestModeEnabled: isPaymentTestModeEnabled(),
+      },
+      mtlsRelay,
+      security: {
+        routerMasterKeyConfigured: Boolean(
+          (process.env.ROUTER_CREDENTIALS_MASTER_KEY || env.ROUTER_CREDENTIALS_MASTER_KEY || '').trim()
+        ),
+        clerkConfigured: authHealth.status === 'ready',
+        firebaseConfigured: dbHealth.status === 'connected',
+        firebaseProjectId:
+          (process.env.FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID || '').trim() || null,
+      },
+      generatedAt: new Date().toISOString(),
+    };
   }
 }

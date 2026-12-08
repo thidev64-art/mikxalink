@@ -7,6 +7,12 @@ import {
   FirestoreVendorRepository,
   FirestoreTicketRepository,
   FirestoreAuditLogRepository,
+  FirestoreSaleRepository,
+  FirestorePaymentRepository,
+  FirestoreOrderRepository,
+  FirestoreRouterRepository,
+  FirestoreWithdrawalRepository,
+  FirestoreIncidentRepository,
 } from '../repositories/firestore';
 import {
   ITicketBatchRepository,
@@ -40,7 +46,14 @@ export const createDashboardRouter = (
 
   const dashboardService =
     customDashboardService ||
-    new DashboardService(batchRepo, commissionRepo, vendorRepo, ticketRepo, auditRepo);
+    new DashboardService(batchRepo, commissionRepo, vendorRepo, ticketRepo, auditRepo, {
+      saleRepo: new FirestoreSaleRepository(),
+      paymentRepo: new FirestorePaymentRepository(),
+      orderRepo: new FirestoreOrderRepository(),
+      routerRepo: new FirestoreRouterRepository(),
+      withdrawalRepo: new FirestoreWithdrawalRepository(),
+      incidentRepo: new FirestoreIncidentRepository(),
+    });
 
   const controller = new DashboardController(dashboardService);
 
@@ -70,6 +83,9 @@ export const createDashboardRouter = (
 
   // GET /api/v1/admin/dashboard/audit-logs (Journal d'audit temps réel)
   router.get('/audit-logs', controller.getAuditLogs);
+
+  // GET /api/v1/admin/dashboard/system-config (Configuration système réelle en lecture seule, sans secrets)
+  router.get('/system-config', controller.getSystemConfig);
 
   return router;
 };

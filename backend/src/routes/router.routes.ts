@@ -12,7 +12,9 @@ import {
   FirestoreOrderRepository,
   FirestorePointOfSaleRepository,
   FirestoreGatewayAgentRepository,
+  FirestoreNotificationRepository,
 } from '../repositories/firestore';
+import { NotificationService } from '../services/notification.service';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
 import {
@@ -21,6 +23,9 @@ import {
   listRoutersQuerySchema,
   routerTrafficQuerySchema,
   archiveEntitySchema,
+  walledGardenStateQuerySchema,
+  syncWalledGardenInputSchema,
+  routerOnlineTicketConfigSchema,
 } from '../domain/schemas/infrastructure.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
 import {
@@ -63,7 +68,8 @@ export const createRouterRouter = (
       new FirestoreTicketRepository(),
       new FirestoreOrderRepository(),
       new FirestorePointOfSaleRepository(),
-      new FirestoreGatewayAgentRepository()
+      new FirestoreGatewayAgentRepository(),
+      new NotificationService(new FirestoreNotificationRepository())
     );
 
   const controller = new RouterController(routerService);
@@ -149,6 +155,14 @@ export const createRouterRouter = (
     controller.getMonitoringHotspot
   );
 
+  // POST /api/v1/routers/:id/monitor/hotspot/sessions/:sessionId/disconnect (Déconnexion session Hotspot via mTLS)
+  router.post(
+    '/:id/monitor/hotspot/sessions/:sessionId/disconnect',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    controller.disconnectHotspotSession
+  );
+
   // GET /api/v1/routers/:id/purchase-journey/readiness (Audit état parcours d'achat - Super Admin & Admin)
   router.get(
     '/:id/purchase-journey/readiness',
@@ -165,6 +179,51 @@ export const createRouterRouter = (
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema }),
     controller.getPurchaseJourneyReadiness
+  );
+
+  // GET /api/v1/routers/:id/walled-garden (État complet Walled Garden & règles réelles - Super Admin & Admin)
+  router.get(
+    '/:id/walled-garden',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema, query: walledGardenStateQuerySchema }),
+    controller.getWalledGardenState
+  );
+
+  // POST /api/v1/routers/:id/walled-garden/sync (Configuration automatique idempotente - Super Admin & Admin)
+  router.post(
+    '/:id/walled-garden/sync',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema, body: syncWalledGardenInputSchema }),
+    controller.syncWalledGarden
+  );
+
+  // POST /api/v1/routers/:id/purchase-journey/sync (Alias parcours d'achat - Super Admin & Admin)
+  router.post(
+    '/:id/purchase-journey/sync',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema, body: syncWalledGardenInputSchema }),
+    controller.syncWalledGarden
+  );
+
+  // GET /api/v1/routers/:id/online-ticket-config (Configuration tickets en ligne par routeur - Super Admin & Admin)
+  router.get(
+    '/:id/online-ticket-config',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    controller.getOnlineTicketConfig
+  );
+
+  // PUT /api/v1/routers/:id/online-ticket-config (Mise à jour mode Voucher/Compte et connexion auto - Super Admin & Admin)
+  router.put(
+    '/:id/online-ticket-config',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema, body: routerOnlineTicketConfigSchema }),
+    controller.updateOnlineTicketConfig
   );
 
   // GET /api/v1/routers/:id/dependencies (Super Admin & Admin)

@@ -584,6 +584,23 @@ export class VendorController {
     }
   };
 
+  getVendorWallet = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const id = req.params.id as string;
+      if (!this.withdrawalService) {
+        throw new NotFoundError('Service de portefeuille vendeur indisponible');
+      }
+      const wallet = await this.withdrawalService.getVendorWallet(id, context);
+      res.status(200).json({
+        success: true,
+        data: wallet,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getDependencies = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const context = getExecutionContext(req);

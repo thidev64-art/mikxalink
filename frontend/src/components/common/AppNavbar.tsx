@@ -208,15 +208,23 @@ export function AppNavbar({
                       }`}
                     >
                       <div className="shrink-0 mt-0.5">
-                        {n.type === 'discrepancy_declared' || n.type === 'discrepancy_rejected' ? (
+                        {n.type === 'discrepancy_declared' ||
+                        n.type === 'discrepancy_rejected' ||
+                        n.type === 'router_unreachable' ||
+                        n.type === 'walled_garden_sync_failed' ||
+                        n.type === 'payment_failed' ||
+                        n.type === 'withdrawal_rejected' ? (
                           <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-900 flex items-center justify-center">
                             <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                           </div>
-                        ) : n.type === 'discrepancy_resolved' ? (
+                        ) : n.type === 'discrepancy_resolved' ||
+                          n.type === 'payment_confirmed' ||
+                          n.type === 'withdrawal_paid' ||
+                          n.type === 'withdrawal_approved' ? (
                           <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-900 flex items-center justify-center">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                           </div>
-                        ) : n.type === 'discrepancy_in_review' ? (
+                        ) : n.type === 'discrepancy_in_review' || n.type === 'withdrawal_requested' ? (
                           <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-900 flex items-center justify-center">
                             <Clock className="w-3.5 h-3.5 text-blue-600" />
                           </div>

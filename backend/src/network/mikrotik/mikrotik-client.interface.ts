@@ -266,12 +266,15 @@ export interface MikrotikWalledGardenWebRule {
   id: string;
   action: MikrotikWalledGardenWebAction;
   dstHost: string | null;
+  dstAddress?: string | null;
   dstPort: string | null;
   path: string | null;
   method?: string | null;
   server?: string | null;
   comment: string | null;
   disabled: boolean;
+  dynamic?: boolean;
+  invalid?: boolean;
 }
 
 export interface CreateMikrotikWalledGardenWebRuleInput {
@@ -306,6 +309,8 @@ export interface MikrotikWalledGardenIpRule {
   server: string | null;
   comment: string | null;
   disabled: boolean;
+  dynamic?: boolean;
+  invalid?: boolean;
 }
 
 export interface CreateMikrotikWalledGardenIpRuleInput {
@@ -347,8 +352,10 @@ export interface IMikrotikClient {
   listHotspotUsers(): Promise<MikrotikHotspotUser[]>;
   createHotspotUser(user: CreateMikrotikHotspotUserInput): Promise<MikrotikHotspotUser>;
   disableHotspotUser(username: string): Promise<void>;
+  enableHotspotUser?(username: string): Promise<void>;
   removeHotspotUser(username: string): Promise<void>;
   listActiveHotspotSessions(): Promise<MikrotikActiveSession[]>;
+  disconnectHotspotSession?(sessionId: string): Promise<void>;
   listNetworkInterfaces(): Promise<MikrotikNetworkInterface[]>;
   getInterfaceTraffic(interfaceName: string): Promise<MikrotikInterfaceTraffic>;
   getSystemResources(): Promise<MikrotikSystemResources>;

@@ -117,6 +117,26 @@ export interface VendorBalanceData {
   availableToWithdrawXOF: number;
 }
 
+export interface VendorWalletMovement {
+  id: string;
+  type: 'commission_credit' | 'commission_payout' | 'withdrawal_paid' | 'withdrawal_pending' | 'withdrawal_rejected';
+  direction: 'credit' | 'debit' | 'pending';
+  amountXOF: number;
+  reference: string;
+  label: string;
+  status: string;
+  date: string;
+}
+
+export interface VendorWalletDetail {
+  vendorId: string;
+  vendorName: string;
+  balance: VendorBalanceData;
+  movements: VendorWalletMovement[];
+  commissionsCount: number;
+  withdrawalsCount: number;
+}
+
 export interface RequestWithdrawalPayload {
   amountXOF: number;
   operator: 'mtn_momo' | 'moov_money' | 'celtiis_cash' | 'wave' | 'other';
@@ -204,6 +224,10 @@ export const vendorService = {
     }
   ): Promise<WithdrawalItem> {
     return apiClient.post<WithdrawalItem>(`/admin/withdrawals/${id}/payout`, payload);
+  },
+
+  async getVendorWallet(vendorId: string): Promise<VendorWalletDetail> {
+    return apiClient.get<VendorWalletDetail>(`/vendors/${vendorId}/wallet`);
   },
 };
 

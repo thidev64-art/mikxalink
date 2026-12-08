@@ -15,6 +15,7 @@ import {
 } from '../domain/types';
 import {
   CreatePublicOrderInput,
+  RecoverPublicOrderInput,
   PublicOrderCreatedDto,
   PublicOrderStatusDto,
   PublicOrderTicketDeliveryDto,
@@ -37,6 +38,13 @@ export interface OrderServiceContext {
   isTest?: boolean;
 }
 
+export interface IOrderPaymentReconciler {
+  reconcilePendingOrderPayment(
+    orderId: string,
+    clientIp?: string | null
+  ): Promise<PublicOrderEntity | null>;
+}
+
 export class PublicOrderService {
   constructor(
     private readonly orderRepo: IOrderRepository,
@@ -46,7 +54,8 @@ export class PublicOrderService {
     private readonly idempotencyRepo: IIdempotencyRepository,
     private readonly auditLogRepo: IAuditLogRepository,
     private ticketRepo?: ITicketRepository,
-    private orderFulfillmentService?: OrderFulfillmentService
+    private orderFulfillmentService?: OrderFulfillmentService,
+    private paymentReconciler?: IOrderPaymentReconciler
   ) {}
 
   /**
@@ -60,6 +69,14 @@ export class PublicOrderService {
     if (orderFulfillmentService) {
       this.orderFulfillmentService = orderFulfillmentService;
     }
+  }
+
+  /**
+   * Configure le service de réconciliation serveur-à-serveur des paiements en cours
+   * (filet de sécurité MoneyFusion lors du retour navigateur).
+   */
+  configurePaymentReconciliation(paymentReconciler?: IOrderPaymentReconciler): void {
+    this.paymentReconciler = paymentReconciler;
   }
 
   /**
@@ -505,6 +522,24 @@ export class PublicOrderService {
       });
     }
 
+    // 1b. Réconciliation serveur-à-serveur MoneyFusion si le paiement est en attente de confirmation
+    if (order.status === 'payment_processing' && this.paymentReconciler) {
+      try {
+        const reconciled = await this.paymentReconciler.reconcilePendingOrderPayment(
+          order.id,
+          context?.clientIp
+        );
+        if (reconciled) {
+          order = reconciled;
+        }
+      } catch {
+        const refreshed = await this.orderRepo.findById(order.id);
+        if (refreshed) {
+          order = refreshed;
+        }
+      }
+    }
+
     // 2. Reprise à la demande (Outbox) si la commande est payée ou en attente de synchronisation MikroTik
     if (
       (order.status === 'paid' || order.status === 'ticket_provisioning') &&
@@ -540,15 +575,24 @@ export class PublicOrderService {
       ticket.status !== 'disabled';
 
     if (isSyncedAndCompleted && ticket) {
+      // Résolution du routeur et de la zone pour enrichir le reçu officiel et lire
+      // l'éventuelle URL du portail captif configurée explicitement par l'administrateur.
+      const [router, zone] = await Promise.all([
+        order.routerId ? this.routerRepo.findById(order.routerId).catch(() => null) : null,
+        order.zoneId ? this.wifiZoneRepo.findById(order.zoneId).catch(() => null) : null,
+      ]);
+
       // Mission 05.13-C3.1 & 05.14-A.1 :
-      // - L'URL de connexion Hotspot provient exclusivement du paramètre `link-login-only`
-      //   transmis par le portail captif MikroTik (nettoyé de tout paramètre ou secret).
-      // - Si le client est arrivé directement sur /buy sans contexte captif, `hotspotLoginUrl`
-      //   et `hotspotLoginForm` restent `null` (ne jamais inventer une URL de connexion).
+      // - Priorité absolue au paramètre `link-login-only` transmis par le portail captif MikroTik.
+      // - Sinon, repli UNIQUEMENT sur l'URL explicitement configurée par l'admin sur ce routeur
+      //   (`router.onlineTicketConfig.hotspotLoginUrl`). Ne JAMAIS inventer d'URL par défaut.
       const storedLinkLogin = sanitizeHotspotLoginUrl(
         order.metadata?.linkLoginOnly as string | undefined
       );
-      const hotspotLoginUrl = storedLinkLogin;
+      const configuredRouterLoginUrl = sanitizeHotspotLoginUrl(
+        router?.onlineTicketConfig?.hotspotLoginUrl
+      );
+      const hotspotLoginUrl = storedLinkLogin || configuredRouterLoginUrl;
       const hotspotLoginForm = hotspotLoginUrl
         ? {
             method: 'POST' as const,
@@ -558,14 +602,26 @@ export class PublicOrderService {
           }
         : null;
 
+      const resolvedVoucherMode: 'vc' | 'up' =
+        ticket.voucherMode === 'up' || ticket.voucherMode === 'vc'
+          ? ticket.voucherMode
+          : ticket.password === ticket.code
+            ? 'vc'
+            : 'up';
+
       const instructions = hotspotLoginForm
-        ? 'Connectez-vous au réseau Wi-Fi Hotspot puis validez le formulaire de connexion automatique ou saisissez votre code sur le portail captif.'
-        : 'Rejoignez le réseau Wi-Fi TikWiFi Hotspot de votre zone : la page de connexion du portail captif s’ouvrira automatiquement sur votre appareil pour y saisir votre code.';
+        ? resolvedVoucherMode === 'vc'
+          ? 'Cliquez sur « Se connecter automatiquement au Wi-Fi » ou saisissez votre code voucher sur le portail captif.'
+          : 'Cliquez sur « Se connecter automatiquement au Wi-Fi » ou saisissez votre identifiant et mot de passe sur le portail captif.'
+        : resolvedVoucherMode === 'vc'
+          ? 'Rejoignez le réseau Wi-Fi TikWiFi Hotspot de votre zone : la page de connexion s’ouvrira automatiquement pour y saisir votre code voucher unique.'
+          : 'Rejoignez le réseau Wi-Fi TikWiFi Hotspot de votre zone : la page de connexion s’ouvrira automatiquement pour y saisir votre identifiant et votre mot de passe.';
 
       const credentialsDto: PublicDeliveredTicketCredentialsDto = {
         code: ticket.code,
         username: ticket.code,
         password: ticket.password,
+        voucherMode: resolvedVoucherMode,
         planName: order.planSnapshot.planName,
         durationMinutes: order.planSnapshot.durationMinutes,
         timeAccountingMode: order.planSnapshot.timeAccountingMode,
@@ -574,6 +630,13 @@ export class PublicOrderService {
         hotspotLoginUrl,
         hotspotLoginForm,
         instructions,
+        orderReference: order.orderReference,
+        amountXOF: order.amountXOF,
+        currency: order.currency,
+        paidAt: order.paidAt ? order.paidAt.toISOString() : null,
+        completedAt: order.completedAt ? order.completedAt.toISOString() : null,
+        routerName: router?.name ?? null,
+        zoneName: zone?.name ?? null,
       };
       return {
         order,
@@ -691,6 +754,88 @@ export class PublicOrderService {
       completedAt: order.completedAt ? order.completedAt.toISOString() : null,
       ticket: credentialsDto,
     };
+  }
+
+  /**
+   * Récupération sécurisée de la session de commande lorsqu'un utilisateur sur mobile
+   * a perdu son onglet ou que le mini-navigateur du portail captif s'est fermé après paiement.
+   *
+   * Sécurité :
+   * - Exige la preuve combinée `orderReference` (entropie 32 bits) + `phoneNumber` de la commande.
+   * - Comparaison en temps constant des numéros normalisés (tolère l'indicatif pays, ex: +22890112233 / 90112233).
+   * - Défense anti-énumération uniforme : même erreur 404 que la référence soit inconnue ou le numéro incorrect.
+   * - Restitue le jeton `orderSecretToken` déchiffré depuis AES-256-GCM uniquement dans le corps JSON `no-store`.
+   */
+  async recoverOrderSession(
+    input: RecoverPublicOrderInput,
+    context?: OrderServiceContext
+  ): Promise<PublicOrderCreatedDto> {
+    const cleanRef = input.orderReference.trim().toUpperCase();
+    const order = await this.orderRepo.findByReference(cleanRef);
+
+    if (!order || !order.encryptedSecretToken || !order.phoneNumber) {
+      throw new NotFoundError('Commande introuvable ou numéro de téléphone non reconnu');
+    }
+
+    if (!this.phonesMatchConstantTime(order.phoneNumber, input.phoneNumber)) {
+      throw new NotFoundError('Commande introuvable ou numéro de téléphone non reconnu');
+    }
+
+    let restoredToken: string;
+    try {
+      restoredToken = OrderCryptoUtil.decryptSecretToken(order.encryptedSecretToken);
+    } catch {
+      throw new NotFoundError('Commande introuvable ou numéro de téléphone non reconnu');
+    }
+
+    // Reconcilier/résoudre l'état courant au passage si le paiement vient d'aboutir
+    const { order: refreshedOrder } = await this.resolveOrderAndTicketState(order, context);
+
+    await this.auditLogRepo.createLog({
+      action: 'order.recover',
+      actorId: 'public_visitor',
+      actorRole: 'client',
+      targetEntity: 'order',
+      targetId: refreshedOrder.id,
+      changes: {
+        after: {
+          orderReference: refreshedOrder.orderReference,
+          status: refreshedOrder.status,
+        },
+      },
+      ipAddress: context?.clientIp || null,
+      userAgent: context?.userAgent || null,
+    });
+
+    return {
+      orderReference: refreshedOrder.orderReference,
+      orderSecretToken: restoredToken,
+      status: refreshedOrder.status,
+      amountXOF: refreshedOrder.amountXOF,
+      currency: 'XOF',
+      planName: refreshedOrder.planSnapshot.planName,
+      durationMinutes: refreshedOrder.planSnapshot.durationMinutes,
+      expiresAt: refreshedOrder.expiresAt.toISOString(),
+      createdAt: refreshedOrder.createdAt.toISOString(),
+    };
+  }
+
+  private phonesMatchConstantTime(storedPhone: string, providedPhone: string): boolean {
+    const storedDigits = storedPhone.replace(/\D/g, '');
+    const providedDigits = providedPhone.replace(/\D/g, '');
+    if (storedDigits.length < 8 || providedDigits.length < 8) {
+      return false;
+    }
+
+    // Comparaison stricte des chiffres complets ou du suffixe local (>= 8 chiffres) si l'un inclut l'indicatif pays
+    const shorterLen = Math.min(storedDigits.length, providedDigits.length);
+    const compareLen = storedDigits.length === providedDigits.length ? storedDigits.length : shorterLen;
+    const storedSlice = storedDigits.slice(-compareLen);
+    const providedSlice = providedDigits.slice(-compareLen);
+
+    const hashA = crypto.createHash('sha256').update(storedSlice).digest();
+    const hashB = crypto.createHash('sha256').update(providedSlice).digest();
+    return crypto.timingSafeEqual(hashA, hashB);
   }
 
   /**

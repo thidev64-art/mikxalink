@@ -7,6 +7,7 @@ import { PublicOrderService } from '../services/public-order.service';
 import { PaymentService } from '../services/payment.service';
 import { TicketService } from '../services/ticket.service';
 import { OrderFulfillmentService } from '../services/order-fulfillment.service';
+import { NotificationService } from '../services/notification.service';
 import { SimulatedPaymentGateway } from '../services/gateways/simulated-payment.gateway';
 import { MoneyFusionPaymentGateway } from '../services/gateways/moneyfusion-payment.gateway';
 import { IPaymentGateway } from '../services/interfaces/payment-gateway.interface';
@@ -27,6 +28,7 @@ import {
   FirestoreSaleRepository,
   FirestoreVendorRepository,
   FirestorePointOfSaleRepository,
+  FirestoreNotificationRepository,
 } from '../repositories/firestore';
 import {
   IPlanRepository,
@@ -49,6 +51,7 @@ import {
 } from '../domain/schemas/public.schema';
 import {
   createPublicOrderSchema,
+  recoverPublicOrderSchema,
   orderReferenceParamSchema,
 } from '../domain/schemas/order.schema';
 import { initiateOrderPaymentSchema } from '../domain/schemas/order-payment.schema';
@@ -68,6 +71,7 @@ const defaultBatchRepo = new FirestoreTicketBatchRepository();
 const defaultSaleRepo = new FirestoreSaleRepository();
 const defaultVendorRepo = new FirestoreVendorRepository();
 const defaultPosRepo = new FirestorePointOfSaleRepository();
+const defaultNotificationService = new NotificationService(new FirestoreNotificationRepository());
 const defaultTransactionRunner = new FirestoreTransactionRunner();
 const defaultMikrotikFactory = getDefaultMikrotikClientFactory();
 
@@ -93,7 +97,9 @@ export const defaultOrderFulfillmentService = new OrderFulfillmentService(
   defaultAuditLogRepo,
   defaultTicketService,
   defaultSaleRepo,
-  defaultTransactionRunner
+  defaultTransactionRunner,
+  undefined,
+  defaultRouterRepo
 );
 
 export const defaultPublicCatalogService = new PublicCatalogService(
@@ -161,8 +167,13 @@ export const defaultPaymentService = new PaymentService(
   defaultAuditLogRepo,
   defaultUniqueLockRepo,
   defaultTransactionRunner,
-  { orderFulfillmentService: defaultOrderFulfillmentService }
+  {
+    orderFulfillmentService: defaultOrderFulfillmentService,
+    notificationService: defaultNotificationService,
+  }
 );
+
+defaultPublicOrderService.configurePaymentReconciliation(defaultPaymentService);
 
 export const createPublicRouter = (
   customService?: PublicCatalogService,
@@ -220,7 +231,9 @@ export const createPublicRouter = (
             customMikrotikFactory || defaultMikrotikFactory
           ),
           customSaleRepo || defaultSaleRepo,
-          txRunner
+          txRunner,
+          undefined,
+          routerRepo
         )
       : undefined);
 
@@ -272,12 +285,17 @@ export const createPublicRouter = (
           fulfillmentService ? { orderFulfillmentService: fulfillmentService } : undefined
         )
       : defaultPaymentService);
+  orderService.configurePaymentReconciliation(paymentService);
   const paymentController = new PaymentController(paymentService);
 
   // Protection contre le déni de service et le scraping agressif
   const publicRateLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     maxRequests: 60,
+  });
+  const recoverRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 10,
   });
   router.use(publicRateLimiter);
 
@@ -319,6 +337,14 @@ export const createPublicRouter = (
     '/orders',
     validateRequest({ body: createPublicOrderSchema }),
     orderController.createOrder
+  );
+
+  // POST /api/v1/public/orders/recover (Récupération sécurisée d'une commande via référence + téléphone)
+  router.post(
+    '/orders/recover',
+    recoverRateLimiter,
+    validateRequest({ body: recoverPublicOrderSchema }),
+    orderController.recoverOrder
   );
 
   // GET /api/v1/public/orders/:reference/status (Consultation sécurisée du statut de la commande)

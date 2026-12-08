@@ -13,7 +13,9 @@ import {
   FirestoreAuditLogRepository,
   FirestoreUniqueLockRepository,
   FirestoreTransactionRunner,
+  FirestoreNotificationRepository,
 } from '../repositories/firestore';
+import { NotificationService } from '../services/notification.service';
 import {
   IVendorRepository,
   IPointOfSaleRepository,
@@ -55,9 +57,10 @@ export const createVendorRouter = (
   const lockRepo = new FirestoreUniqueLockRepository();
 
   const withdrawalRepo: IWithdrawalRepository = new FirestoreWithdrawalRepository();
+  const notifService = new NotificationService(new FirestoreNotificationRepository());
   const withdrawalService =
     customWithdrawalService ||
-    new WithdrawalService(withdrawalRepo, commissionRepo, vendorRepo, auditRepo, lockRepo);
+    new WithdrawalService(withdrawalRepo, commissionRepo, vendorRepo, auditRepo, lockRepo, notifService);
 
   const vendorService =
     customService ||
@@ -202,6 +205,15 @@ export const createVendorRouter = (
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: idParamSchema, body: updateVendorStatusSchema }),
     controller.updateStatus
+  );
+
+  // GET /api/v1/vendors/:id/wallet (Portefeuille et mouvements vendeur - Super Admin, Admin & Vendeur cloisonné)
+  router.get(
+    '/:id/wallet',
+    requireAuth(vendorRepo),
+    requireRole(['super_admin', 'admin', 'vendor']),
+    validateRequest({ params: idParamSchema }),
+    controller.getVendorWallet
   );
 
   // GET /api/v1/vendors/:id/dependencies (Super Admin & Admin)

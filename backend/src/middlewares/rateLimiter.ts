@@ -5,7 +5,7 @@ interface RateLimitRecord {
   resetTime: number;
 }
 
-const ipRequestMap = new Map<string, RateLimitRecord>();
+const activeLimiterMaps: Array<Map<string, RateLimitRecord>> = [];
 
 export interface RateLimiterOptions {
   windowMs?: number;
@@ -14,11 +14,13 @@ export interface RateLimiterOptions {
 
 /**
  * Middleware de limitation de débit en mémoire pour protéger les endpoints publics.
- * Ne dépend d'aucun module externe et s'adapte aux environnements serveur et de test.
+ * Chaque instance dispose de son propre compteur isolé (tout en restant réinitialisable via resetRateLimiter).
  */
 export const createRateLimiter = (options: RateLimiterOptions = {}) => {
   const windowMs = options.windowMs || 60 * 1000; // 1 minute par défaut
   const maxRequests = options.maxRequests || 60; // 60 requêtes par minute par IP
+  const ipRequestMap = new Map<string, RateLimitRecord>();
+  activeLimiterMaps.push(ipRequestMap);
 
   return (req: Request, res: Response, next: NextFunction): void => {
     // Identifier l'adresse IP cliente (avec prise en compte des reverse-proxies via X-Forwarded-For)
@@ -64,9 +66,11 @@ export const createRateLimiter = (options: RateLimiterOptions = {}) => {
 };
 
 /**
- * Réinitialise l'état du rate-limiter (utilisé pour les tests unitaires et d'intégration)
+ * Réinitialise l'état de tous les rate-limiters (utilisé pour les tests unitaires et d'intégration)
  */
 export const resetRateLimiter = (): void => {
-  ipRequestMap.clear();
+  for (const map of activeLimiterMaps) {
+    map.clear();
+  }
 };
 

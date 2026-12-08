@@ -2,7 +2,7 @@
   var ROUTER_ID = 'RTR-230a61aeaabe413b';
   var ZONE_ID = 'ZON-68ee12f4c0004584';
   var BUY_BASE = 'https://tikwifi.vercel.app/buy?routerId=' + ROUTER_ID + '&zoneId=' + ZONE_ID;
-  var PLANS_API = 'https://tikwifi-backend-staging.fly.dev/api/v1/public/plans?routerId=' + ROUTER_ID + '&zoneId=' + ZONE_ID;
+  var PLANS_API = 'https://tikwifi-backend-staging-v2.fly.dev/api/v1/public/plans?routerId=' + ROUTER_ID + '&zoneId=' + ZONE_ID;
 
   // 1. Dynamic hostname title
   var titleEl = document.getElementById('page-title');
@@ -12,6 +12,39 @@
 
   // 2. Voucher / Compte login mode
   var form = document.forms && document.forms.login;
+  var rawLoginAction = form ? form.getAttribute('action') : '';
+  var safeHotspotLoginUrl =
+    rawLoginAction &&
+    /^https?:\/\//i.test(rawLoginAction) &&
+    rawLoginAction.indexOf('$(') === -1
+      ? rawLoginAction.split('?')[0].split('#')[0]
+      : '';
+
+  function buildBuyHref(extraPlanId) {
+    var href = BUY_BASE;
+    if (extraPlanId) {
+      href += '&planId=' + encodeURIComponent(extraPlanId);
+    }
+    if (safeHotspotLoginUrl) {
+      href += '&link-login-only=' + encodeURIComponent(safeHotspotLoginUrl);
+    }
+    return href;
+  }
+
+  // Propagate real MikroTik link-login-only onto static /buy links for post-payment reconnect
+  if (safeHotspotLoginUrl) {
+    var staticBuyLinks = document.querySelectorAll('a[href*="/buy"]');
+    for (var l = 0; l < staticBuyLinks.length; l++) {
+      var existingHref = staticBuyLinks[l].getAttribute('href') || '';
+      if (existingHref.indexOf('link-login-only=') === -1) {
+        var sep = existingHref.indexOf('?') === -1 ? '?' : '&';
+        staticBuyLinks[l].setAttribute(
+          'href',
+          existingHref + sep + 'link-login-only=' + encodeURIComponent(safeHotspotLoginUrl)
+        );
+      }
+    }
+  }
   var usernameInput = form ? form.username : document.getElementById('username-input');
   var passwordInput = form ? form.password : document.getElementById('password-input');
   var passwordField = document.getElementById('password-field');
@@ -175,8 +208,10 @@
     for (var i = 0; i < plans.length; i++) {
       var p = plans[i];
       var isPopular = i === 1 || /24h|jour/i.test(p.name || '');
-      var price = Number(p.priceFcfa || p.price || 0);
-      var buyHref = BUY_BASE + '&planId=' + encodeURIComponent(p.id || '');
+      var price = Number(
+        p.priceAmountXOF != null ? p.priceAmountXOF : (p.priceFcfa || p.price || 0)
+      );
+      var buyHref = buildBuyHref(p.id || '');
       var durText = p.durationMinutes ? formatDuration(p.durationMinutes) : (p.durationLabel || 'Haut débit');
       var valText = p.validityMinutes ? 'Validité ' + formatDuration(p.validityMinutes) : 'Activation immédiate';
 

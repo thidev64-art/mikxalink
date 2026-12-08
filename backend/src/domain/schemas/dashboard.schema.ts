@@ -23,7 +23,46 @@ export type DashboardDiscrepanciesQueryInput = z.infer<typeof dashboardDiscrepan
 
 // Types de retour pour les contrats d'API du Dashboard
 
+export type DashboardPeriod = 'today' | '7d' | '30d' | 'all';
+
+export interface DashboardAuditLogsQuery {
+  limit?: number;
+  action?: string;
+  targetEntity?: string;
+  actorRole?: string;
+  search?: string;
+}
+
+export interface DashboardSystemConfigResponse {
+  environment: string;
+  nodeVersion: string;
+  apiPrefix: string;
+  publicAppUrl: string | null;
+  webhookBaseUrl: string | null;
+  payment: {
+    provider: 'moneyfusion' | 'simulator' | 'none';
+    configuredProviderSetting: string;
+    moneyFusionConfigured: boolean;
+    paymentTestModeEnabled: boolean;
+  };
+  mtlsRelay: {
+    status: 'configured' | 'disabled' | 'incomplete';
+    enabled: boolean;
+    host: string;
+    port: number;
+    certsConfigured: boolean;
+  };
+  security: {
+    routerMasterKeyConfigured: boolean;
+    clerkConfigured: boolean;
+    firebaseConfigured: boolean;
+    firebaseProjectId: string | null;
+  };
+  generatedAt: string;
+}
+
 export interface DashboardOverviewResponse {
+  period?: DashboardPeriod;
   batches: {
     total: number;
     byStatus: {
@@ -57,6 +96,66 @@ export interface DashboardOverviewResponse {
   alerts: {
     pendingDiscrepanciesCount: number;
     batchesWithAnomaliesCount: number;
+  };
+  onlineCommerce?: {
+    totalOrders: number;
+    paidOrders: number;
+    pendingOrders: number;
+    failedOrders: number;
+    onlineSalesCount: number;
+    onlineRevenueXOF: number;
+    confirmedPaymentsCount: number;
+    pendingPaymentsCount: number;
+    failedPaymentsCount: number;
+    averageBasketXOF: number;
+  };
+  withdrawals?: {
+    pendingCount: number;
+    pendingAmountXOF: number;
+    approvedCount: number;
+    approvedAmountXOF: number;
+    paidCount: number;
+    paidAmountXOF: number;
+  };
+  network?: {
+    totalRouters: number;
+    onlineRouters: number;
+    offlineOrUnreachableRouters: number;
+    maintenanceRouters: number;
+    openIncidentsCount: number;
+  };
+  recentActivity?: {
+    recentSales: Array<{
+      id: string;
+      saleNumber: string;
+      saleType: string;
+      grossAmountXOF: number;
+      createdAt: string;
+    }>;
+    recentPayments: Array<{
+      id: string;
+      paymentReference: string;
+      provider: string;
+      amountXOF: number;
+      status: string;
+      createdAt: string;
+    }>;
+    recentTickets: Array<{
+      id: string;
+      code: string;
+      originType: string;
+      status: string;
+      priceAmountXOF: number;
+      createdAt: string;
+    }>;
+    recentAuditLogs: Array<{
+      id: string;
+      action: string;
+      actorRole: string;
+      targetEntity: string;
+      targetId: string;
+      createdAt: string;
+    }>;
   };
 }
 

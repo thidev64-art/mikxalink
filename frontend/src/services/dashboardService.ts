@@ -1,6 +1,37 @@
 import { apiClient } from './apiClient';
 
+export type DashboardPeriod = 'today' | '7d' | '30d' | 'all';
+
+export interface DashboardSystemConfig {
+  environment: string;
+  nodeVersion: string;
+  apiPrefix: string;
+  publicAppUrl: string | null;
+  webhookBaseUrl: string | null;
+  payment: {
+    provider: 'moneyfusion' | 'simulator' | 'none';
+    configuredProviderSetting: string;
+    moneyFusionConfigured: boolean;
+    paymentTestModeEnabled: boolean;
+  };
+  mtlsRelay: {
+    status: 'configured' | 'disabled' | 'incomplete';
+    enabled: boolean;
+    host: string;
+    port: number;
+    certsConfigured: boolean;
+  };
+  security: {
+    routerMasterKeyConfigured: boolean;
+    clerkConfigured: boolean;
+    firebaseConfigured: boolean;
+    firebaseProjectId: string | null;
+  };
+  generatedAt: string;
+}
+
 export interface DashboardOverviewData {
+  period?: DashboardPeriod;
   batches?: {
     total?: number;
     byStatus?: Record<string, number>;
@@ -34,6 +65,66 @@ export interface DashboardOverviewData {
   vendors?: {
     total?: number;
   };
+  onlineCommerce?: {
+    totalOrders: number;
+    paidOrders: number;
+    pendingOrders: number;
+    failedOrders: number;
+    onlineSalesCount: number;
+    onlineRevenueXOF: number;
+    confirmedPaymentsCount: number;
+    pendingPaymentsCount: number;
+    failedPaymentsCount: number;
+    averageBasketXOF: number;
+  };
+  withdrawals?: {
+    pendingCount: number;
+    pendingAmountXOF: number;
+    approvedCount: number;
+    approvedAmountXOF: number;
+    paidCount: number;
+    paidAmountXOF: number;
+  };
+  network?: {
+    totalRouters: number;
+    onlineRouters: number;
+    offlineOrUnreachableRouters: number;
+    maintenanceRouters: number;
+    openIncidentsCount: number;
+  };
+  recentActivity?: {
+    recentSales: Array<{
+      id: string;
+      saleNumber: string;
+      saleType: string;
+      grossAmountXOF: number;
+      createdAt: string;
+    }>;
+    recentPayments: Array<{
+      id: string;
+      paymentReference: string;
+      provider: string;
+      amountXOF: number;
+      status: string;
+      createdAt: string;
+    }>;
+    recentTickets: Array<{
+      id: string;
+      code: string;
+      originType: string;
+      status: string;
+      priceAmountXOF: number;
+      createdAt: string;
+    }>;
+    recentAuditLogs: Array<{
+      id: string;
+      action: string;
+      actorRole: string;
+      targetEntity: string;
+      targetId: string;
+      createdAt: string;
+    }>;
+  };
 }
 
 export interface AuditLogItem {
@@ -52,14 +143,34 @@ export interface AuditLogItem {
   timestamp: string | Date;
 }
 
+export interface AuditLogsQueryParams {
+  limit?: number;
+  action?: string;
+  targetEntity?: string;
+  actorRole?: string;
+  search?: string;
+}
+
 export const dashboardService = {
-  async getOverview(): Promise<DashboardOverviewData> {
-    return apiClient.get<DashboardOverviewData>('/admin/dashboard/overview');
+  async getOverview(period?: DashboardPeriod): Promise<DashboardOverviewData> {
+    const qs = period && period !== 'all' ? `?period=${encodeURIComponent(period)}` : '';
+    return apiClient.get<DashboardOverviewData>(`/admin/dashboard/overview${qs}`);
   },
   async getFinancials(): Promise<any> {
     return apiClient.get<any>('/admin/dashboard/financials');
   },
-  async getAuditLogs(limit = 100): Promise<AuditLogItem[]> {
-    return apiClient.get<AuditLogItem[]>(`/admin/dashboard/audit-logs?limit=${limit}`);
+  async getAuditLogs(limitOrParams: number | AuditLogsQueryParams = 100): Promise<AuditLogItem[]> {
+    const params: AuditLogsQueryParams =
+      typeof limitOrParams === 'number' ? { limit: limitOrParams } : limitOrParams || {};
+    const query = new URLSearchParams();
+    query.set('limit', String(params.limit || 100));
+    if (params.action) query.set('action', params.action);
+    if (params.targetEntity) query.set('targetEntity', params.targetEntity);
+    if (params.actorRole) query.set('actorRole', params.actorRole);
+    if (params.search) query.set('search', params.search);
+    return apiClient.get<AuditLogItem[]>(`/admin/dashboard/audit-logs?${query.toString()}`);
+  },
+  async getSystemConfig(): Promise<DashboardSystemConfig> {
+    return apiClient.get<DashboardSystemConfig>('/admin/dashboard/system-config');
   },
 };

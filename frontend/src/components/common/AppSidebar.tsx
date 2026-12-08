@@ -25,6 +25,8 @@ import {
   ArrowRightLeft,
   FolderSearch,
   Palette,
+  ReceiptText,
+  Users,
 } from 'lucide-react';
 import { useAuthUser } from '@/hooks/useAuthUser';
 import type { UserRole } from '@/types/auth';
@@ -84,8 +86,10 @@ const adminSections: NavSection[] = [
     title: 'Pilotage Commercial',
     items: [
       { name: 'Tableau de Bord', href: '/admin/dashboard', icon: DashboardIcon },
+      { name: 'Ventes & Transactions', href: '/admin/sales', icon: ReceiptText },
+      { name: 'Clients', href: '/admin/customers', icon: Users },
       { name: 'Trésorerie & Encaissements', href: '/admin/accounting', icon: FinanceIcon },
-      { name: 'Commissions Vendeurs', href: '/admin/commissions', icon: CommissionIcon },
+      { name: 'Commissions & Retraits', href: '/admin/commissions', icon: CommissionIcon },
     ],
   },
   {
@@ -93,7 +97,8 @@ const adminSections: NavSection[] = [
     items: [
       { name: 'Lots de Tickets', href: '/admin/batches', icon: BatchIcon },
       { name: 'Écarts Vendeurs', href: '/admin/discrepancies', icon: AlertCircle },
-      { name: 'Tickets Physiques', href: '/admin/tickets', icon: TicketIcon },
+      { name: 'Gestion des Tickets', href: '/admin/tickets', icon: TicketIcon },
+      { name: 'Config Tickets en ligne', href: '/admin/online-tickets', icon: TicketIcon },
       { name: 'Forfaits Hotspot', href: '/admin/plans', icon: PlanIcon },
     ],
   },
@@ -104,10 +109,11 @@ const adminSections: NavSection[] = [
       { name: 'Zones Wi-Fi', href: '/admin/wifi-zones', icon: WifiZoneIcon },
       { name: 'Équipe Vendeurs', href: '/admin/vendors', icon: VendorIcon },
       { name: 'Routeurs MikroTik (Parc)', href: '/admin/routers', icon: RouterIcon },
+      { name: 'Wallet Garden', href: '/admin/walled-garden', icon: ShieldCheck },
     ],
   },
   {
-    title: 'Portails captifs',
+    title: 'Portails Captifs & Audit',
     items: [
       {
         name: 'Explorateur de fichiers',
@@ -118,6 +124,11 @@ const adminSections: NavSection[] = [
         name: 'Éditeur de portail',
         href: '/admin/captive-portals/editor',
         icon: Palette,
+      },
+      {
+        name: "Journal d'Audit",
+        href: '/admin/audit-logs',
+        icon: Activity,
       },
     ],
   },

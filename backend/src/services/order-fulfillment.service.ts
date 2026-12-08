@@ -2,6 +2,7 @@ import {
   IOrderRepository,
   ITicketRepository,
   ISaleRepository,
+  IRouterRepository,
   IUniqueLockRepository,
   IAuditLogRepository,
   ITransactionRunner,
@@ -85,7 +86,8 @@ export class OrderFulfillmentService {
     private readonly ticketService: TicketService,
     private readonly saleRepo?: ISaleRepository,
     transactionRunner?: ITransactionRunner,
-    private readonly defaultOptions?: OrderFulfillmentOptions
+    private readonly defaultOptions?: OrderFulfillmentOptions,
+    private readonly routerRepo?: IRouterRepository
   ) {
     this.transactionRunner = transactionRunner || NON_ATOMIC_RUNNER;
   }
@@ -204,9 +206,26 @@ export class OrderFulfillmentService {
       // ─────────────────────────────────────────────────────────────────────────
       // PHASE A : GÉNÉRATION ATOMIQUE ET IDEMPOTENTE DU TICKET (FIRESTORE)
       // ─────────────────────────────────────────────────────────────────────────
+      const targetRouter =
+        this.routerRepo && initialOrder.routerId
+          ? await this.routerRepo.findById(initialOrder.routerId).catch(() => null)
+          : null;
+      const routerOnlineConfig = targetRouter?.onlineTicketConfig ?? null;
+
       const { orderAfterGen, ticket, sale, reusedExistingTicket } =
         await this.ensureTicketGeneratedForOrder(orderId, {
           ...options,
+          ...(options?.voucherMode === undefined && routerOnlineConfig?.voucherMode
+            ? { voucherMode: routerOnlineConfig.voucherMode }
+            : {}),
+          ...(options?.codeLength === undefined && routerOnlineConfig?.codeLength !== undefined
+            ? { codeLength: routerOnlineConfig.codeLength }
+            : {}),
+          ...(options?.ticketPrefix === undefined &&
+          routerOnlineConfig?.ticketPrefix !== undefined &&
+          !(options?.isTest || initialOrder.isTest || initialOrder.metadata?.isTest)
+            ? { ticketPrefix: routerOnlineConfig.ticketPrefix }
+            : {}),
           isTest: Boolean(options?.isTest || initialOrder.isTest || initialOrder.metadata?.isTest),
         });
 
@@ -526,6 +545,7 @@ export class OrderFulfillmentService {
         {
           code: candidateCode,
           password: candidatePassword,
+          voucherMode,
           planId: order.planId,
           planSnapshot: order.planSnapshot,
           originType: 'online_direct',

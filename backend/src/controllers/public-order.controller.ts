@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { PublicOrderService } from '../services/public-order.service';
-import { CreatePublicOrderInput } from '../domain/schemas/order.schema';
+import { CreatePublicOrderInput, RecoverPublicOrderInput } from '../domain/schemas/order.schema';
 
 export class PublicOrderController {
   constructor(private publicOrderService: PublicOrderService) {}
@@ -86,6 +86,32 @@ export class PublicOrderController {
       res.status(200).json({
         success: true,
         data: delivery,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * POST /api/v1/public/orders/recover
+   * Restaure la session d'une commande à partir de la paire (référence + numéro de téléphone)
+   * si le client a perdu son onglet après paiement (fréquent sur portail captif mobile).
+   */
+  recoverOrder = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const input = req.body as RecoverPublicOrderInput;
+      const clientIp = (req.headers['x-forwarded-for'] as string) || req.ip;
+      const userAgent = req.headers['user-agent'] as string;
+
+      const recovered = await this.publicOrderService.recoverOrderSession(input, {
+        clientIp,
+        userAgent,
+      });
+
+      this.applySensitiveDeliveryHeaders(res);
+      res.status(200).json({
+        success: true,
+        data: recovered,
       });
     } catch (error) {
       next(error);

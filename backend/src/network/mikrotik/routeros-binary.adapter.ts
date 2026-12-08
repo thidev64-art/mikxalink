@@ -516,6 +516,29 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
     });
   }
 
+  async enableHotspotUser(username: string): Promise<void> {
+    return this.runWithSession(async (transport) => {
+      const sentences = await transport.executeCommand('/ip/hotspot/user/set', {
+        numbers: username,
+        disabled: 'no',
+      });
+      this.extractRecords(sentences);
+    });
+  }
+
+  async disconnectHotspotSession(sessionId: string): Promise<void> {
+    const cleanId = sessionId.trim();
+    if (!cleanId) {
+      throw new Error('Identifiant de session Hotspot requis');
+    }
+    return this.runWithSession(async (transport) => {
+      const sentences = await transport.executeCommand('/ip/hotspot/active/remove', {
+        '.id': cleanId,
+      });
+      this.extractRecords(sentences);
+    });
+  }
+
   async removeHotspotUser(username: string): Promise<void> {
     return this.runWithSession(async (transport) => {
       // 1. Déconnecter d'abord toute session active correspondante
@@ -1338,12 +1361,15 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         id: r['.id'] || '',
         action: RouterOSBinaryClientAdapter.parseWebActionFromRouter(r.action),
         dstHost: r['dst-host'] || null,
+        dstAddress: r['dst-address'] || null,
         dstPort: r['dst-port'] || null,
         path: r.path || null,
         method: r.method || null,
         server: r.server || null,
         comment: r.comment || null,
         disabled: r.disabled === 'true' || r.disabled === 'yes',
+        dynamic: r.dynamic === 'true' || r.dynamic === 'yes',
+        invalid: r.invalid === 'true' || r.invalid === 'yes',
       }));
     });
   }
@@ -1397,9 +1423,9 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       };
       if (update.dstHost) params['dst-host'] = update.dstHost;
       if (update.dstPort !== undefined && update.dstPort !== null) params['dst-port'] = update.dstPort;
-      if (update.path !== undefined) params.path = update.path || '';
-      if (update.method !== undefined) params.method = update.method || '';
-      if (update.server !== undefined) params.server = update.server || '';
+      if (update.path) params.path = update.path;
+      if (update.method) params.method = update.method;
+      if (update.server) params.server = update.server;
       if (update.comment) params.comment = update.comment;
       if (update.disabled !== undefined) params.disabled = update.disabled ? 'yes' : 'no';
 
@@ -1443,6 +1469,8 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         server: r.server || null,
         comment: r.comment || null,
         disabled: r.disabled === 'true' || r.disabled === 'yes',
+        dynamic: r.dynamic === 'true' || r.dynamic === 'yes',
+        invalid: r.invalid === 'true' || r.invalid === 'yes',
       }));
     });
   }

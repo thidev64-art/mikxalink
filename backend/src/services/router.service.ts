@@ -10,15 +10,21 @@ import {
   IPointOfSaleRepository,
 } from '../repositories/interfaces/repository.interfaces';
 import { IGatewayAgentRepository } from '../repositories/interfaces/gateway-agent.repository.interface';
-import { RouterEntity, RouterStatus } from '../domain/types';
+import { RouterEntity, RouterOnlineTicketConfig, RouterStatus } from '../domain/types';
 import {
   createRouterInputSchema,
   updateRouterInputSchema,
   listRoutersQuerySchema,
   archiveEntitySchema,
+  walledGardenStateQuerySchema,
+  syncWalledGardenInputSchema,
+  routerOnlineTicketConfigSchema,
   CreateRouterInput,
   UpdateRouterInput,
   ListRoutersQueryInput,
+  WalledGardenStateQueryInput,
+  SyncWalledGardenInput,
+  UpdateRouterOnlineTicketConfigInput,
 } from '../domain/schemas/infrastructure.schema';
 import {
   ACTIVE_BATCH_STATUSES,
@@ -35,7 +41,11 @@ import {
   ServiceUnavailableError,
 } from '../errors/AppError';
 import { generateEntityId } from '../domain/utils/id-generator';
-import { sanitizeRouterForApi, RouterPublicDto } from '../domain/utils/security.utils';
+import {
+  sanitizeRouterForApi,
+  RouterPublicDto,
+  redactSensitiveText,
+} from '../domain/utils/security.utils';
 import { RouterCryptoUtil } from '../domain/utils/router-crypto.utils';
 import {
   IMikrotikClient,
@@ -52,7 +62,11 @@ import {
 import {
   MikrotikWalledGardenService,
   PurchaseJourneyConfigOptions,
+  PurchaseJourneyReadinessReport,
+  EnhancedWalledGardenWebRule,
+  EnhancedWalledGardenIpRule,
 } from './mikrotik-walled-garden.service';
+import { NotificationService } from './notification.service';
 
 export type PurchaseJourneyDisplayStatus = 'ready' | 'incomplete' | 'blocked';
 
@@ -60,10 +74,69 @@ export interface PurchaseJourneyDomainDetail {
   category: 'frontend' | 'backend' | 'cdn_assets' | 'payment_gateway';
   categoryLabel: string;
   host: string;
+  ruleType?: 'web' | 'ip';
+  targetKey?: string;
+  currentRuleId?: string | null;
+  note?: string | null;
+  conflictReason?: string | null;
   status: 'allowed' | 'missing' | 'conflict' | 'divergent';
   statusLabel: string;
   isTikWiFiOwned: boolean;
   description: string;
+}
+
+export interface WalledGardenSyncHistoryEntryDto {
+  id: string;
+  timestamp: string;
+  actorId: string;
+  actorRole: string;
+  outcome: 'synced' | 'already_ready' | 'blocked' | 'failed';
+  rulesCreatedCount: number;
+  rulesUpdatedCount: number;
+  writePerformed: boolean;
+  includeMoneyFusion?: boolean;
+  error?: string | null;
+}
+
+export interface WalledGardenPaymentConfigDto {
+  provider: string;
+  moneyFusionEnvActive: boolean;
+  activeHosts: string[];
+  availableMoneyFusionHosts: string[];
+}
+
+export interface RouterWalledGardenStateDto {
+  router: RouterPublicDto;
+  readiness: RouterPurchaseJourneyReadinessDto;
+  rules: {
+    webRules: EnhancedWalledGardenWebRule[];
+    ipRules: EnhancedWalledGardenIpRule[];
+    staticWebCount: number;
+    dynamicWebCount: number;
+    ipCount: number;
+  };
+  paymentConfig: WalledGardenPaymentConfigDto;
+  appliedOptions: {
+    includeFontsCdn: boolean;
+    includeMoneyFusion: boolean;
+    includeHttpsIpRules: boolean;
+  };
+  syncHistory: WalledGardenSyncHistoryEntryDto[];
+}
+
+export interface RouterWalledGardenSyncResultDto {
+  routerId: string;
+  routerName: string;
+  status: PurchaseJourneyDisplayStatus;
+  synced: boolean;
+  writePerformed: boolean;
+  rulesCreatedCount: number;
+  rulesUpdatedCount: number;
+  syncedAt: string;
+  readiness: RouterPurchaseJourneyReadinessDto;
+  rules: RouterWalledGardenStateDto['rules'];
+  paymentConfig: WalledGardenPaymentConfigDto;
+  syncHistory: WalledGardenSyncHistoryEntryDto[];
 }
 
 export interface RouterPurchaseJourneyReadinessDto {
@@ -114,11 +187,53 @@ export interface RouterMonitoringOverviewResponse extends MikrotikLiveMonitoring
   router: RouterPublicDto;
 }
 
+export const DEFAULT_ROUTER_ONLINE_TICKET_CONFIG: RouterOnlineTicketConfig = {
+  voucherMode: 'vc',
+  codeLength: 8,
+  ticketPrefix: 'ONL-',
+  hotspotLoginUrl: null,
+};
+
+export interface RouterOnlineTicketConfigResponse {
+  routerId: string;
+  routerName: string;
+  isDefault: boolean;
+  config: RouterOnlineTicketConfig;
+  router: RouterPublicDto;
+}
+
+export function resolveEffectiveOnlineTicketConfig(
+  config?: RouterOnlineTicketConfig | null
+): RouterOnlineTicketConfig {
+  return {
+    voucherMode: config?.voucherMode === 'up' ? 'up' : 'vc',
+    codeLength:
+      typeof config?.codeLength === 'number' &&
+      Number.isInteger(config.codeLength) &&
+      config.codeLength >= 4 &&
+      config.codeLength <= 12
+        ? config.codeLength
+        : DEFAULT_ROUTER_ONLINE_TICKET_CONFIG.codeLength,
+    ticketPrefix:
+      typeof config?.ticketPrefix === 'string'
+        ? config.ticketPrefix.trim().toUpperCase()
+        : DEFAULT_ROUTER_ONLINE_TICKET_CONFIG.ticketPrefix,
+    hotspotLoginUrl: config?.hotspotLoginUrl ?? null,
+  };
+}
+
 export interface RouterHotspotMonitoringResponse {
   profilesCount: number;
   configuredUsersCount: number;
   activeSessionsCount: number;
   activeSessions: MikrotikActiveSession[];
+}
+
+export interface RouterHotspotDisconnectResponse {
+  routerId: string;
+  routerName: string;
+  sessionId: string;
+  disconnectedAt: string;
 }
 
 export class RouterService {
@@ -135,7 +250,8 @@ export class RouterService {
     private ticketRepo?: ITicketRepository,
     private orderRepo?: IOrderRepository,
     private posRepo?: IPointOfSaleRepository,
-    private gatewayAgentRepo?: IGatewayAgentRepository
+    private gatewayAgentRepo?: IGatewayAgentRepository,
+    private notificationService?: NotificationService
   ) {}
 
   private requireSuperAdmin(context: ExecutionContext): void {
@@ -233,6 +349,9 @@ export class RouterService {
           ...(validated.agentId !== undefined ? { agentId: validated.agentId } : {}),
           ...(validated.allowDirectTcp !== undefined
             ? { allowDirectTcp: validated.allowDirectTcp }
+            : {}),
+          ...(validated.onlineTicketConfig !== undefined
+            ? { onlineTicketConfig: validated.onlineTicketConfig }
             : {}),
           macAddress: validated.macAddress ?? null,
           model: validated.model ?? null,
@@ -454,6 +573,9 @@ export class RouterService {
     if (validated.allowDirectTcp !== undefined) {
       updatePayload.allowDirectTcp = validated.allowDirectTcp;
     }
+    if (validated.onlineTicketConfig !== undefined) {
+      updatePayload.onlineTicketConfig = validated.onlineTicketConfig;
+    }
 
     let credentialsRotated = false;
     if (validated.credentials || (validated.username && validated.password)) {
@@ -490,6 +612,91 @@ export class RouterService {
     });
 
     return safeAfter;
+  }
+
+  /**
+   * Retourne la configuration effective de génération des tickets vendus en ligne
+   * pour un routeur MikroTik donné (Mode Voucher 'vc' vs Identifiant+Mot de passe 'up',
+   * longueur/préfixe de code et URL de connexion automatique du portail captif).
+   */
+  async getOnlineTicketConfig(
+    id: string,
+    context: ExecutionContext
+  ): Promise<RouterOnlineTicketConfigResponse> {
+    this.requireSuperAdmin(context);
+
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    const safeRouter = sanitizeRouterForApi(router);
+    return {
+      routerId: router.id,
+      routerName: router.name,
+      isDefault: !router.onlineTicketConfig,
+      config: resolveEffectiveOnlineTicketConfig(router.onlineTicketConfig),
+      router: safeRouter,
+    };
+  }
+
+  /**
+   * Met à jour la configuration de génération des tickets en ligne spécifique à un routeur MikroTik.
+   * Permet à l'administrateur de contrôler par routeur le mode Voucher ('vc') vs Compte ('up'),
+   * le format du code et l'URL de connexion automatique du portail captif.
+   */
+  async updateOnlineTicketConfig(
+    id: string,
+    input: UpdateRouterOnlineTicketConfigInput,
+    context: ExecutionContext
+  ): Promise<RouterOnlineTicketConfigResponse> {
+    this.requireSuperAdmin(context);
+    const validated = routerOnlineTicketConfigSchema.parse(input);
+
+    const existing = await this.routerRepo.findById(id);
+    if (!existing) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+    if (existing.status === 'archived') {
+      throw new BadRequestError(
+        `Le routeur "${existing.name}" est archivé et ne peut plus être configuré.`
+      );
+    }
+
+    const nextConfig: RouterOnlineTicketConfig = {
+      voucherMode: validated.voucherMode,
+      codeLength: validated.codeLength,
+      ticketPrefix: validated.ticketPrefix,
+      hotspotLoginUrl: validated.hotspotLoginUrl ?? null,
+    };
+
+    const previousConfig = resolveEffectiveOnlineTicketConfig(existing.onlineTicketConfig);
+    const updated = await this.routerRepo.update(existing.id, {
+      onlineTicketConfig: nextConfig,
+    });
+    const safeRouter = sanitizeRouterForApi(updated);
+
+    await this.auditLogRepo.createLog({
+      action: 'router.update_online_ticket_config',
+      actorId: context.actorId,
+      actorRole: context.actorRole,
+      targetEntity: 'routers',
+      targetId: existing.id,
+      changes: {
+        before: { onlineTicketConfig: previousConfig },
+        after: { onlineTicketConfig: nextConfig },
+      },
+      ipAddress: context.ipAddress ?? null,
+      userAgent: context.userAgent ?? null,
+    });
+
+    return {
+      routerId: updated.id,
+      routerName: updated.name,
+      isDefault: false,
+      config: nextConfig,
+      router: safeRouter,
+    };
   }
 
   /**
@@ -590,6 +797,21 @@ export class RouterService {
         ipAddress: context.ipAddress ?? null,
         userAgent: context.userAgent ?? null,
       });
+
+      if (this.notificationService) {
+        try {
+          await this.notificationService.notifyAdminRouterAlert({
+            routerId: router.id,
+            routerName: router.name,
+            type: 'router_unreachable',
+            detail: redactSensitiveText(
+              error?.message || `Échec de connexion (${failureStatus})`
+            ),
+          });
+        } catch {
+          // Non bloquant
+        }
+      }
 
       throw error;
     }
@@ -736,6 +958,335 @@ export class RouterService {
   }
 
   /**
+   * Déconnecte une session Hotspot active sur le routeur MikroTik via le transport autorisé (Relais mTLS).
+   * Journalise l'opération dans audit_logs.
+   */
+  async disconnectHotspotSession(
+    id: string,
+    sessionId: string,
+    reason: string | undefined,
+    context: ExecutionContext
+  ): Promise<RouterHotspotDisconnectResponse> {
+    this.requireSuperAdmin(context);
+
+    const cleanSessionId = (sessionId || '').trim();
+    if (!cleanSessionId || /[\r\n\0]/.test(cleanSessionId)) {
+      throw new BadRequestError('Identifiant de session Hotspot invalide.');
+    }
+
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+
+    const client = this.getClientForRouter(router);
+    if (typeof client.disconnectHotspotSession !== 'function') {
+      throw new ServiceUnavailableError(
+        'Le transport MikroTik configuré ne supporte pas la déconnexion de session Hotspot.'
+      );
+    }
+
+    await client.disconnectHotspotSession(cleanSessionId);
+    const disconnectedAt = new Date().toISOString();
+
+    await this.auditLogRepo.createLog({
+      action: 'router.hotspot_session_disconnected',
+      actorId: context.actorId,
+      actorRole: context.actorRole,
+      targetEntity: 'routers',
+      targetId: router.id,
+      changes: {
+        after: {
+          routerId: router.id,
+          routerName: router.name,
+          sessionId: cleanSessionId,
+          reason: reason?.trim() || 'Déconnexion administrative manuelle',
+          disconnectedAt,
+        },
+      },
+      ipAddress: context.ipAddress ?? null,
+      userAgent: context.userAgent ?? null,
+    });
+
+    return {
+      routerId: router.id,
+      routerName: router.name,
+      sessionId: cleanSessionId,
+      disconnectedAt,
+    };
+  }
+
+  private resolveWalledGardenService(): MikrotikWalledGardenService {
+    if (!this.mikrotikClientFactory && !this.walledGardenService) {
+      throw new ServiceUnavailableError(
+        'Service de communication MikroTik non configuré'
+      );
+    }
+
+    return (
+      this.walledGardenService ||
+      new MikrotikWalledGardenService({
+        routerRepo: this.routerRepo,
+        clientFactory: this.mikrotikClientFactory!,
+        masterKeyHexOverride: this.masterKeyHexOverride,
+      })
+    );
+  }
+
+  private buildReadinessDto(
+    router: RouterEntity,
+    report: PurchaseJourneyReadinessReport,
+    checkedAt: string
+  ): RouterPurchaseJourneyReadinessDto {
+    // Détection des incohérences de domaines d'environnement (Mission 05.20-D Section 5)
+    const detectedIssues: Array<{
+      severity: 'info' | 'warning' | 'error';
+      message: string;
+      actionableAdvice: string;
+    }> = [];
+
+    const frontendHost = report.categories.frontend.host;
+    const backendHost = report.categories.backend.host;
+
+    const isDevEnv =
+      process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+
+    if (!isDevEnv) {
+      if (frontendHost.includes('localhost') || frontendHost.includes('127.0.0.1')) {
+        detectedIssues.push({
+          severity: 'warning',
+          message: `Le domaine frontend configuré (${frontendHost}) utilise localhost.`,
+          actionableAdvice:
+            "Configurez un domaine public accessible aux téléphones connectés au Hotspot (ex: tikwifi.vercel.app).",
+        });
+      }
+      if (backendHost.includes('localhost') || backendHost.includes('127.0.0.1')) {
+        detectedIssues.push({
+          severity: 'warning',
+          message: `L'API backend (${backendHost}) utilise localhost.`,
+          actionableAdvice:
+            "Configurez l'URL publique de l'API (ex: tikwifi-backend-staging-v2.fly.dev) pour que le portail puisse communiquer avec le backend.",
+        });
+      }
+    }
+
+    if (report.categories.paymentGateway.status === 'not_configured') {
+      detectedIssues.push({
+        severity: 'info',
+        message: 'Aucun prestataire de paiement en ligne réel n\'est activé pour le moment.',
+        actionableAdvice:
+          'Les visiteurs pourront consulter le catalogue et les forfaits gratuits, mais le paiement Mobile Money nécessite la configuration d\'un partenaire.',
+      });
+    }
+
+    const allowedDomains: string[] = [];
+    const missingDomains: string[] = [];
+    const conflictingDomains: string[] = [];
+
+    const details: PurchaseJourneyDomainDetail[] = report.evaluations.map((evalItem) => {
+      let domainStatus: 'allowed' | 'missing' | 'conflict' | 'divergent';
+      let domainStatusLabel: string;
+
+      if (evalItem.status === 'present') {
+        domainStatus = 'allowed';
+        domainStatusLabel = 'Autorisé';
+        if (!allowedDomains.includes(evalItem.requirement.dstHost)) {
+          allowedDomains.push(evalItem.requirement.dstHost);
+        }
+      } else if (evalItem.status === 'missing') {
+        domainStatus = 'missing';
+        domainStatusLabel = 'Manquant';
+        if (!missingDomains.includes(evalItem.requirement.dstHost)) {
+          missingDomains.push(evalItem.requirement.dstHost);
+        }
+      } else if (evalItem.status === 'needs_update') {
+        domainStatus = 'divergent';
+        domainStatusLabel = 'À actualiser';
+        if (!missingDomains.includes(evalItem.requirement.dstHost)) {
+          missingDomains.push(evalItem.requirement.dstHost);
+        }
+      } else {
+        domainStatus = 'conflict';
+        domainStatusLabel = 'En conflit';
+        if (!conflictingDomains.includes(evalItem.requirement.dstHost)) {
+          conflictingDomains.push(evalItem.requirement.dstHost);
+        }
+      }
+
+      const categoryLabels: Record<string, string> = {
+        frontend: "Portail d'achat client",
+        backend: 'API TikWiFi Direct',
+        cdn_assets: 'Polices & ressources visuelles',
+        payment_gateway: 'Passerelle de paiement',
+      };
+
+      return {
+        category: evalItem.requirement.category,
+        categoryLabel: categoryLabels[evalItem.requirement.category] || evalItem.requirement.category,
+        host: evalItem.requirement.dstHost,
+        ruleType: evalItem.requirement.type,
+        targetKey: evalItem.requirement.targetKey,
+        currentRuleId: evalItem.currentRuleId ?? null,
+        note: evalItem.note ?? null,
+        conflictReason: evalItem.conflictReason ?? null,
+        status: domainStatus,
+        statusLabel: domainStatusLabel,
+        isTikWiFiOwned: Boolean(evalItem.isOwnedByTikWiFi),
+        description: evalItem.requirement.description,
+      };
+    });
+
+    let humanExplanation: string;
+    let statusLabel: string;
+    let statusVariant: 'success' | 'warning' | 'error';
+
+    if (report.status === 'ready') {
+      statusLabel = 'Prêt';
+      statusVariant = 'success';
+      humanExplanation =
+        'Le point d\'accès Wi-Fi est parfaitement configuré pour la vente. Les visiteurs non connectés ont accès au portail pour choisir et acheter leur forfait sans encombre.';
+    } else if (report.status === 'incomplete') {
+      statusLabel = 'Incomplet';
+      statusVariant = 'warning';
+      humanExplanation =
+        `Certaines autorisations nécessaires à la vente en ligne ne sont pas encore actives sur ce routeur (${missingDomains.length} destination(s) manquante(s) ou à actualiser). Une synchronisation permettra de les configurer sans perturber vos autres règles.`;
+    } else {
+      statusLabel = 'Bloqué';
+      statusVariant = 'error';
+      humanExplanation =
+        'Des règles de filtrage préexistantes ou des conflits empêchent d\'ouvrir l\'accès au portail de vente. Pour protéger votre équipement, aucune modification automatique n\'est effectuée sans votre intervention.';
+    }
+
+    for (const conflict of report.syncPlan.unresolvableConflicts) {
+      detectedIssues.push({
+        severity: 'error',
+        message: conflict,
+        actionableAdvice:
+          'Inspectez les règles de filtrage Walled Garden créées manuellement sur ce routeur afin de lever le blocage.',
+      });
+    }
+
+    const canSync =
+      report.status === 'incomplete' && report.syncPlan.unresolvableConflicts.length === 0;
+
+    return {
+      routerId: router.id,
+      routerName: router.name,
+      status: report.status,
+      statusLabel,
+      statusVariant,
+      humanExplanation,
+      canSync,
+      checkedAt,
+      isReachable: true,
+      summary: report.summary,
+      domains: {
+        allowed: allowedDomains,
+        missing: missingDomains,
+        conflicting: conflictingDomains,
+      },
+      details,
+      detectedIssues,
+    };
+  }
+
+  private buildUnreachableReadinessDto(
+    router: RouterEntity,
+    err: unknown,
+    checkedAt: string
+  ): RouterPurchaseJourneyReadinessDto {
+    const rawMsg = err instanceof Error ? err.message : 'Routeur MikroTik injoignable';
+    return {
+      routerId: router.id,
+      routerName: router.name,
+      status: 'blocked',
+      statusLabel: 'Inaccessible',
+      statusVariant: 'error',
+      humanExplanation:
+        'Le routeur ne répond pas sur le réseau. Le boîtier MikroTik est peut-être hors tension ou le tunnel mTLS/VPN n\'est pas établi.',
+      canSync: false,
+      checkedAt,
+      isReachable: false,
+      summary: {
+        totalRequired: 0,
+        presentCount: 0,
+        missingCount: 0,
+        needsUpdateCount: 0,
+        conflictCount: 0,
+      },
+      domains: {
+        allowed: [],
+        missing: [],
+        conflicting: [],
+      },
+      details: [],
+      detectedIssues: [
+        {
+          severity: 'error',
+          message: redactSensitiveText(rawMsg),
+          actionableAdvice:
+            'Vérifiez que le boîtier MikroTik est allumé, que son tunnel VPN/SSTP est connecté au relais mTLS et relancez le contrôle.',
+        },
+      ],
+    };
+  }
+
+  private isUnreachableRouterError(err: unknown): boolean {
+    return (
+      err instanceof MikrotikUnreachableError ||
+      err instanceof MikrotikTimeoutError ||
+      (err instanceof Error &&
+        (err.message.includes('injoignable') ||
+          err.message.includes('ECONNREFUSED') ||
+          err.message.includes('ETIMEDOUT') ||
+          err.message.includes('timeout') ||
+          err.message.includes('offline')))
+    );
+  }
+
+  private async getWalledGardenSyncHistory(
+    routerId: string
+  ): Promise<WalledGardenSyncHistoryEntryDto[]> {
+    try {
+      const logs = await this.auditLogRepo.findByTarget('routers', routerId, 30);
+      return logs
+        .filter((l) => l.action === 'router.walled_garden.sync')
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+        .slice(0, 10)
+        .map((log) => {
+          const after = (log.changes?.after || {}) as Record<string, unknown>;
+          const outcomeRaw = String(after.outcome || 'failed');
+          const outcome: WalledGardenSyncHistoryEntryDto['outcome'] =
+            outcomeRaw === 'synced' ||
+            outcomeRaw === 'already_ready' ||
+            outcomeRaw === 'blocked'
+              ? outcomeRaw
+              : 'failed';
+          return {
+            id: log.id,
+            timestamp:
+              log.timestamp instanceof Date
+                ? log.timestamp.toISOString()
+                : String(log.timestamp),
+            actorId: log.actorId,
+            actorRole: log.actorRole,
+            outcome,
+            rulesCreatedCount: Number(after.rulesCreatedCount || 0),
+            rulesUpdatedCount: Number(after.rulesUpdatedCount || 0),
+            writePerformed: Boolean(after.writePerformed),
+            includeMoneyFusion:
+              typeof after.includeMoneyFusion === 'boolean'
+                ? after.includeMoneyFusion
+                : undefined,
+            error: typeof after.error === 'string' ? after.error : null,
+          };
+        });
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * Évalue l'état de préparation du Walled Garden pour le parcours d'achat public (Mission 05.20-D).
    * Fournit un diagnostic clair, structuré et humain pour l'administrateur sans modifier la configuration du routeur.
    */
@@ -751,20 +1302,7 @@ export class RouterService {
       throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
     }
 
-    if (!this.mikrotikClientFactory && !this.walledGardenService) {
-      throw new ServiceUnavailableError(
-        'Service de communication MikroTik non configuré'
-      );
-    }
-
-    const walledGardenService =
-      this.walledGardenService ||
-      new MikrotikWalledGardenService({
-        routerRepo: this.routerRepo,
-        clientFactory: this.mikrotikClientFactory!,
-        masterKeyHexOverride: this.masterKeyHexOverride,
-      });
-
+    const walledGardenService = this.resolveWalledGardenService();
     const checkedAt = new Date().toISOString();
 
     try {
@@ -772,200 +1310,252 @@ export class RouterService {
         router.id,
         options
       );
-
-      // Détection des incohérences de domaines d'environnement (Mission 05.20-D Section 5)
-      const detectedIssues: Array<{
-        severity: 'info' | 'warning' | 'error';
-        message: string;
-        actionableAdvice: string;
-      }> = [];
-
-      const frontendHost = report.categories.frontend.host;
-      const backendHost = report.categories.backend.host;
-
-      const isDevEnv =
-        process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
-
-      if (!isDevEnv) {
-        if (frontendHost.includes('localhost') || frontendHost.includes('127.0.0.1')) {
-          detectedIssues.push({
-            severity: 'warning',
-            message: `Le domaine frontend configuré (${frontendHost}) utilise localhost.`,
-            actionableAdvice:
-              "Configurez un domaine public accessible aux téléphones connectés au Hotspot (ex: tikwifi.vercel.app).",
-          });
-        }
-        if (backendHost.includes('localhost') || backendHost.includes('127.0.0.1')) {
-          detectedIssues.push({
-            severity: 'warning',
-            message: `L'API backend (${backendHost}) utilise localhost.`,
-            actionableAdvice:
-              "Configurez l'URL publique de l'API (ex: tikwifi-backend-staging-v2.fly.dev) pour que le portail puisse communiquer avec le backend.",
-          });
-        }
+      return this.buildReadinessDto(router, report, checkedAt);
+    } catch (err: unknown) {
+      if (this.isUnreachableRouterError(err)) {
+        return this.buildUnreachableReadinessDto(router, err, checkedAt);
       }
+      throw err;
+    }
+  }
 
-      if (report.categories.paymentGateway.status === 'not_configured') {
-        detectedIssues.push({
-          severity: 'info',
-          message: 'Aucun prestataire de paiement en ligne réel n\'est activé pour le moment.',
-          actionableAdvice:
-            'Les visiteurs pourront consulter le catalogue et les forfaits gratuits, mais le paiement Mobile Money nécessite la configuration d\'un partenaire.',
-        });
-      }
+  /**
+   * Retourne l'état complet du Walled Garden d'un routeur MikroTik (strictement en lecture seule) :
+   * - Diagnostic de préparation du parcours d'achat et de paiement
+   * - Règles Web (statiques & dynamiques) et IP/HTTPS réellement présentes sur le routeur
+   * - Domaines de paiement configurés côté serveur
+   * - Historique récent des synchronisations Walled Garden (audit_logs)
+   */
+  async getWalledGardenState(
+    id: string,
+    rawQuery: unknown,
+    context: ExecutionContext
+  ): Promise<RouterWalledGardenStateDto> {
+    this.requireSuperAdmin(context);
+    const validatedQuery: WalledGardenStateQueryInput = walledGardenStateQuerySchema.parse(
+      rawQuery || {}
+    );
 
-      // Construction des listes de domaines
-      const allowedDomains: string[] = [];
-      const missingDomains: string[] = [];
-      const conflictingDomains: string[] = [];
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
 
-      const details: PurchaseJourneyDomainDetail[] = report.evaluations.map((evalItem) => {
-        let domainStatus: 'allowed' | 'missing' | 'conflict' | 'divergent';
-        let domainStatusLabel: string;
+    const walledGardenService = this.resolveWalledGardenService();
+    const paymentConfig = walledGardenService.getResolvedPaymentDomainsInfo();
+    const effectiveOptions: PurchaseJourneyConfigOptions = {
+      includeFontsCdn: validatedQuery.includeFontsCdn ?? true,
+      includeHttpsIpRules: validatedQuery.includeHttpsIpRules ?? true,
+      ...(validatedQuery.includeMoneyFusion !== undefined
+        ? { includeMoneyFusion: validatedQuery.includeMoneyFusion }
+        : {}),
+    };
 
-        if (evalItem.status === 'present') {
-          domainStatus = 'allowed';
-          domainStatusLabel = 'Autorisé';
-          if (!allowedDomains.includes(evalItem.requirement.dstHost)) {
-            allowedDomains.push(evalItem.requirement.dstHost);
-          }
-        } else if (evalItem.status === 'missing') {
-          domainStatus = 'missing';
-          domainStatusLabel = 'Manquant';
-          if (!missingDomains.includes(evalItem.requirement.dstHost)) {
-            missingDomains.push(evalItem.requirement.dstHost);
-          }
-        } else if (evalItem.status === 'needs_update') {
-          domainStatus = 'divergent';
-          domainStatusLabel = 'À actualiser';
-          if (!missingDomains.includes(evalItem.requirement.dstHost)) {
-            missingDomains.push(evalItem.requirement.dstHost);
-          }
-        } else {
-          domainStatus = 'conflict';
-          domainStatusLabel = 'En conflit';
-          if (!conflictingDomains.includes(evalItem.requirement.dstHost)) {
-            conflictingDomains.push(evalItem.requirement.dstHost);
-          }
-        }
+    const checkedAt = new Date().toISOString();
+    const syncHistory = await this.getWalledGardenSyncHistory(router.id);
 
-        const categoryLabels: Record<string, string> = {
-          frontend: "Portail d'achat client",
-          backend: 'API TikWiFi Direct',
-          cdn_assets: "Polices & ressources visuelles",
-          payment_gateway: 'Passerelle de paiement',
-        };
+    try {
+      const listed = await walledGardenService.listRules(router.id);
+      const report = await walledGardenService.assessPurchaseJourneyReadiness(
+        router.id,
+        effectiveOptions,
+        listed
+      );
+      const readiness = this.buildReadinessDto(router, report, checkedAt);
+      const staticWebCount = listed.webRules.filter((r) => !r.dynamic).length;
+      const dynamicWebCount = listed.webRules.filter((r) => Boolean(r.dynamic)).length;
 
+      return {
+        router: sanitizeRouterForApi(router),
+        readiness,
+        rules: {
+          webRules: listed.webRules,
+          ipRules: listed.ipRules,
+          staticWebCount,
+          dynamicWebCount,
+          ipCount: listed.ipRules.length,
+        },
+        paymentConfig,
+        appliedOptions: {
+          includeFontsCdn: effectiveOptions.includeFontsCdn !== false,
+          includeMoneyFusion:
+            validatedQuery.includeMoneyFusion !== undefined
+              ? validatedQuery.includeMoneyFusion
+              : paymentConfig.moneyFusionEnvActive,
+          includeHttpsIpRules: effectiveOptions.includeHttpsIpRules !== false,
+        },
+        syncHistory,
+      };
+    } catch (err: unknown) {
+      if (this.isUnreachableRouterError(err)) {
         return {
-          category: evalItem.requirement.category,
-          categoryLabel: categoryLabels[evalItem.requirement.category] || evalItem.requirement.category,
-          host: evalItem.requirement.dstHost,
-          status: domainStatus,
-          statusLabel: domainStatusLabel,
-          isTikWiFiOwned: Boolean(evalItem.isOwnedByTikWiFi),
-          description: evalItem.requirement.description,
+          router: sanitizeRouterForApi(router),
+          readiness: this.buildUnreachableReadinessDto(router, err, checkedAt),
+          rules: {
+            webRules: [],
+            ipRules: [],
+            staticWebCount: 0,
+            dynamicWebCount: 0,
+            ipCount: 0,
+          },
+          paymentConfig,
+          appliedOptions: {
+            includeFontsCdn: effectiveOptions.includeFontsCdn !== false,
+            includeMoneyFusion:
+              validatedQuery.includeMoneyFusion !== undefined
+                ? validatedQuery.includeMoneyFusion
+                : paymentConfig.moneyFusionEnvActive,
+            includeHttpsIpRules: effectiveOptions.includeHttpsIpRules !== false,
+          },
+          syncHistory,
         };
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Synchronise automatiquement et de manière idempotente le Walled Garden du routeur sélectionné
+   * via le transport MikroTik existant (relais mTLS en mode mtls-relay, sans fallback TCP direct).
+   * - Refuse toute destination réseau arbitraire (hôtes dérivés exclusivement de la config serveur).
+   * - Préserve intégralement les règles tierces et les autres règles du Hotspot.
+   * - Vérifie l'état réel sur le routeur après écriture et trace l'opération dans audit_logs.
+   */
+  async syncWalledGarden(
+    id: string,
+    rawInput: unknown,
+    context: ExecutionContext
+  ): Promise<RouterWalledGardenSyncResultDto> {
+    this.requireSuperAdmin(context);
+    const validatedInput: SyncWalledGardenInput = syncWalledGardenInputSchema.parse(
+      rawInput || {}
+    );
+
+    const router = await this.routerRepo.findById(id);
+    if (!router) {
+      throw new NotFoundError(`Routeur introuvable avec l'identifiant "${id}"`);
+    }
+    if (router.status === 'archived') {
+      throw new ConflictError(
+        `Impossible de synchroniser le Walled Garden : le routeur "${router.name}" est archivé.`
+      );
+    }
+
+    const walledGardenService = this.resolveWalledGardenService();
+    const paymentConfig = walledGardenService.getResolvedPaymentDomainsInfo();
+    const safeOptions: PurchaseJourneyConfigOptions = {
+      includeFontsCdn: validatedInput.includeFontsCdn ?? true,
+      includeHttpsIpRules: validatedInput.includeHttpsIpRules ?? true,
+      ...(validatedInput.includeMoneyFusion !== undefined
+        ? { includeMoneyFusion: validatedInput.includeMoneyFusion }
+        : {}),
+    };
+    const effectiveIncludeMoneyFusion =
+      validatedInput.includeMoneyFusion !== undefined
+        ? validatedInput.includeMoneyFusion
+        : paymentConfig.moneyFusionEnvActive;
+
+    try {
+      const syncResult = await walledGardenService.syncPurchaseJourneyRules(
+        router.id,
+        safeOptions
+      );
+      const syncedAt = new Date().toISOString();
+      const postListed = await walledGardenService.listRules(router.id);
+      const readiness = this.buildReadinessDto(router, syncResult.report, syncedAt);
+
+      const outcome: WalledGardenSyncHistoryEntryDto['outcome'] = !syncResult.synced
+        ? 'failed'
+        : syncResult.writePerformed
+          ? 'synced'
+          : 'already_ready';
+
+      await this.auditLogRepo.createLog({
+        action: 'router.walled_garden.sync',
+        actorId: context.actorId,
+        actorRole: context.actorRole,
+        targetEntity: 'routers',
+        targetId: router.id,
+        changes: {
+          after: {
+            outcome,
+            status: syncResult.status,
+            synced: syncResult.synced,
+            writePerformed: syncResult.writePerformed,
+            rulesCreatedCount: syncResult.rulesCreatedCount,
+            rulesUpdatedCount: syncResult.rulesUpdatedCount,
+            includeMoneyFusion: effectiveIncludeMoneyFusion,
+            error: null,
+          },
+        },
+        ipAddress: context.ipAddress ?? null,
+        userAgent: context.userAgent ?? null,
       });
 
-      // Formulation des explications humaines
-      let humanExplanation: string;
-      let statusLabel: string;
-      let statusVariant: 'success' | 'warning' | 'error';
-
-      if (report.status === 'ready') {
-        statusLabel = 'Prêt';
-        statusVariant = 'success';
-        humanExplanation =
-          'Le point d\'accès Wi-Fi est parfaitement configuré pour la vente. Les visiteurs non connectés ont accès au portail pour choisir et acheter leur forfait sans encombre.';
-      } else if (report.status === 'incomplete') {
-        statusLabel = 'Incomplet';
-        statusVariant = 'warning';
-        humanExplanation =
-          `Certaines autorisations nécessaires à la vente en ligne ne sont pas encore actives sur ce routeur (${missingDomains.length} destination(s) manquante(s)). Une synchronisation permettra de les ajouter sans perturber vos autres règles.`;
-      } else {
-        statusLabel = 'Bloqué';
-        statusVariant = 'error';
-        humanExplanation =
-          'Des règles de filtrage préexistantes ou des conflits empêchent d\'ouvrir l\'accès au portail de vente. Pour protéger votre équipement, aucune modification automatique n\'est effectuée sans votre intervention.';
-      }
-
-      // Si le rapport a des conflits non résolus, ajouter aux issues
-      for (const conflict of report.syncPlan.unresolvableConflicts) {
-        detectedIssues.push({
-          severity: 'error',
-          message: conflict,
-          actionableAdvice:
-            'Inspectez les règles de filtrage Walled Garden créées manuellement sur ce routeur afin de lever le blocage.',
-        });
-      }
-
-      const canSync = report.status === 'incomplete' && report.syncPlan.unresolvableConflicts.length === 0;
+      const syncHistory = await this.getWalledGardenSyncHistory(router.id);
+      const staticWebCount = postListed.webRules.filter((r) => !r.dynamic).length;
+      const dynamicWebCount = postListed.webRules.filter((r) => Boolean(r.dynamic)).length;
 
       return {
         routerId: router.id,
         routerName: router.name,
-        status: report.status,
-        statusLabel,
-        statusVariant,
-        humanExplanation,
-        canSync,
-        checkedAt,
-        isReachable: true,
-        summary: report.summary,
-        domains: {
-          allowed: allowedDomains,
-          missing: missingDomains,
-          conflicting: conflictingDomains,
+        status: syncResult.status,
+        synced: syncResult.synced,
+        writePerformed: syncResult.writePerformed,
+        rulesCreatedCount: syncResult.rulesCreatedCount,
+        rulesUpdatedCount: syncResult.rulesUpdatedCount,
+        syncedAt,
+        readiness,
+        rules: {
+          webRules: postListed.webRules,
+          ipRules: postListed.ipRules,
+          staticWebCount,
+          dynamicWebCount,
+          ipCount: postListed.ipRules.length,
         },
-        details,
-        detectedIssues,
+        paymentConfig,
+        syncHistory,
       };
     } catch (err: unknown) {
-      // Gestion bienveillante des erreurs de transport RouterOS / Gateway Hub
-      const isUnreachable =
-        err instanceof MikrotikUnreachableError ||
-        err instanceof MikrotikTimeoutError ||
-        (err instanceof Error &&
-          (err.message.includes('injoignable') ||
-            err.message.includes('ECONNREFUSED') ||
-            err.message.includes('ETIMEDOUT') ||
-            err.message.includes('timeout') ||
-            err.message.includes('offline')));
+      const safeErrMsg = redactSensitiveText(
+        err instanceof Error ? err.message : 'Erreur lors de la synchronisation Walled Garden'
+      );
+      const outcome: WalledGardenSyncHistoryEntryDto['outcome'] =
+        err instanceof ConflictError ? 'blocked' : 'failed';
 
-      if (isUnreachable) {
-        return {
-          routerId: router.id,
-          routerName: router.name,
-          status: 'blocked',
-          statusLabel: 'Inaccessible',
-          statusVariant: 'error',
-          humanExplanation:
-            'Le routeur ne répond pas sur le réseau. Le boîtier MikroTik est peut-être hors tension ou l\'agent Gateway Hub n\'est pas connecté.',
-          canSync: false,
-          checkedAt,
-          isReachable: false,
-          summary: {
-            totalRequired: 0,
-            presentCount: 0,
-            missingCount: 0,
-            needsUpdateCount: 0,
-            conflictCount: 0,
+      await this.auditLogRepo.createLog({
+        action: 'router.walled_garden.sync',
+        actorId: context.actorId,
+        actorRole: context.actorRole,
+        targetEntity: 'routers',
+        targetId: router.id,
+        changes: {
+          after: {
+            outcome,
+            status: outcome === 'blocked' ? 'blocked' : 'incomplete',
+            synced: false,
+            writePerformed: false,
+            rulesCreatedCount: 0,
+            rulesUpdatedCount: 0,
+            includeMoneyFusion: effectiveIncludeMoneyFusion,
+            error: safeErrMsg,
           },
-          domains: {
-            allowed: [],
-            missing: [],
-            conflicting: [],
-          },
-          details: [],
-          detectedIssues: [
-            {
-              severity: 'error',
-              message: err instanceof Error ? err.message : 'Routeur MikroTik injoignable',
-              actionableAdvice:
-                'Vérifiez que le boîtier MikroTik est allumé, que son câble réseau est branché et que l\'agent local Gateway Hub est actif.',
-            },
-          ],
-        };
+        },
+        ipAddress: context.ipAddress ?? null,
+        userAgent: context.userAgent ?? null,
+      });
+
+      if (this.notificationService) {
+        try {
+          await this.notificationService.notifyAdminRouterAlert({
+            routerId: router.id,
+            routerName: router.name,
+            type: 'walled_garden_sync_failed',
+            detail: safeErrMsg,
+          });
+        } catch {
+          // Non bloquant
+        }
       }
 
       throw err;

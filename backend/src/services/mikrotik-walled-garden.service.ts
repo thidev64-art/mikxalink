@@ -414,15 +414,17 @@ export class MikrotikWalledGardenService {
         );
       }
 
-      // Étape 3 : Contrôle de collision avec des règles tierces (non-TikWiFi)
+      // Étape 3 : Contrôle de collision avec des règles tierces (non-TikWiFi, statiques et valides)
       const thirdPartyMatches = currentRules.filter(
         (r) =>
+          !r.dynamic &&
+          !r.invalid &&
           r.dstHost === expectedDstHost &&
           (!r.comment || !this.parseComment(r.comment).isTikWiFi)
       );
 
       if (thirdPartyMatches.length > 0) {
-        const allowRule = thirdPartyMatches.find((r) => r.action === 'allow');
+        const allowRule = thirdPartyMatches.find((r) => r.action === 'allow' && !r.disabled);
         if (allowRule) {
           // L'hôte est déjà autorisé par une règle tierce. Ne jamais toucher à la règle tierce.
           return {
@@ -592,16 +594,18 @@ export class MikrotikWalledGardenService {
         );
       }
 
-      // Étape 3 : Contrôle de collision avec des règles tierces (non-TikWiFi)
+      // Étape 3 : Contrôle de collision avec des règles tierces (non-TikWiFi, statiques et valides)
       const thirdPartyMatches = currentRules.filter(
         (r) =>
+          !r.dynamic &&
+          !r.invalid &&
           ((expectedDstHost && r.dstHost === expectedDstHost) ||
             (expectedDstAddress && r.dstAddress === expectedDstAddress)) &&
           (!r.comment || !this.parseComment(r.comment).isTikWiFi)
       );
 
       if (thirdPartyMatches.length > 0) {
-        const acceptRule = thirdPartyMatches.find((r) => r.action === 'accept');
+        const acceptRule = thirdPartyMatches.find((r) => r.action === 'accept' && !r.disabled);
         if (acceptRule) {
           // Déjà accepté par un tiers : ne jamais écraser ou altérer
           return {
@@ -1182,7 +1186,7 @@ export class MikrotikWalledGardenService {
     }
 
     const thirdPartyMatches = rules.filter(
-      (r) => !r.isTikWiFiOwned && r.dstHost === req.dstHost
+      (r) => !r.isTikWiFiOwned && !r.dynamic && !r.invalid && r.dstHost === req.dstHost
     );
 
     if (thirdPartyMatches.length > 0) {
@@ -1252,10 +1256,11 @@ export class MikrotikWalledGardenService {
    */
   async assessPurchaseJourneyReadiness(
     routerId: string,
-    options?: PurchaseJourneyConfigOptions
+    options?: PurchaseJourneyConfigOptions,
+    preloadedRules?: WalledGardenListResult
   ): Promise<PurchaseJourneyReadinessReport> {
     const requirements = this.getPurchaseJourneyRequirements(options);
-    const { webRules, ipRules } = await this.listRules(routerId);
+    const { webRules, ipRules } = preloadedRules ?? (await this.listRules(routerId));
 
     const evaluations: PurchaseJourneyRuleEvaluation[] = [];
     const rulesToCreate: PurchaseJourneyRuleRequirement[] = [];
@@ -1420,6 +1425,35 @@ export class MikrotikWalledGardenService {
       rulesCreatedCount: createdCount,
       rulesUpdatedCount: updatedCount,
       report: reportAfter,
+    };
+  }
+
+  /**
+   * Retourne les métadonnées réelles (issues de la configuration serveur et des intégrations
+   * officiellement implémentées) des domaines de paiement applicables au Walled Garden.
+   */
+  getResolvedPaymentDomainsInfo(): {
+    provider: string;
+    moneyFusionEnvActive: boolean;
+    activeHosts: string[];
+    availableMoneyFusionHosts: string[];
+  } {
+    const provider = (process.env.PAYMENT_PROVIDER || 'auto').trim().toLowerCase();
+    const apiHost =
+      this.extractHostFromEnv(process.env.MONEYFUSION_API_URL) || 'pay.moneyfusion.net';
+    const statusHost =
+      this.extractHostFromEnv(process.env.MONEYFUSION_STATUS_URL) || 'pay.moneyfusion.net';
+    const availableMoneyFusionHosts = Array.from(
+      new Set([apiHost, statusHost, 'payin.moneyfusion.net'])
+    );
+    const moneyFusionEnvActive =
+      provider === 'moneyfusion' || Boolean(process.env.MONEYFUSION_API_URL?.trim());
+
+    return {
+      provider,
+      moneyFusionEnvActive,
+      activeHosts: moneyFusionEnvActive ? availableMoneyFusionHosts : [],
+      availableMoneyFusionHosts,
     };
   }
 

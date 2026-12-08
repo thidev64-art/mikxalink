@@ -667,6 +667,33 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
     }
   }
 
+  async enableHotspotUser(username: string): Promise<void> {
+    this.guardOperation('enableHotspotUser');
+    const existing = this.state.users.get(username);
+    if (!existing) {
+      throw new MikrotikCommandRejectedError(`no such item (${username})`);
+    }
+    existing.disabled = false;
+    this.operationHistory.push({
+      operation: 'enableHotspotUser',
+      target: username,
+      timestamp: new Date(),
+    });
+  }
+
+  async disconnectHotspotSession(sessionId: string): Promise<void> {
+    this.guardOperation('disconnectHotspotSession');
+    if (!this.state.activeSessions.has(sessionId)) {
+      throw new MikrotikCommandRejectedError(`no such active session (${sessionId})`);
+    }
+    this.state.activeSessions.delete(sessionId);
+    this.operationHistory.push({
+      operation: 'disconnectHotspotSession',
+      target: sessionId,
+      timestamp: new Date(),
+    });
+  }
+
   async removeHotspotUser(username: string): Promise<void> {
     this.guardOperation('removeHotspotUser');
     if (!this.state.users.has(username)) {

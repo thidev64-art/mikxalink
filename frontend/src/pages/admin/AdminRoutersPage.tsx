@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
-import { Activity, Layers, ShoppingCart, CheckCircle2, AlertTriangle, XCircle, ShieldCheck, RefreshCw, Info } from 'lucide-react';
+import { Activity, Layers, ShoppingCart, CheckCircle2, AlertTriangle, XCircle, ShieldCheck, RefreshCw, Info, Ticket } from 'lucide-react';
 import {
   RouterIcon,
   RefreshIcon,
@@ -15,12 +15,13 @@ import {
   EditIcon,
 } from '@/components/icons';
 import { EntityLifecycleModal } from '@/components/admin/EntityLifecycleModal';
+import { WalledGardenSyncModal } from '@/components/admin/WalledGardenSyncModal';
 import { routerService, RouterItem, RouterPurchaseJourneyReadiness } from '@/services/routerService';
 import { infrastructureService, WifiZoneItem } from '@/services/infrastructureService';
 import { useAuthUser } from '@/hooks/useAuthUser';
 
 export function AdminRoutersPage(): React.JSX.Element {
-  const { isSuperAdmin } = useAuthUser();
+  const { isSuperAdmin, isAdmin } = useAuthUser();
   const [routers, setRouters] = useState<RouterItem[]>([]);
   const [zones, setZones] = useState<WifiZoneItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,11 +37,13 @@ export function AdminRoutersPage(): React.JSX.Element {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [selectedRouter, setSelectedRouter] = useState<RouterItem | null>(null);
   const [lifecycleRouter, setLifecycleRouter] = useState<RouterItem | null>(null);
+  const [walledGardenModalRouter, setWalledGardenModalRouter] = useState<RouterItem | null>(null);
 
   // Purchase Journey Modal State (Mission 05.20-D)
   const [purchaseJourneyModalRouter, setPurchaseJourneyModalRouter] = useState<RouterItem | null>(null);
   const [readinessData, setReadinessData] = useState<RouterPurchaseJourneyReadiness | null>(null);
   const [readinessLoading, setReadinessLoading] = useState(false);
+  const [syncingWalledGarden, setSyncingWalledGarden] = useState(false);
   const [readinessMap, setReadinessMap] = useState<Record<string, RouterPurchaseJourneyReadiness>>({});
 
   const handleCheckReadiness = async (routerId: string) => {
@@ -56,6 +59,31 @@ export function AdminRoutersPage(): React.JSX.Element {
       });
     } finally {
       setReadinessLoading(false);
+    }
+  };
+
+  const handleSyncWalledGardenFromModal = async (routerId: string) => {
+    setSyncingWalledGarden(true);
+    try {
+      const res = await routerService.syncWalledGarden(routerId, {
+        includeFontsCdn: true,
+        includeHttpsIpRules: true,
+      });
+      setReadinessData(res.readiness);
+      setReadinessMap((prev) => ({ ...prev, [routerId]: res.readiness }));
+      setFeedback({
+        type: 'success',
+        message: res.writePerformed
+          ? `Walled Garden synchronisé sur ${res.routerName} (${res.rulesCreatedCount} créée(s), ${res.rulesUpdatedCount} actualisée(s)).`
+          : `Walled Garden déjà conforme sur ${res.routerName}.`,
+      });
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Erreur lors de la synchronisation Walled Garden',
+      });
+    } finally {
+      setSyncingWalledGarden(false);
     }
   };
 
@@ -270,7 +298,13 @@ export function AdminRoutersPage(): React.JSX.Element {
             Supervision opérationnelle des équipements Hotspot, état de liaison et couverture des zones Wi-Fi.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/admin/walled-garden">
+            <Button variant="outline" size="sm" className="border-amber-300 text-amber-800 hover:bg-amber-50">
+              <ShieldCheck className="w-4 h-4 mr-1.5" />
+              Wallet Garden
+            </Button>
+          </Link>
           <Button variant="outline" size="sm" onClick={fetchRoutersAndZones} disabled={loading}>
             <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             Actualiser
@@ -501,6 +535,38 @@ export function AdminRoutersPage(): React.JSX.Element {
                           </Button>
                         )}
                       </div>
+
+                      {isAdmin && (
+                        <div className="flex flex-col gap-2">
+                          <Link
+                            to={`/admin/online-tickets/${router.id}`}
+                            data-testid={`configure-online-tickets-link-${router.id}`}
+                            className="w-full inline-flex items-center justify-between px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100 transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <Ticket className="w-3.5 h-3.5 text-amber-700" />
+                              <span>Tickets en ligne</span>
+                            </span>
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/90 text-amber-900 border border-amber-200">
+                              {router.onlineTicketConfig?.voucherMode === 'up'
+                                ? 'User + Pass'
+                                : 'Voucher'}
+                            </span>
+                          </Link>
+
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={router.status === 'archived'}
+                            onClick={() => setWalledGardenModalRouter(router)}
+                            data-testid={`configure-walled-garden-btn-${router.id}`}
+                            className="w-full justify-center text-xs font-bold border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-emerald-700" />
+                            Configurer Wallet Garden
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   </Card>
                 );
@@ -934,10 +1000,20 @@ export function AdminRoutersPage(): React.JSX.Element {
           )}
 
           {/* Boutons d'action */}
-          <div className="pt-3 flex items-center justify-between border-t border-slate-100">
-            <span className="text-[11px] text-slate-400">
-              Diagnostic passif sécurisé (aucune écriture MikroTik)
-            </span>
+          <div className="pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
+            {purchaseJourneyModalRouter ? (
+              <Link
+                to={`/admin/walled-garden/${purchaseJourneyModalRouter.id}`}
+                onClick={() => setPurchaseJourneyModalRouter(null)}
+                className="text-xs font-semibold text-amber-700 hover:text-amber-900 underline"
+              >
+                Ouvrir la console Walled Garden complète
+              </Link>
+            ) : (
+              <span className="text-[11px] text-slate-400">
+                Diagnostic sécurisé via relais mTLS
+              </span>
+            )}
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -950,18 +1026,39 @@ export function AdminRoutersPage(): React.JSX.Element {
               {purchaseJourneyModalRouter && (
                 <Button
                   type="button"
+                  variant="outline"
                   onClick={() => handleCheckReadiness(purchaseJourneyModalRouter.id)}
-                  disabled={readinessLoading}
-                  className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+                  disabled={readinessLoading || syncingWalledGarden}
+                  className="text-xs"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${readinessLoading ? 'animate-spin' : ''}`} />
-                  {readinessLoading ? 'Contrôle en cours...' : 'Vérifier maintenant'}
+                  {readinessLoading ? 'Contrôle...' : 'Vérifier'}
+                </Button>
+              )}
+              {purchaseJourneyModalRouter && readinessData?.canSync && (
+                <Button
+                  type="button"
+                  onClick={() => handleSyncWalledGardenFromModal(purchaseJourneyModalRouter.id)}
+                  disabled={syncingWalledGarden || readinessLoading}
+                  className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+                >
+                  <ShieldCheck className={`w-3.5 h-3.5 mr-1.5 ${syncingWalledGarden ? 'animate-spin' : ''}`} />
+                  {syncingWalledGarden ? 'Synchronisation...' : 'Configurer automatiquement'}
                 </Button>
               )}
             </div>
           </div>
         </div>
       </Modal>
+
+      {/* Modale de confirmation et synchronisation Wallet Garden automatique */}
+      <WalledGardenSyncModal
+        router={walledGardenModalRouter}
+        onClose={() => setWalledGardenModalRouter(null)}
+        onReadinessUpdated={(routerId, readiness) => {
+          setReadinessMap((prev) => ({ ...prev, [routerId]: readiness }));
+        }}
+      />
 
       {/* Modale de retrait / archivage / suppression protégée d'un routeur */}
       {lifecycleRouter && (

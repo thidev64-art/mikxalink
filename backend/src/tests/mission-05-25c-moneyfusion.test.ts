@@ -42,7 +42,7 @@ interface MockStatusRecord {
   paymentReference?: string;
   Montant: number;
   frais: number;
-  statut: 'pending' | 'paid' | 'failure' | 'no paid';
+  statut: 'pending' | 'paid' | 'failure' | 'failed' | 'no paid';
   createdAt?: string;
 }
 
@@ -796,6 +796,79 @@ describe('MISSION 05.25-C — Intégration MoneyFusion & Cycle complet Achat Pub
       'https://tikwifi-backend-staging.fly.dev/api/v1/public/payments/webhook/moneyfusion'
     );
     expect(isOriginAllowed('https://tikwifi.vercel.app', { nodeEnv: 'production' })).toBe(true);
+  });
+
+  it('9. Réconciliation serveur-à-serveur au retour navigateur : confirme et provisionne si MoneyFusion répond paid sans webhook préalable, puis absorbe un webhook tardif sans doublon', async () => {
+    const { orderReference, orderSecretToken, tokenPay } =
+      await createAndInitiateOrder('reconcile_paid');
+
+    // Simule un paiement confirmé côté MoneyFusion avec frais décimaux (285.5 + 14.5 = 300) sans webhook reçu
+    const record = statusRegistry.get(tokenPay)!;
+    record.statut = 'paid';
+    record.Montant = 285.5;
+    record.frais = 14.5;
+
+    const statusRes = await request(app)
+      .get(`/api/v1/public/orders/${orderReference}/status`)
+      .set('X-Order-Token', orderSecretToken);
+
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.data.status).toBe('completed');
+    expect(statusRes.body.data.ticketReady).toBe(true);
+    expect(statusRes.body.data.ticket?.code).toBeTruthy();
+
+    expect((await ticketRepo.findAll()).length).toBe(1);
+    expect((await saleRepo.findAll()).length).toBe(1);
+    expect((await mikrotikSimulator.listHotspotUsers()).length).toBe(1);
+
+    // Un webhook MoneyFusion tardif pour la même transaction est absorbé de façon idempotente
+    const lateWebhookRes = await request(app)
+      .post('/api/v1/public/payments/webhook/moneyfusion')
+      .send({
+        event: 'payin.session.completed',
+        tokenPay,
+        personal_Info: [{ orderReference }],
+        Montant: 285.5,
+        frais: 14.5,
+      });
+
+    expect(lateWebhookRes.status).toBe(200);
+    expect(lateWebhookRes.body.data.status).toBe('already_paid');
+    expect((await ticketRepo.findAll()).length).toBe(1);
+    expect((await saleRepo.findAll()).length).toBe(1);
+    expect((await mikrotikSimulator.listHotspotUsers()).length).toBe(1);
+  });
+
+  it('10. Réconciliation serveur-à-serveur : gère statut "failed" et rejette un montant discordant sans créer de ticket', async () => {
+    // Cas A : échec MoneyFusion ("failed")
+    const failedOrder = await createAndInitiateOrder('reconcile_failed');
+    statusRegistry.get(failedOrder.tokenPay)!.statut = 'failed';
+
+    const failedStatusRes = await request(app)
+      .get(`/api/v1/public/orders/${failedOrder.orderReference}/status`)
+      .set('X-Order-Token', failedOrder.orderSecretToken);
+
+    expect(failedStatusRes.status).toBe(200);
+    expect(failedStatusRes.body.data.status).toBe('failed');
+    expect(failedStatusRes.body.data.ticketReady).toBe(false);
+    expect((await ticketRepo.findAll()).length).toBe(0);
+
+    // Cas B : montant discordant côté MoneyFusion -> refusé silencieusement (aucun ticket généré)
+    const badAmountOrder = await createAndInitiateOrder('reconcile_bad_amount');
+    const badRecord = statusRegistry.get(badAmountOrder.tokenPay)!;
+    badRecord.statut = 'paid';
+    badRecord.Montant = 100;
+    badRecord.frais = 0;
+
+    const badStatusRes = await request(app)
+      .get(`/api/v1/public/orders/${badAmountOrder.orderReference}/status`)
+      .set('X-Order-Token', badAmountOrder.orderSecretToken);
+
+    expect(badStatusRes.status).toBe(200);
+    expect(badStatusRes.body.data.status).toBe('payment_processing');
+    expect(badStatusRes.body.data.ticketReady).toBe(false);
+    expect((await ticketRepo.findAll()).length).toBe(0);
+    expect((await mikrotikSimulator.listHotspotUsers()).length).toBe(0);
   });
 });
 

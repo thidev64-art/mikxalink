@@ -16,6 +16,13 @@ import {
   ArrowRight,
   LogIn,
   ServerCog,
+  Download,
+  Printer,
+  Share2,
+  Phone,
+  Ticket,
+  MapPin,
+  ReceiptText,
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -32,6 +39,10 @@ import {
   formatDataLimit,
 } from '@/services/publicBuyService';
 import { ApiError } from '@/services/apiClient';
+import {
+  downloadTicketReceiptPng,
+  resolveDeliveredVoucherMode,
+} from '@/utils/ticketReceiptDownload';
 
 interface StatusMeta {
   label: string;
@@ -50,7 +61,7 @@ const ORDER_STATUS_META: Record<PublicOrderStatus, StatusMeta> = {
     label: 'Paiement en cours de confirmation',
     badgeVariant: 'warning',
     description:
-      'Votre session de paiement est active. Nous attendons la confirmation sécurisée du serveur.',
+      'Votre session de paiement est active. Nous vérifions automatiquement la confirmation sécurisée du serveur.',
   },
   paid: {
     label: 'Paiement confirmé • Préparation du ticket',
@@ -89,6 +100,23 @@ const ORDER_STATUS_META: Record<PublicOrderStatus, StatusMeta> = {
   },
 };
 
+function formatDisplayDate(iso?: string | null): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
 export function PublicOrderStatusPage(): React.JSX.Element {
   const { reference } = useParams<{ reference: string }>();
   const navigate = useNavigate();
@@ -98,6 +126,9 @@ export function PublicOrderStatusPage(): React.JSX.Element {
     orderReference ? publicBuyService.getOrderToken(orderReference) : null
   );
   const [manualTokenInput, setManualTokenInput] = useState<string>('');
+  const [recoveryPhone, setRecoveryPhone] = useState<string>('');
+  const [recoveringByPhone, setRecoveringByPhone] = useState<boolean>(false);
+  const [phoneRecoveryError, setPhoneRecoveryError] = useState<string | null>(null);
 
   const [statusData, setStatusData] = useState<PublicOrderStatusDto | null>(null);
   const [deliveryData, setDeliveryData] = useState<PublicOrderTicketDeliveryDto | null>(null);
@@ -107,7 +138,11 @@ export function PublicOrderStatusPage(): React.JSX.Element {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [ticketFetchError, setTicketFetchError] = useState<string | null>(null);
 
-  const [copiedField, setCopiedField] = useState<'code' | 'username' | 'password' | null>(null);
+  const [copiedField, setCopiedField] = useState<'code' | 'username' | 'password' | 'ref' | null>(
+    null
+  );
+  const [downloadingPng, setDownloadingPng] = useState<boolean>(false);
+  const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
 
   const isMountedRef = useRef<boolean>(true);
   useEffect(() => {
@@ -141,7 +176,7 @@ export function PublicOrderStatusPage(): React.JSX.Element {
         setLoading(false);
         setErrorStatus(403);
         setErrorMessage(
-          'Accès refusé : jeton de possession absent de cette session. Pour votre sécurité, seul le navigateur ayant créé la commande peut afficher le ticket.'
+          "Votre session temporaire a été réinitialisée (par exemple après fermeture de l'onglet du portail captif). Saisissez simplement le numéro de téléphone utilisé lors de l'achat pour réafficher votre ticket."
         );
         return;
       }
@@ -230,7 +265,7 @@ export function PublicOrderStatusPage(): React.JSX.Element {
     return () => clearInterval(timer);
   }, [statusData, deliveryData?.ready, errorStatus, fetchOrderAndTicket]);
 
-  const handleCopy = async (value: string, field: 'code' | 'username' | 'password') => {
+  const handleCopy = async (value: string, field: 'code' | 'username' | 'password' | 'ref') => {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(value);
@@ -255,6 +290,40 @@ export function PublicOrderStatusPage(): React.JSX.Element {
     }
   };
 
+  const handlePhoneRecoverySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orderReference) return;
+    const cleanPhone = recoveryPhone.replace(/\s+/g, '').trim();
+    if (!/^\+?[0-9]{8,15}$/.test(cleanPhone)) {
+      setPhoneRecoveryError(
+        'Saisissez le numéro de téléphone utilisé lors du paiement (8 à 15 chiffres).'
+      );
+      return;
+    }
+
+    setRecoveringByPhone(true);
+    setPhoneRecoveryError(null);
+    try {
+      const recovered = await publicBuyService.recoverOrder(orderReference, cleanPhone);
+      if (!isMountedRef.current) return;
+      setSecretToken(recovered.orderSecretToken);
+      setErrorStatus(null);
+      setErrorMessage(null);
+      setLoading(true);
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setPhoneRecoveryError(
+        err instanceof Error
+          ? err.message
+          : 'Numéro de téléphone non reconnu pour cette commande.'
+      );
+    } finally {
+      if (isMountedRef.current) {
+        setRecoveringByPhone(false);
+      }
+    }
+  };
+
   const handleManualTokenSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = manualTokenInput.trim();
@@ -274,6 +343,55 @@ export function PublicOrderStatusPage(): React.JSX.Element {
       ? deliveryData.ticket
       : null;
 
+  const isVoucherMode = deliveredTicket
+    ? resolveDeliveredVoucherMode(deliveredTicket) === 'vc'
+    : true;
+
+  const handleDownloadReceipt = async () => {
+    if (!deliveredTicket || !statusData) return;
+    setDownloadingPng(true);
+    setDownloadFeedback(null);
+    try {
+      const filename = await downloadTicketReceiptPng({
+        orderReference: statusData.orderReference,
+        amountXOF: statusData.amountXOF,
+        paidAt: statusData.paidAt || deliveryData?.paidAt,
+        completedAt: statusData.completedAt || deliveryData?.completedAt,
+        ticket: deliveredTicket,
+      });
+      if (isMountedRef.current) {
+        setDownloadFeedback(`Reçu téléchargé (${filename})`);
+      }
+    } catch {
+      if (isMountedRef.current) {
+        setDownloadFeedback(
+          'Téléchargement bloqué par ce navigateur. Utilisez « Imprimer / PDF » ou faites une capture d’écran.'
+        );
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setDownloadingPng(false);
+      }
+    }
+  };
+
+  const handleShareTicket = async () => {
+    if (!deliveredTicket || !statusData || typeof navigator === 'undefined' || !navigator.share) {
+      return;
+    }
+    const text = isVoucherMode
+      ? `Ticket Wi-Fi TikWiFi (${deliveredTicket.planName})\nCode Voucher : ${deliveredTicket.code}\nRéf. commande : ${statusData.orderReference}`
+      : `Ticket Wi-Fi TikWiFi (${deliveredTicket.planName})\nIdentifiant : ${deliveredTicket.username}\nMot de passe : ${deliveredTicket.password}\nRéf. commande : ${statusData.orderReference}`;
+    try {
+      await navigator.share({
+        title: `Ticket Wi-Fi TikWiFi - ${statusData.orderReference}`,
+        text,
+      });
+    } catch {
+      // Annulé par l'utilisateur
+    }
+  };
+
   // 1. Chargement initial
   if (loading) {
     return (
@@ -290,7 +408,7 @@ export function PublicOrderStatusPage(): React.JSX.Element {
     );
   }
 
-  // 2. Erreur 403 (jeton manquant) ou 404 (commande introuvable / jeton invalide) ou erreur réseau
+  // 2. Erreur 403 (session perdue / jeton manquant) ou 404 ou erreur réseau
   if (errorMessage) {
     const isForbiddenOrMissingToken = errorStatus === 403;
     const isNotFound = errorStatus === 404;
@@ -299,50 +417,108 @@ export function PublicOrderStatusPage(): React.JSX.Element {
       <Card
         role="alert"
         data-testid={`order-error-${errorStatus || 'network'}`}
-        className="p-6 space-y-5 border-rose-200 bg-white"
+        className="p-6 space-y-5 border-amber-200 bg-white"
       >
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+          <div
+            className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${
+              isForbiddenOrMissingToken
+                ? 'bg-amber-100 text-amber-700'
+                : 'bg-rose-100 text-rose-600'
+            }`}
+          >
             {isForbiddenOrMissingToken ? (
-              <KeyRound className="w-6 h-6" />
+              <Ticket className="w-6 h-6" />
             ) : (
               <AlertCircle className="w-6 h-6" />
             )}
           </div>
-          <h1 className="text-lg font-bold text-slate-900">
+          <h1 className="text-lg font-extrabold text-slate-900">
             {isForbiddenOrMissingToken
-              ? 'Jeton de commande requis (403)'
+              ? 'Retrouvez votre ticket Wi-Fi'
               : isNotFound
-              ? 'Commande introuvable ou jeton invalide (404)'
-              : 'Erreur de connexion'}
+                ? 'Commande introuvable (404)'
+                : 'Erreur de connexion'}
           </h1>
-          <p className="text-sm text-rose-700 max-w-md mx-auto">{errorMessage}</p>
+          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">{errorMessage}</p>
         </div>
 
-        {(isForbiddenOrMissingToken || isNotFound) && (
+        {(isForbiddenOrMissingToken || isNotFound) && orderReference && (
           <form
-            onSubmit={handleManualTokenSubmit}
-            className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+            onSubmit={handlePhoneRecoverySubmit}
+            className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3"
+            data-testid="order-phone-recovery-form"
           >
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-amber-900">Commande :</span>
+              <span className="font-mono font-bold text-tikwifi-black bg-white px-2 py-0.5 rounded border border-amber-200">
+                {orderReference}
+              </span>
+            </div>
+
             <Input
-              id="order-token-recovery"
-              label="Vous disposez de votre clé de récupération de commande ?"
-              type="password"
-              placeholder="Collez votre jeton de possession X-Order-Token"
-              value={manualTokenInput}
-              onChange={(e) => setManualTokenInput(e.target.value)}
-              data-testid="order-recovery-token-input"
+              id="order-phone-recovery"
+              label="Numéro de téléphone utilisé lors du paiement"
+              type="tel"
+              inputMode="tel"
+              placeholder="Ex: +22890112233 ou 90112233"
+              value={recoveryPhone}
+              onChange={(e) => {
+                setRecoveryPhone(e.target.value);
+                if (phoneRecoveryError) setPhoneRecoveryError(null);
+              }}
+              leftIcon={<Phone className="w-4 h-4" />}
+              disabled={recoveringByPhone}
+              data-testid="order-recovery-phone-input"
             />
+
+            {phoneRecoveryError && (
+              <p className="text-xs font-medium text-rose-700" role="alert">
+                {phoneRecoveryError}
+              </p>
+            )}
+
             <Button
               type="submit"
-              variant="black"
-              size="sm"
-              disabled={!manualTokenInput.trim()}
-              data-testid="order-recovery-submit-btn"
+              variant="primary"
+              size="md"
+              isLoading={recoveringByPhone}
+              disabled={!recoveryPhone.trim()}
+              data-testid="order-recovery-phone-submit-btn"
+              className="w-full font-bold"
             >
-              Déverrouiller ma commande
+              Réafficher mon ticket
             </Button>
           </form>
+        )}
+
+        {(isForbiddenOrMissingToken || isNotFound) && (
+          <details className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs">
+            <summary className="cursor-pointer font-semibold text-slate-600 flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Option avancée : saisir une clé de session X-Order-Token</span>
+            </summary>
+            <form onSubmit={handleManualTokenSubmit} className="mt-3 space-y-3">
+              <Input
+                id="order-token-recovery"
+                label="Clé de récupération de commande"
+                type="password"
+                placeholder="Collez votre jeton de possession X-Order-Token"
+                value={manualTokenInput}
+                onChange={(e) => setManualTokenInput(e.target.value)}
+                data-testid="order-recovery-token-input"
+              />
+              <Button
+                type="submit"
+                variant="black"
+                size="sm"
+                disabled={!manualTokenInput.trim()}
+                data-testid="order-recovery-submit-btn"
+              >
+                Déverrouiller ma commande
+              </Button>
+            </form>
+          </details>
         )}
 
         <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
@@ -375,19 +551,35 @@ export function PublicOrderStatusPage(): React.JSX.Element {
   }
 
   const currentMeta = ORDER_STATUS_META[statusData.status] || ORDER_STATUS_META.pending_payment;
+  const formattedPaidDate = formatDisplayDate(
+    statusData.completedAt || statusData.paidAt || deliveryData?.completedAt || deliveryData?.paidAt
+  );
+  const dataCap = deliveredTicket ? formatDataLimit(deliveredTicket.dataLimitBytes) : null;
+  const locationLabel = deliveredTicket
+    ? [deliveredTicket.zoneName, deliveredTicket.routerName].filter(Boolean).join(' • ')
+    : '';
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   return (
-    <div className="space-y-5" data-testid="order-status-page">
-      {/* Barre supérieure : référence + bouton d'actualisation */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-500">Commande :</span>
-          <span
-            className="font-mono font-bold text-sm text-tikwifi-black bg-white px-2.5 py-1 rounded-lg border border-slate-200"
+    <div className="space-y-4" data-testid="order-status-page">
+      {/* Barre supérieure compacte (masquée à l'impression) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-slate-500">Réf.</span>
+          <button
+            type="button"
+            onClick={() => handleCopy(statusData.orderReference, 'ref')}
+            title="Copier la référence de commande"
+            className="inline-flex items-center gap-1.5 font-mono font-bold text-xs text-tikwifi-black bg-white px-2.5 py-1 rounded-lg border border-slate-200 hover:border-amber-400 cursor-pointer transition-colors"
             data-testid="order-reference-badge"
           >
-            {statusData.orderReference}
-          </span>
+            <span>{statusData.orderReference}</span>
+            {copiedField === 'ref' ? (
+              <Check className="w-3 h-3 text-emerald-600" />
+            ) : (
+              <Copy className="w-3 h-3 text-slate-400" />
+            )}
+          </button>
         </div>
 
         <Button
@@ -402,378 +594,382 @@ export function PublicOrderStatusPage(): React.JSX.Element {
         </Button>
       </div>
 
-      {/* Carte d'état principal de la commande */}
-      <Card
-        className="p-5 sm:p-6 space-y-4"
-        data-testid={`order-state-${statusData.status}`}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <Badge
-              variant={currentMeta.badgeVariant}
-              size="md"
-              data-testid="order-status-badge"
-            >
-              {currentMeta.label}
-            </Badge>
-            <h1 className="text-lg sm:text-xl font-extrabold text-tikwifi-black pt-1">
-              {statusData.planName}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600">{currentMeta.description}</p>
-          </div>
-
-          <div className="text-right bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80 shrink-0">
-            <span className="text-[11px] text-slate-500 block">Montant</span>
-            <span className="text-lg font-black text-tikwifi-black">
-              {formatPriceXOF(statusData.amountXOF)}
-            </span>
-            <span className="block text-[11px] text-slate-500">
-              {formatPlanDuration(statusData.durationMinutes)}
-            </span>
-          </div>
-        </div>
-
-        {/* CAS 1 : pending_payment */}
-        {statusData.status === 'pending_payment' && (
-          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs text-amber-800 font-medium">
-              <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>Votre commande est prête à être réglée.</span>
-            </div>
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => navigate('/buy/payment')}
-              rightIcon={<ArrowRight className="w-4 h-4" />}
-              data-testid="go-to-payment-btn"
-            >
-              Procéder au paiement
-            </Button>
-          </div>
-        )}
-
-        {/* CAS 2 : payment_processing */}
-        {statusData.status === 'payment_processing' && (
+      {/* ===================================================================== */}
+      {/* REÇU DE TICKET STRUCTURÉ & ENCADRÉ — AFFICHÉ APRÈS COMPLETED + SYNCED */}
+      {/* ===================================================================== */}
+      {deliveredTicket ? (
+        <div className="space-y-4" data-testid={`order-state-${statusData.status}`}>
           <div
-            role="status"
-            data-testid="state-payment-processing"
-            className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            data-testid="ticket-delivered-card"
+            className="rounded-3xl border-2 border-neutral-950 bg-white shadow-lg overflow-hidden"
           >
-            <div className="flex items-center gap-3">
-              <RefreshCw className="w-5 h-5 animate-spin text-amber-600 shrink-0" />
-              <div className="text-xs sm:text-sm text-amber-900">
-                <p className="font-bold">Vérification du paiement en cours...</p>
-                <p className="text-xs text-amber-800">
-                  La page se met à jour automatiquement dès réception de la confirmation serveur.
-                </p>
-              </div>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/buy/payment')}
-              leftIcon={<CreditCard className="w-4 h-4" />}
-            >
-              Page de paiement
-            </Button>
-          </div>
-        )}
+            {/* 1. En-tête officiel noir & jaune du ticket */}
+            <div className="bg-neutral-950 text-white px-5 pt-5 pb-4 border-b-4 border-tikwifi-yellow">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-tikwifi-yellow text-tikwifi-black flex items-center justify-center font-black text-sm shrink-0">
+                    TW
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
+                      Reçu officiel Wi-Fi
+                    </p>
+                    <h1 className="text-base sm:text-lg font-extrabold text-white leading-tight">
+                      {deliveredTicket.planName}
+                    </h1>
+                  </div>
+                </div>
 
-        {/* CAS 3 : paid / ticket_provisioning (ou completed mais synchronisation pas encore confirmée) */}
-        {(statusData.status === 'paid' ||
-          statusData.status === 'ticket_provisioning' ||
-          (statusData.status === 'completed' && !deliveredTicket)) && (
-          <div
-            role="status"
-            aria-live="polite"
-            data-testid="state-ticket-provisioning"
-            className="p-5 rounded-2xl bg-amber-50 border border-amber-300 space-y-3"
-          >
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-tikwifi-yellow text-tikwifi-black flex items-center justify-center shrink-0">
-                <ServerCog className="w-5 h-5 animate-spin" />
+                <span
+                  data-testid="order-status-badge"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold shrink-0"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Payé &amp; Activé</span>
+                </span>
               </div>
-              <div className="space-y-1">
-                <h2 className="text-sm sm:text-base font-bold text-tikwifi-black">
-                  Votre ticket Wi-Fi est en cours de préparation
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                  {deliveryData?.message ||
-                    'Paiement confirmé ! Nous synchronisons actuellement votre compte Hotspot sur le routeur MikroTik. Vos identifiants apparaîtront ici dès la confirmation du routeur.'}
-                </p>
-              </div>
+
+              {locationLabel && (
+                <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-neutral-300">
+                  <MapPin className="w-3.5 h-3.5 text-tikwifi-yellow shrink-0" />
+                  <span className="truncate">{locationLabel}</span>
+                </div>
+              )}
             </div>
 
-            {ticketFetchError && (
-              <div
-                role="alert"
-                data-testid="ticket-fetch-error"
-                className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2"
-              >
-                <span>{ticketFetchError}</span>
+            {/* 2. Corps du code Voucher ou Identifiant + Mot de passe */}
+            <div className="p-5 space-y-4">
+              {isVoucherMode ? (
+                <div
+                  data-testid="ticket-voucher-block"
+                  className="rounded-2xl bg-neutral-950 text-white p-4 sm:p-5 space-y-3 border border-neutral-800 shadow-inner"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-amber-400">
+                      <Ticket className="w-3.5 h-3.5" />
+                      <span>Code Voucher Wi-Fi</span>
+                    </span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-neutral-200">
+                      Code unique
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl bg-neutral-900 border border-amber-400/40 px-3 py-4 text-center">
+                    <span
+                      className="font-mono text-2xl sm:text-3xl font-black tracking-widest text-tikwifi-yellow select-all break-all block"
+                      data-testid="delivered-ticket-code"
+                    >
+                      {deliveredTicket.code}
+                    </span>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    onClick={() => handleCopy(deliveredTicket.code, 'code')}
+                    leftIcon={
+                      copiedField === 'code' ? (
+                        <Check className="w-4 h-4" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )
+                    }
+                    data-testid="copy-ticket-code-btn"
+                    className="w-full font-bold"
+                  >
+                    {copiedField === 'code' ? 'Code copié dans le presse-papiers !' : 'Copier le code voucher'}
+                  </Button>
+                </div>
+              ) : (
+                <div data-testid="ticket-userpass-block" className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                      <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Identifiants de connexion Hotspot</span>
+                    </span>
+                    <Badge variant="default" size="sm">
+                      Compte Wi-Fi
+                    </Badge>
+                  </div>
+
+                  <div className="rounded-2xl bg-neutral-950 text-white p-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 block">
+                        Nom d&apos;utilisateur (Login)
+                      </span>
+                      <span
+                        className="font-mono text-lg sm:text-xl font-black tracking-wider text-white select-all break-all"
+                        data-testid="delivered-ticket-username"
+                      >
+                        {deliveredTicket.username}
+                      </span>
+                      <span className="sr-only" data-testid="delivered-ticket-code">
+                        {deliveredTicket.code}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => handleCopy(deliveredTicket.username, 'username')}
+                      leftIcon={
+                        copiedField === 'username' ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )
+                      }
+                      data-testid="copy-ticket-username-btn"
+                      className="shrink-0 font-bold"
+                    >
+                      {copiedField === 'username' ? 'Copié' : 'Copier'}
+                    </Button>
+                  </div>
+
+                  <div className="rounded-2xl bg-slate-50 border-2 border-slate-200 p-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                        Mot de passe Hotspot
+                      </span>
+                      <span
+                        className="font-mono text-lg sm:text-xl font-black tracking-wider text-slate-900 select-all break-all"
+                        data-testid="delivered-ticket-password"
+                      >
+                        {deliveredTicket.password}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleCopy(deliveredTicket.password, 'password')}
+                      leftIcon={
+                        copiedField === 'password' ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )
+                      }
+                      data-testid="copy-ticket-password-btn"
+                      className="shrink-0 font-semibold"
+                    >
+                      {copiedField === 'password' ? 'Copié' : 'Copier'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Actions prioritaires : Connexion automatique 1-clic + Téléchargement PNG */}
+              <div className="space-y-2.5 pt-1 print:hidden">
+                {deliveredTicket.hotspotLoginForm && deliveredTicket.hotspotLoginForm.actionUrl ? (
+                  <form
+                    method="POST"
+                    action={deliveredTicket.hotspotLoginForm.actionUrl}
+                    data-testid="hotspot-post-login-form"
+                  >
+                    <input
+                      type="hidden"
+                      name={deliveredTicket.hotspotLoginForm.usernameField}
+                      value={deliveredTicket.username}
+                    />
+                    <input
+                      type="hidden"
+                      name={deliveredTicket.hotspotLoginForm.passwordField}
+                      value={deliveredTicket.password}
+                    />
+                    <Button
+                      type="submit"
+                      variant="black"
+                      size="lg"
+                      leftIcon={<LogIn className="w-4 h-4 text-tikwifi-yellow" />}
+                      className="w-full font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                    >
+                      Se connecter automatiquement au Wi-Fi
+                    </Button>
+                  </form>
+                ) : null}
+
                 <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fetchOrderAndTicket(false)}
-                  data-testid="retry-ticket-fetch-btn"
+                  type="button"
+                  variant={deliveredTicket.hotspotLoginForm ? 'outline' : 'black'}
+                  size="lg"
+                  isLoading={downloadingPng}
+                  onClick={handleDownloadReceipt}
+                  leftIcon={<Download className="w-4 h-4" />}
+                  data-testid="download-ticket-png-btn"
+                  className={`w-full font-bold ${
+                    deliveredTicket.hotspotLoginForm
+                      ? 'border-neutral-900 text-neutral-950 hover:bg-amber-50'
+                      : ''
+                  }`}
                 >
-                  Réessayer
+                  Télécharger le reçu ticket (Image PNG)
                 </Button>
-              </div>
-            )}
 
-            <div className="flex items-center justify-between pt-1 text-xs text-slate-600">
-              <span className="inline-flex items-center gap-1.5">
-                <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-600" />
-                <span>Synchronisation MikroTik en cours...</span>
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => fetchOrderAndTicket(false)}
-                data-testid="provisioning-retry-btn"
-              >
-                Vérifier maintenant
-              </Button>
-            </div>
-          </div>
-        )}
+                {downloadFeedback && (
+                  <div
+                    role="status"
+                    data-testid="download-ticket-feedback"
+                    className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium text-center"
+                  >
+                    {downloadFeedback}
+                  </div>
+                )}
 
-        {/* CAS 4 : expired / cancelled / failed */}
-        {(statusData.status === 'expired' ||
-          statusData.status === 'cancelled' ||
-          statusData.status === 'failed') && (
-          <div
-            role="alert"
-            data-testid={`state-terminal-${statusData.status}`}
-            className="p-4 rounded-xl bg-rose-50/70 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-          >
-            <div className="flex items-start gap-2.5 text-rose-800 text-xs sm:text-sm">
-              <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-              <span>
-                {deliveryData?.message || currentMeta.description}
-              </span>
-            </div>
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => {
-                publicBuyService.clearOrderSession(statusData.orderReference);
-                navigate('/buy');
-              }}
-              data-testid="new-order-after-terminal-btn"
-            >
-              Commander un nouveau forfait
-            </Button>
-          </div>
-        )}
-      </Card>
-
-      {/* ===================================================================== */}
-      {/* LIVRAISON DU TICKET — AFFICHÉ EXCLUSIVEMENT APRÈS COMPLETED + SYNCED  */}
-      {/* ===================================================================== */}
-      {deliveredTicket && (
-        <Card
-          data-testid="ticket-delivered-card"
-          className="p-5 sm:p-6 border-2 border-emerald-500 bg-white shadow-md space-y-5"
-        >
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                  Synchronisé sur le routeur Wi-Fi
-                </span>
-                <h2 className="text-lg font-extrabold text-tikwifi-black">
-                  Vos identifiants de connexion
-                </h2>
-              </div>
-            </div>
-            <Badge variant="success" size="md">
-              Actif
-            </Badge>
-          </div>
-
-          {/* Bloc principal : Code Ticket en grand + bouton Copier */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-tikwifi-black text-white space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-                Code de votre Pass Wi-Fi
-              </span>
-              <span className="text-[11px] text-neutral-400">
-                {formatPlanDuration(deliveredTicket.durationMinutes)}
-                {deliveredTicket.rateLimit ? ` • ${deliveredTicket.rateLimit}` : ''}
-                {formatDataLimit(deliveredTicket.dataLimitBytes)
-                  ? ` • ${formatDataLimit(deliveredTicket.dataLimitBytes)}`
-                  : ''}
-              </span>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-neutral-900 p-3.5 rounded-xl border border-neutral-800">
-              <span
-                className="font-mono text-2xl sm:text-3xl font-black tracking-widest text-tikwifi-yellow select-all break-all"
-                data-testid="delivered-ticket-code"
-              >
-                {deliveredTicket.code}
-              </span>
-
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                onClick={() => handleCopy(deliveredTicket.code, 'code')}
-                leftIcon={
-                  copiedField === 'code' ? (
-                    <Check className="w-4 h-4" />
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => window.print()}
+                    leftIcon={<Printer className="w-3.5 h-3.5" />}
+                    className="w-full"
+                  >
+                    Imprimer / PDF
+                  </Button>
+                  {canNativeShare ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleShareTicket}
+                      leftIcon={<Share2 className="w-3.5 h-3.5" />}
+                      className="w-full"
+                    >
+                      Partager
+                    </Button>
                   ) : (
-                    <Copy className="w-4 h-4" />
-                  )
-                }
-                data-testid="copy-ticket-code-btn"
-                className="font-bold shrink-0"
-              >
-                {copiedField === 'code' ? 'Code copié !' : 'Copier le code'}
-              </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleCopy(statusData.orderReference, 'ref')}
+                      leftIcon={
+                        copiedField === 'ref' ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <ReceiptText className="w-3.5 h-3.5" />
+                        )
+                      }
+                      className="w-full"
+                    >
+                      {copiedField === 'ref' ? 'Réf. copiée' : 'Copier réf.'}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Séparateur perforé avec encoches de ticket */}
+            <div className="relative flex items-center py-1" aria-hidden="true">
+              <div className="w-5 h-5 rounded-full bg-neutral-50 border-2 border-neutral-950 -ml-3 shrink-0" />
+              <div className="flex-1 border-t-2 border-dashed border-slate-300 mx-1" />
+              <div className="w-5 h-5 rounded-full bg-neutral-50 border-2 border-neutral-950 -mr-3 shrink-0" />
+            </div>
+
+            {/* 4. Détails structurés du reçu officiel */}
+            <div className="px-5 pt-3 pb-5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500 font-medium">Forfait</span>
+                <span className="font-bold text-slate-900">{deliveredTicket.planName}</span>
+              </div>
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500 font-medium">Durée</span>
+                <span className="font-bold text-slate-900">
+                  {formatPlanDuration(deliveredTicket.durationMinutes)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500 font-medium">Montant payé</span>
+                <span className="font-extrabold text-emerald-700">
+                  {formatPriceXOF(statusData.amountXOF)}
+                </span>
+              </div>
+              {deliveredTicket.rateLimit && (
+                <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-500 font-medium">Débit max</span>
+                  <span className="font-semibold text-slate-900">{deliveredTicket.rateLimit}</span>
+                </div>
+              )}
+              {dataCap && (
+                <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-500 font-medium">Volume inclus</span>
+                  <span className="font-semibold text-slate-900">{dataCap}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500 font-medium">Référence commande</span>
+                <span className="font-mono font-bold text-slate-900">
+                  {statusData.orderReference}
+                </span>
+              </div>
+              {formattedPaidDate && (
+                <div className="flex items-center justify-between py-1">
+                  <span className="text-slate-500 font-medium">Date d&apos;activation</span>
+                  <span className="font-semibold text-slate-700">{formattedPaidDate}</span>
+                </div>
+              )}
+
+              {/* Rappel de sauvegarde anti-perte sur mobile */}
+              <div className="mt-3 p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-950 leading-relaxed flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Astuce mobile :</strong> téléchargez l&apos;image de votre ticket
+                  ci-dessus. Si cette page se ferme, vous pourrez toujours la réafficher via{' '}
+                  <strong>« Retrouver mon ticket »</strong> avec la référence{' '}
+                  <strong className="font-mono">{statusData.orderReference}</strong> et votre
+                  numéro de téléphone.
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Détail explicite : Nom d'utilisateur & Mot de passe */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-500 block">
-                  Nom d&apos;utilisateur (Login)
-                </span>
-                <span
-                  className="font-mono text-base font-bold text-slate-900 select-all"
-                  data-testid="delivered-ticket-username"
-                >
-                  {deliveredTicket.username}
-                </span>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleCopy(deliveredTicket.username, 'username')}
-                leftIcon={
-                  copiedField === 'username' ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )
-                }
-                data-testid="copy-ticket-username-btn"
-              >
-                {copiedField === 'username' ? 'Copié' : 'Copier'}
-              </Button>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-500 block">
-                  Mot de passe Hotspot
-                </span>
-                <span
-                  className="font-mono text-base font-bold text-slate-900 select-all"
-                  data-testid="delivered-ticket-password"
-                >
-                  {deliveredTicket.password}
-                </span>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleCopy(deliveredTicket.password, 'password')}
-                leftIcon={
-                  copiedField === 'password' ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )
-                }
-                data-testid="copy-ticket-password-btn"
-              >
-                {copiedField === 'password' ? 'Copié' : 'Copier'}
-              </Button>
-            </div>
-          </div>
-
-          {/* Connexion directe sécurisée par formulaire HTTP POST UNIQUEMENT si link-login-only est présent (Mission 05.14-A.1) */}
-          {deliveredTicket.hotspotLoginForm && deliveredTicket.hotspotLoginForm.actionUrl ? (
-            <form
-              method="POST"
-              action={deliveredTicket.hotspotLoginForm.actionUrl}
-              data-testid="hotspot-post-login-form"
-              className="pt-1"
-            >
-              <input
-                type="hidden"
-                name={deliveredTicket.hotspotLoginForm.usernameField}
-                value={deliveredTicket.username}
-              />
-              <input
-                type="hidden"
-                name={deliveredTicket.hotspotLoginForm.passwordField}
-                value={deliveredTicket.password}
-              />
-              <Button
-                type="submit"
-                variant="black"
-                size="lg"
-                leftIcon={<LogIn className="w-4 h-4 text-tikwifi-yellow" />}
-                className="w-full font-bold"
-              >
-                Se connecter automatiquement au Wi-Fi Hotspot
-              </Button>
-            </form>
-          ) : (
+          {/* Instructions d'accès Hotspot lorsque l'URL de connexion auto n'est pas disponible */}
+          {!deliveredTicket.hotspotLoginForm?.actionUrl && (
             <div
               data-testid="direct-hotspot-instructions"
-              className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed"
+              className="p-4 rounded-2xl bg-white border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-2 print:hidden"
             >
-              <strong className="text-tikwifi-black block mb-0.5">
-                Achat effectué directement en ligne (hors portail captif) :
-              </strong>
-              Copiez votre code ci-dessus, puis connectez votre téléphone ou ordinateur au réseau
-              Wi-Fi <strong>TikWiFi Hotspot</strong> de votre zone. La fenêtre de connexion
-              s&apos;ouvrira automatiquement sur votre appareil pour y coller votre code.
+              <div className="flex items-center gap-1.5 font-bold text-tikwifi-black">
+                <Wifi className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Comment vous connecter au Wi-Fi Hotspot :</span>
+              </div>
+              <ol className="space-y-1 list-decimal list-inside text-slate-600">
+                <li>
+                  Téléchargez d&apos;abord votre reçu ou copiez votre{' '}
+                  {isVoucherMode ? 'code voucher' : 'identifiant et mot de passe'}.
+                </li>
+                <li>
+                  Rejoignez le réseau Wi-Fi <strong>TikWiFi Hotspot</strong> de votre zone : le
+                  portail captif s&apos;ouvrira automatiquement.
+                </li>
+                <li>
+                  {isVoucherMode ? (
+                    <>
+                      Saisissez votre code voucher unique{' '}
+                      <strong className="font-mono text-slate-900">{deliveredTicket.code}</strong>{' '}
+                      et validez.
+                    </>
+                  ) : (
+                    <>
+                      Saisissez l&apos;identifiant{' '}
+                      <strong className="font-mono text-slate-900">
+                        {deliveredTicket.username}
+                      </strong>{' '}
+                      et le mot de passe{' '}
+                      <strong className="font-mono text-slate-900">
+                        {deliveredTicket.password}
+                      </strong>
+                      .
+                    </>
+                  )}
+                </li>
+              </ol>
             </div>
           )}
 
-          {/* Instructions simples de connexion Wi-Fi */}
-          <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200/80 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-              <Wifi className="w-4 h-4 text-amber-700" />
-              <span>Comment vous connecter au Wi-Fi :</span>
-            </h3>
-            <ol className="text-xs text-slate-700 space-y-1.5 list-decimal list-inside">
-              <li>
-                Activez le Wi-Fi sur votre téléphone ou ordinateur et rejoignez le réseau{' '}
-                <strong>TikWiFi Hotspot</strong>.
-              </li>
-              <li>
-                {deliveredTicket.hotspotLoginForm
-                  ? 'Cliquez sur le bouton « Se connecter automatiquement au Wi-Fi Hotspot » ci-dessus, ou ouvrez la page de connexion du portail captif.'
-                  : 'Ouvrez la page de connexion du portail captif qui apparaît automatiquement après connexion au réseau Wi-Fi.'}
-              </li>
-              <li>
-                Saisissez votre nom d&apos;utilisateur{' '}
-                <strong className="font-mono">{deliveredTicket.username}</strong> et votre mot de
-                passe <strong className="font-mono">{deliveredTicket.password}</strong>.
-              </li>
-            </ol>
-          </div>
-
-          <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Conservez ou copiez votre code avant de fermer cet onglet.</span>
-            </span>
-
+          <div className="flex justify-center pt-1 print:hidden">
             <Button
               type="button"
               variant="outline"
@@ -783,6 +979,173 @@ export function PublicOrderStatusPage(): React.JSX.Element {
               Acheter un autre forfait
             </Button>
           </div>
+        </div>
+      ) : (
+        /* ===================================================================== */
+        /* ÉTATS AVANT LIVRAISON : pending / processing / provisioning / failed  */
+        /* ===================================================================== */
+        <Card
+          className="p-5 sm:p-6 space-y-4"
+          data-testid={`order-state-${statusData.status}`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <Badge
+                variant={currentMeta.badgeVariant}
+                size="md"
+                data-testid="order-status-badge"
+              >
+                {currentMeta.label}
+              </Badge>
+              <h1 className="text-lg sm:text-xl font-extrabold text-tikwifi-black pt-1">
+                {statusData.planName}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600">{currentMeta.description}</p>
+            </div>
+
+            <div className="text-right bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80 shrink-0">
+              <span className="text-[11px] text-slate-500 block">Montant</span>
+              <span className="text-lg font-black text-tikwifi-black">
+                {formatPriceXOF(statusData.amountXOF)}
+              </span>
+              <span className="block text-[11px] text-slate-500">
+                {formatPlanDuration(statusData.durationMinutes)}
+              </span>
+            </div>
+          </div>
+
+          {/* CAS 1 : pending_payment */}
+          {statusData.status === 'pending_payment' && (
+            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-amber-800 font-medium">
+                <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Votre commande est prête à être réglée.</span>
+              </div>
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => navigate('/buy/payment')}
+                rightIcon={<ArrowRight className="w-4 h-4" />}
+                data-testid="go-to-payment-btn"
+              >
+                Procéder au paiement
+              </Button>
+            </div>
+          )}
+
+          {/* CAS 2 : payment_processing */}
+          {statusData.status === 'payment_processing' && (
+            <div
+              role="status"
+              data-testid="state-payment-processing"
+              className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3">
+                <RefreshCw className="w-5 h-5 animate-spin text-amber-600 shrink-0" />
+                <div className="text-xs sm:text-sm text-amber-900">
+                  <p className="font-bold">Vérification du paiement en cours...</p>
+                  <p className="text-xs text-amber-800">
+                    La page se met à jour automatiquement dès réception de la confirmation serveur.
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate('/buy/payment')}
+                leftIcon={<CreditCard className="w-4 h-4" />}
+              >
+                Page de paiement
+              </Button>
+            </div>
+          )}
+
+          {/* CAS 3 : paid / ticket_provisioning */}
+          {(statusData.status === 'paid' ||
+            statusData.status === 'ticket_provisioning' ||
+            (statusData.status === 'completed' && !deliveredTicket)) && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="state-ticket-provisioning"
+              className="p-5 rounded-2xl bg-amber-50 border border-amber-300 space-y-3"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-tikwifi-yellow text-tikwifi-black flex items-center justify-center shrink-0">
+                  <ServerCog className="w-5 h-5 animate-spin" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-sm sm:text-base font-bold text-tikwifi-black">
+                    Votre ticket Wi-Fi est en cours de préparation
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                    {deliveryData?.message ||
+                      'Paiement confirmé ! Nous synchronisons actuellement votre compte Hotspot sur le routeur MikroTik. Votre reçu apparaîtra ici dès la confirmation du routeur.'}
+                  </p>
+                </div>
+              </div>
+
+              {ticketFetchError && (
+                <div
+                  role="alert"
+                  data-testid="ticket-fetch-error"
+                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2"
+                >
+                  <span>{ticketFetchError}</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fetchOrderAndTicket(false)}
+                    data-testid="retry-ticket-fetch-btn"
+                  >
+                    Réessayer
+                  </Button>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-1 text-xs text-slate-600">
+                <span className="inline-flex items-center gap-1.5">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                  <span>Synchronisation MikroTik en cours...</span>
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fetchOrderAndTicket(false)}
+                  data-testid="provisioning-retry-btn"
+                >
+                  Vérifier maintenant
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* CAS 4 : expired / cancelled / failed */}
+          {(statusData.status === 'expired' ||
+            statusData.status === 'cancelled' ||
+            statusData.status === 'failed') && (
+            <div
+              role="alert"
+              data-testid={`state-terminal-${statusData.status}`}
+              className="p-4 rounded-xl bg-rose-50/70 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 text-rose-800 text-xs sm:text-sm">
+                <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <span>{deliveryData?.message || currentMeta.description}</span>
+              </div>
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  publicBuyService.clearOrderSession(statusData.orderReference);
+                  navigate('/buy');
+                }}
+                data-testid="new-order-after-terminal-btn"
+              >
+                Commander un nouveau forfait
+              </Button>
+            </div>
+          )}
         </Card>
       )}
     </div>

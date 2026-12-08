@@ -71,6 +71,26 @@ export const orderReferenceParamSchema = z.object({
     .max(64, 'La référence de commande est trop longue'),
 });
 
+export const recoverPublicOrderSchema = z
+  .object({
+    orderReference: z
+      .string({ required_error: 'La référence de commande est requise' })
+      .trim()
+      .min(3, 'La référence de commande est invalide')
+      .max(64, 'La référence de commande est trop longue')
+      .transform((val) => val.toUpperCase()),
+    phoneNumber: z
+      .string({ required_error: 'Le numéro de téléphone utilisé lors de la commande est requis' })
+      .transform((val) => val.replace(/\s+/g, '').trim())
+      .refine((val) => /^\+?[0-9]{8,15}$/.test(val), {
+        message:
+          'Le numéro de téléphone doit comporter entre 8 et 15 chiffres (ex: +22890112233 ou 90112233)',
+      }),
+  })
+  .strict();
+
+export type RecoverPublicOrderInput = z.infer<typeof recoverPublicOrderSchema>;
+
 export type OrderStatusQueryInput = z.infer<typeof orderStatusQuerySchema>;
 
 /**
@@ -119,6 +139,8 @@ export interface PublicDeliveredTicketCredentialsDto {
   code: string;
   username: string;
   password: string;
+  /** Mode de ticket appliqué par le routeur : 'vc' (Voucher / code unique) ou 'up' (Identifiant + Mot de passe) */
+  voucherMode?: 'vc' | 'up';
   planName: string;
   durationMinutes: number;
   timeAccountingMode: string;
@@ -127,6 +149,14 @@ export interface PublicDeliveredTicketCredentialsDto {
   hotspotLoginUrl: string | null;
   hotspotLoginForm: PublicHotspotLoginFormDto | null;
   instructions: string;
+  /** Métadonnées enrichies pour l'affichage et le téléchargement du reçu officiel */
+  orderReference?: string;
+  amountXOF?: number;
+  currency?: 'XOF';
+  paidAt?: string | null;
+  completedAt?: string | null;
+  routerName?: string | null;
+  zoneName?: string | null;
 }
 
 /**

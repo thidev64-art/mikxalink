@@ -4,6 +4,7 @@ import { getExecutionContext } from './context.helper';
 import {
   DashboardBatchesQueryInput,
   DashboardDiscrepanciesQueryInput,
+  DashboardPeriod,
 } from '../domain/schemas/dashboard.schema';
 
 export class DashboardController {
@@ -15,7 +16,12 @@ export class DashboardController {
   getOverview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const context = getExecutionContext(req);
-      const overview = await this.dashboardService.getOverview(context);
+      const rawPeriod = typeof req.query.period === 'string' ? req.query.period : undefined;
+      const period: DashboardPeriod | undefined =
+        rawPeriod === 'today' || rawPeriod === '7d' || rawPeriod === '30d' || rawPeriod === 'all'
+          ? rawPeriod
+          : undefined;
+      const overview = await this.dashboardService.getOverview(context, { period });
       res.status(200).json({
         success: true,
         data: overview,
@@ -92,10 +98,37 @@ export class DashboardController {
     try {
       const context = getExecutionContext(req);
       const limit = parseInt(req.query.limit as string, 10) || 50;
-      const logs = await this.dashboardService.getAuditLogs(context, limit);
+      const logs = await this.dashboardService.getAuditLogs(context, {
+        limit,
+        action: typeof req.query.action === 'string' ? req.query.action : undefined,
+        targetEntity:
+          typeof req.query.targetEntity === 'string' ? req.query.targetEntity : undefined,
+        actorRole: typeof req.query.actorRole === 'string' ? req.query.actorRole : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+      });
       res.status(200).json({
         success: true,
         data: logs,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * GET /api/v1/admin/dashboard/system-config
+   */
+  getSystemConfig = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const context = getExecutionContext(req);
+      const config = this.dashboardService.getSystemConfig(context);
+      res.status(200).json({
+        success: true,
+        data: config,
       });
     } catch (error) {
       next(error);

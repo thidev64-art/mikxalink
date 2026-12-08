@@ -24,17 +24,39 @@ export interface ApiErrorPayload {
 
 export interface HealthCheckResponse {
   status: 'ok' | 'degraded' | 'error';
+  version?: string;
   timestamp: string;
   environment: string;
-  uptime: number;
+  uptime?: number;
+  uptimeSeconds?: number;
+  system?: {
+    nodeVersion: string;
+    memoryUsageMB: number;
+    platform: string;
+  };
   services: {
-    firebase: {
+    firebase?: {
       status: 'connected' | 'disconnected' | 'mock';
       projectId?: string;
     };
-    clerk: {
+    clerk?: {
       status: 'ready' | 'not_configured' | 'error';
       message: string;
+    };
+    database?: {
+      status: string;
+      message?: string;
+    };
+    auth?: {
+      status: string;
+      message?: string;
+    };
+    mtlsRelay?: {
+      status: 'configured' | 'disabled' | 'incomplete';
+      enabled: boolean;
+      host: string;
+      port: number;
+      certsConfigured: boolean;
     };
   };
 }

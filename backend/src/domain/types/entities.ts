@@ -17,6 +17,17 @@ export type RouterStatus = 'online' | 'offline' | 'unreachable' | 'maintenance' 
 export type RouterOSVersion = 'v6' | 'v7';
 export type RouterConnectionMode = 'mtls-relay' | 'gateway' | 'direct';
 
+export interface RouterOnlineTicketConfig {
+  /** Mode de génération des tickets achetés en ligne sur ce MikroTik : 'vc' (Voucher / code unique) ou 'up' (Identifiant + Mot de passe) */
+  voucherMode: VoucherMode;
+  /** Longueur de la partie aléatoire du code généré (4 à 12 caractères, défaut : 8) */
+  codeLength: number;
+  /** Préfixe optionnel du code (ex: 'ONL-', 'WIFI-' ou '' pour aucun préfixe ; défaut : 'ONL-') */
+  ticketPrefix: string;
+  /** URL de connexion du portail captif MikroTik pour le bouton de connexion automatique 1-clic (ex: http://10.5.50.1/login) */
+  hotspotLoginUrl: string | null;
+}
+
 export interface RouterEntity extends BaseDomainEntity {
   name: string;
   ipAddress: string;
@@ -29,6 +40,7 @@ export interface RouterEntity extends BaseDomainEntity {
   connectionMode?: RouterConnectionMode;
   agentId?: string | null;
   allowDirectTcp?: boolean;
+  onlineTicketConfig?: RouterOnlineTicketConfig | null;
   macAddress: string | null;
   model: string | null;
   uptimeSeconds: number | null;
@@ -339,6 +351,7 @@ export interface TicketSyncAttemptRecord {
 export interface TicketEntity extends BaseDomainEntity {
   code: string; // Identifiant de connexion unique (login)
   password: string; // Mot de passe Hotspot
+  voucherMode?: VoucherMode; // 'vc' (code unique) ou 'up' (identifiant + mot de passe distincts)
   planId: string;
   planSnapshot: PlanSnapshot; // Caractéristiques historiques protégées contre modifications futures
 

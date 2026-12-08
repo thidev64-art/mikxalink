@@ -24,31 +24,35 @@ export function LogsDiagnosticsPage(): React.JSX.Element {
   const fetchLogs = useCallback(async () => {
     setLoading(true);
     try {
-      const realLogs = await dashboardService.getAuditLogs(100).catch(() => []);
+      const realLogs = await dashboardService.getAuditLogs(100);
       if (realLogs && realLogs.length > 0) {
-        const mapped: UnifiedLogEntry[] = realLogs.map((l) => ({
-          id: l.id,
-          timestamp: new Date(l.timestamp).toLocaleString('fr-FR'),
-          level: l.action.includes('delete') || l.action.includes('suspend') || l.action.includes('fail')
-            ? 'WARN'
-            : 'INFO',
-          component: l.targetEntity.toUpperCase(),
-          message: `Action [${l.action}] sur ${l.targetEntity} (${l.targetId.slice(-8)}) par ${l.actorRole}`,
-          metadata: `ip: ${l.ipAddress || '127.0.0.1'} • agent: ${(l.userAgent || 'Web').slice(0, 35)}`,
-        }));
+        const mapped: UnifiedLogEntry[] = realLogs.map((l) => {
+          const actionLower = (l.action || '').toLowerCase();
+          const level: UnifiedLogEntry['level'] =
+            actionLower.includes('fail') ||
+            actionLower.includes('error') ||
+            actionLower.includes('rejected') ||
+            actionLower.includes('blocked')
+              ? 'ERROR'
+              : actionLower.includes('delete') ||
+                  actionLower.includes('suspend') ||
+                  actionLower.includes('disable') ||
+                  actionLower.includes('disconnect') ||
+                  actionLower.includes('archive')
+                ? 'WARN'
+                : 'INFO';
+          return {
+            id: l.id,
+            timestamp: new Date(l.timestamp).toLocaleString('fr-FR'),
+            level,
+            component: (l.targetEntity || 'SYSTEM').toUpperCase(),
+            message: `Action [${l.action}] sur ${l.targetEntity} (${(l.targetId || '').slice(-8)}) par ${l.actorRole}`,
+            metadata: `ip: ${l.ipAddress || 'N/A'} • agent: ${(l.userAgent || 'Web').slice(0, 35)}`,
+          };
+        });
         setLogs(mapped);
       } else {
-        // Log initial de démarrage système
-        setLogs([
-          {
-            id: 'init-01',
-            timestamp: new Date().toLocaleString('fr-FR'),
-            level: 'INFO',
-            component: 'EXPRESS_API',
-            message: 'GET /api/v1/health 200 - Sonde de diagnostic active',
-            metadata: 'Audit logs Firestore connectés et prêts pour traçage',
-          },
-        ]);
+        setLogs([]);
       }
     } catch {
       setLogs([]);

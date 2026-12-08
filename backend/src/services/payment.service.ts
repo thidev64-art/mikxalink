@@ -24,6 +24,7 @@ import {
 } from '../errors/AppError';
 import { isValidReturnUrl, buildServerCallbackUrl } from '../utils/url-validator';
 import { OrderFulfillmentService } from './order-fulfillment.service';
+import { NotificationService } from './notification.service';
 import { isPaymentTestModeEnabled, isProductionEnvironment } from '../config/env';
 import { SimulatedPaymentGateway } from './gateways/simulated-payment.gateway';
 
@@ -38,14 +39,19 @@ export interface PaymentServiceOptions {
   webhookMaxAgeMs?: number;
   /** Avance d'horloge maximale tolérée pour un horodatage futur (défaut : 60 secondes) */
   webhookMaxFutureSkewMs?: number;
+  /** Délai minimal entre deux vérifications serveur-à-serveur MoneyFusion par commande (défaut : 4000 ms) */
+  reconcileCooldownMs?: number;
   /** Horloge injectable (tests) */
   now?: () => Date;
   /** Orchestrateur de provisionnement C3 (génération + sync MikroTik après confirmation) */
   orderFulfillmentService?: OrderFulfillmentService;
+  /** Service de notifications opérationnelles (idempotent, non bloquant) */
+  notificationService?: NotificationService;
 }
 
 const DEFAULT_WEBHOOK_MAX_AGE_MS = 5 * 60 * 1000;
 const DEFAULT_WEBHOOK_MAX_FUTURE_SKEW_MS = 60 * 1000;
+const DEFAULT_RECONCILE_COOLDOWN_MS = 4000;
 
 /**
  * Exécuteur de repli NON atomique, utilisé uniquement si aucun ITransactionRunner n'est injecté
@@ -68,8 +74,11 @@ export class PaymentService {
   private readonly transactionRunner: ITransactionRunner;
   private readonly webhookMaxAgeMs: number;
   private readonly webhookMaxFutureSkewMs: number;
+  private readonly reconcileCooldownMs: number;
   private readonly now: () => Date;
+  private readonly lastReconcileCheckByOrder = new Map<string, number>();
   private orderFulfillmentService?: OrderFulfillmentService;
+  private notificationService?: NotificationService;
 
   /**
    * @param _idempotencyRepo Conservé pour la compatibilité de la signature d'injection.
@@ -90,8 +99,10 @@ export class PaymentService {
     this.webhookMaxAgeMs = options?.webhookMaxAgeMs ?? DEFAULT_WEBHOOK_MAX_AGE_MS;
     this.webhookMaxFutureSkewMs =
       options?.webhookMaxFutureSkewMs ?? DEFAULT_WEBHOOK_MAX_FUTURE_SKEW_MS;
+    this.reconcileCooldownMs = options?.reconcileCooldownMs ?? DEFAULT_RECONCILE_COOLDOWN_MS;
     this.now = options?.now || (() => new Date());
     this.orderFulfillmentService = options?.orderFulfillmentService;
+    this.notificationService = options?.notificationService;
   }
 
   /**
@@ -345,6 +356,131 @@ export class PaymentService {
   }
 
   /**
+   * Réconciliation serveur-à-serveur d'une commande en cours de paiement MoneyFusion
+   * (`order.status === 'payment_processing'`).
+   *
+   * Filet de sécurité en complément du webhook asynchrone : lors du retour navigateur
+   * (`GET /orders/:reference/status`), interroge l'API autoritaire MoneyFusion
+   * (`GET /paiementNotif/<tokenPay>`) et, uniquement si MoneyFusion confirme le paiement
+   * (`paid`) ou son échec définitif (`failure`/`failed`/`no paid`/`cancelled`), passe par
+   * le même pipeline transactionnel atomique (`processVerifiedWebhookEvent`) que le webhook.
+   *
+   * Ne fait jamais confiance au navigateur : aucun statut ou token client n'est accepté.
+   */
+  async reconcilePendingOrderPayment(
+    orderId: string,
+    clientIp?: string | null
+  ): Promise<PublicOrderEntity | null> {
+    if (this.paymentGateway.providerName !== 'moneyfusion') {
+      return null;
+    }
+
+    const order = await this.orderRepo.findById(orderId);
+    if (!order || order.status !== 'payment_processing' || !order.paymentId) {
+      this.lastReconcileCheckByOrder.delete(orderId);
+      return order;
+    }
+
+    const nowMs = this.now().getTime();
+    if (nowMs > order.expiresAt.getTime()) {
+      this.lastReconcileCheckByOrder.delete(orderId);
+      return order;
+    }
+
+    const lastCheckMs = this.lastReconcileCheckByOrder.get(orderId);
+    if (
+      this.reconcileCooldownMs > 0 &&
+      lastCheckMs !== undefined &&
+      nowMs - lastCheckMs < this.reconcileCooldownMs
+    ) {
+      return order;
+    }
+    this.lastReconcileCheckByOrder.set(orderId, nowMs);
+
+    // Purge légère pour borner la taille de la table de throttling
+    if (this.lastReconcileCheckByOrder.size > 500) {
+      for (const [key, ts] of this.lastReconcileCheckByOrder.entries()) {
+        if (nowMs - ts > Math.max(this.reconcileCooldownMs * 10, 60_000)) {
+          this.lastReconcileCheckByOrder.delete(key);
+        }
+      }
+    }
+
+    const payment = await this.paymentRepo.findById(order.paymentId);
+    if (
+      !payment ||
+      payment.provider !== 'moneyfusion' ||
+      !payment.providerTransactionId ||
+      payment.status !== 'pending'
+    ) {
+      return order;
+    }
+
+    const tokenPay = payment.providerTransactionId.trim();
+    if (!tokenPay) {
+      return order;
+    }
+
+    let statusCheck;
+    try {
+      statusCheck = await this.paymentGateway.checkPaymentStatus(tokenPay);
+    } catch {
+      // Erreur réseau transitoire vers MoneyFusion : ne pas bloquer la consultation du statut
+      return order;
+    }
+
+    if (statusCheck.status === 'pending' || statusCheck.status === 'processing') {
+      return order;
+    }
+
+    if (statusCheck.orderReference && statusCheck.orderReference !== order.orderReference) {
+      return order;
+    }
+
+    const isCancelled =
+      statusCheck.providerStatus === 'cancelled' || statusCheck.providerStatus === 'no paid';
+    const mappedStatus: WebhookVerificationResult['status'] =
+      statusCheck.status === 'confirmed'
+        ? 'confirmed'
+        : isCancelled
+          ? 'cancelled'
+          : 'failed';
+
+    const verification: WebhookVerificationResult = {
+      isValid: true,
+      orderReference: order.orderReference,
+      providerTransactionId: tokenPay,
+      amountXOF: statusCheck.amountXOF,
+      grossAmountXOF: statusCheck.grossAmountXOF ?? null,
+      currency: 'XOF',
+      status: mappedStatus,
+      failureReason:
+        mappedStatus !== 'confirmed'
+          ? `Paiement annulé ou non abouti sur MoneyFusion (${statusCheck.providerStatus || 'failed'})`
+          : undefined,
+      eventId: `${tokenPay}:status_reconcile:${mappedStatus}`,
+      eventTimestamp: statusCheck.confirmedAt || this.now(),
+      skipTimestampWindow: true,
+      paymentReference: statusCheck.paymentReference ?? payment.paymentReference ?? null,
+      rawPayload: statusCheck.rawResponse || {},
+    };
+
+    try {
+      await this.processVerifiedWebhookEvent(
+        verification,
+        'moneyfusion',
+        undefined,
+        clientIp || undefined
+      );
+      this.lastReconcileCheckByOrder.delete(orderId);
+    } catch {
+      // Rejet métier (ex: montant discordant) déjà audité par processVerifiedWebhookEvent
+    }
+
+    return (await this.orderRepo.findById(order.id)) || order;
+  }
+
+  /**
    * Pipeline métier central et atomique de traitement d'un événement de paiement vérifié.
    * Partagé entre les webhooks réels (MoneyFusion) et le mode de paiement simulé.
    */
@@ -530,6 +666,18 @@ export class PaymentService {
             // le paiement est déjà validé dans Firestore et l'Outbox reprendra la synchronisation.
           }
         }
+        if (this.notificationService) {
+          try {
+            await this.notificationService.notifyAdminPaymentEvent({
+              orderReference: outcome.orderReference,
+              amountXOF: verification.amountXOF,
+              provider: providerName,
+              status: 'confirmed',
+            });
+          } catch {
+            // Non bloquant
+          }
+        }
         return {
           success: true,
           orderReference: outcome.orderReference,
@@ -537,6 +685,19 @@ export class PaymentService {
           message: 'Paiement confirmé avec succès',
         };
       case 'cancelled':
+        if (this.notificationService) {
+          try {
+            await this.notificationService.notifyAdminPaymentEvent({
+              orderReference: outcome.orderReference,
+              amountXOF: verification.amountXOF,
+              provider: providerName,
+              status: 'failed',
+              reason: verification.failureReason || 'Paiement annulé',
+            });
+          } catch {
+            // Non bloquant
+          }
+        }
         return {
           success: false,
           orderReference: outcome.orderReference,
@@ -545,6 +706,19 @@ export class PaymentService {
         };
       case 'failed':
       default:
+        if (this.notificationService) {
+          try {
+            await this.notificationService.notifyAdminPaymentEvent({
+              orderReference: outcome.orderReference,
+              amountXOF: verification.amountXOF,
+              provider: providerName,
+              status: 'failed',
+              reason: verification.failureReason || 'Échec de paiement',
+            });
+          } catch {
+            // Non bloquant
+          }
+        }
         return {
           success: false,
           orderReference: outcome.orderReference,

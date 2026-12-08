@@ -1,4 +1,7 @@
-import { env } from '../config/env';
+import { env, isProductionEnvironment } from '../config/env';
+
+const TIKWIFI_VERCEL_PREVIEW_HOST_REGEX =
+  /^frontend(-[a-z0-9]+)?-thidev64-4136\.vercel\.app$/;
 
 /**
  * Validation des URLs fournies par le client public (Mission 05.13-C2.1).
@@ -74,7 +77,20 @@ export const isValidReturnUrl = (urlStr: string): boolean => {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
   if (parsed.username || parsed.password) return false;
 
-  return getTrustedReturnHosts().includes(parsed.hostname.toLowerCase());
+  const hostname = parsed.hostname.toLowerCase();
+  if (getTrustedReturnHosts().includes(hostname)) {
+    return true;
+  }
+
+  // En hors-production (staging/dev/test), autorise exclusivement les déploiements Preview
+  // du projet TikWiFi (même garde-fou strict que security.ts, jamais *.vercel.app arbitraire)
+  const allowPreview =
+    !isProductionEnvironment() && process.env.ALLOW_VERCEL_PREVIEW !== 'false';
+  if (allowPreview && TIKWIFI_VERCEL_PREVIEW_HOST_REGEX.test(hostname)) {
+    return true;
+  }
+
+  return false;
 };
 
 /**

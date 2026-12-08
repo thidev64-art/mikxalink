@@ -7,7 +7,9 @@ import {
   FirestoreVendorRepository,
   FirestoreAuditLogRepository,
   FirestoreUniqueLockRepository,
+  FirestoreNotificationRepository,
 } from '../repositories/firestore';
+import { NotificationService } from '../services/notification.service';
 import {
   IWithdrawalRepository,
   ICommissionRepository,
@@ -36,9 +38,10 @@ export const createWithdrawalRouter = (
   const auditRepo: IAuditLogRepository = new FirestoreAuditLogRepository();
   const lockRepo = new FirestoreUniqueLockRepository();
 
+  const notifService = new NotificationService(new FirestoreNotificationRepository());
   const withdrawalService =
     customService ||
-    new WithdrawalService(withdrawalRepo, commissionRepo, vendorRepo, auditRepo, lockRepo);
+    new WithdrawalService(withdrawalRepo, commissionRepo, vendorRepo, auditRepo, lockRepo, notifService);
 
   const controller = new WithdrawalController(withdrawalService, vendorRepo);
 
