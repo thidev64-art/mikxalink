@@ -14,11 +14,66 @@ export class FirestoreNotificationRepository
     super('notifications', customDb);
   }
 
+  /**
+   * Charge uniquement les notifications pertinentes via des requêtes mono-champ ciblées
+   * (aucun index composite manuel requis et aucun scan global `findAll(300)`).
+   */
   async findForUser(options: FindNotificationsOptions): Promise<NotificationEntity[]> {
     const { userId, vendorId, role, unreadOnly = false, limit = 50 } = options;
-    const all = await this.findAll(300);
+    const fetchCap = Math.min(Math.max(limit * 2, 50), 100);
+    const byId = new Map<string, NotificationEntity>();
 
-    const filtered = all.filter((n) => {
+    if (role === 'vendor') {
+      const queries: Promise<admin.firestore.QuerySnapshot>[] = [];
+      if (userId) {
+        queries.push(
+          this.collection.where('recipientUserId', '==', userId).limit(fetchCap).get()
+        );
+      }
+      if (vendorId) {
+        queries.push(
+          this.collection.where('metadata.vendorId', '==', vendorId).limit(fetchCap).get()
+        );
+      }
+
+      if (queries.length === 0) {
+        return [];
+      }
+
+      const snapshots = await Promise.all(queries);
+      for (const snap of snapshots) {
+        for (const doc of snap.docs) {
+          if (!byId.has(doc.id)) {
+            byId.set(doc.id, this.mapDoc(doc));
+          }
+        }
+      }
+    } else if (role === 'super_admin' || role === 'admin') {
+      const queries: Promise<admin.firestore.QuerySnapshot>[] = [
+        this.collection
+          .where('recipientRole', 'in', ['admin', 'all_admins', 'super_admin'])
+          .limit(fetchCap)
+          .get(),
+      ];
+      if (userId) {
+        queries.push(
+          this.collection.where('recipientUserId', '==', userId).limit(Math.min(fetchCap, 50)).get()
+        );
+      }
+
+      const snapshots = await Promise.all(queries);
+      for (const snap of snapshots) {
+        for (const doc of snap.docs) {
+          if (!byId.has(doc.id)) {
+            byId.set(doc.id, this.mapDoc(doc));
+          }
+        }
+      }
+    } else {
+      return [];
+    }
+
+    const filtered = Array.from(byId.values()).filter((n) => {
       // 1. Isolation stricte vendeur (correspondance par Clerk userId OU par vendorId métier rattaché)
       if (role === 'vendor') {
         const matchesUser = Boolean(userId && n.recipientUserId === userId);
@@ -43,11 +98,9 @@ export class FirestoreNotificationRepository
           return false;
         }
       } else {
-        // Rôles non autorisés (client ou visiteur)
         return false;
       }
 
-      // Filtre non lu optionnel
       if (unreadOnly && n.isRead) {
         return false;
       }

@@ -108,7 +108,15 @@ export class ApiClient {
         typedPayload?.message ||
         `Erreur HTTP ${response.status} (${response.statusText})`;
       const errorCode = typedPayload?.error?.code || `HTTP_${response.status}`;
-      const errorDetails = typedPayload?.error?.details;
+      const retryAfterHeader = response.headers.get('retry-after');
+      const retryAfterSec = retryAfterHeader ? parseInt(retryAfterHeader, 10) : NaN;
+      let errorDetails = typedPayload?.error?.details;
+      if (Number.isFinite(retryAfterSec) && retryAfterSec > 0) {
+        errorDetails =
+          errorDetails && typeof errorDetails === 'object'
+            ? { ...(errorDetails as Record<string, unknown>), retryAfterSeconds: retryAfterSec }
+            : { retryAfterSeconds: retryAfterSec };
+      }
 
       if (response.status === 401) {
         throw new ApiError(

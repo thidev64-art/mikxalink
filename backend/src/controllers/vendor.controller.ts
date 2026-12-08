@@ -226,13 +226,14 @@ export class VendorController {
         throw new NotFoundError('Profil vendeur introuvable pour ce compte');
       }
 
-      // Synchronisation non bloquante (throttlée) de l'utilisation réelle sur MikroTik via Relais mTLS
-      let lastUsageSyncAt: string | null = null;
-      if (this.usageSyncService) {
+      // Dissociation lectures de page vs synchronisation MikroTik :
+      // la sync n'est exécutée ici que sur demande explicite (?sync=true), sinon lecture en mémoire de la dernière sync.
+      let lastUsageSyncAt: string | null = this.usageSyncService?.getMostRecentSyncAt() ?? null;
+      if (this.usageSyncService && req.query.sync === 'true') {
         try {
           const syncReport = await this.usageSyncService.syncRoutersForVendor(vendor.id, {
-            force: req.query.sync === 'true',
-            minIntervalMs: 15_000,
+            force: true,
+            minIntervalMs: 30_000,
             timeoutMs: 4_000,
           });
           lastUsageSyncAt = syncReport.syncedAt;
@@ -280,19 +281,31 @@ export class VendorController {
         0
       );
 
-      // Ventes réellement enregistrées en base (distinctes de l'encaissement financier clôturé)
+      // Ventes réellement enregistrées en base par lot du vendeur (requêtes ciblées sans findAll(1000))
       let registeredSalesCount = 0;
       let registeredRevenueXOF = 0;
       if (this.saleRepo && batches.length > 0) {
         try {
-          const allSales = await this.saleRepo.findAll(1000);
-          const batchIdSet = new Set(batches.map((b) => b.id));
-          const vendorSales = allSales.filter((s) => s.batchId && batchIdSet.has(s.batchId));
-          registeredSalesCount = vendorSales.length;
-          registeredRevenueXOF = vendorSales.reduce(
-            (sum, s) => sum + (s.netAmountXOF || s.nominalAmountXOF || 0),
-            0
-          );
+          if (typeof this.saleRepo.findByBatchId === 'function') {
+            const perBatchSales = await Promise.all(
+              batches.slice(0, 50).map((b) => this.saleRepo!.findByBatchId!(b.id))
+            );
+            const vendorSales = perBatchSales.flat();
+            registeredSalesCount = vendorSales.length;
+            registeredRevenueXOF = vendorSales.reduce(
+              (sum, s) => sum + (s.netAmountXOF || s.nominalAmountXOF || 0),
+              0
+            );
+          } else {
+            const allSales = await this.saleRepo.findAll(200);
+            const batchIdSet = new Set(batches.map((b) => b.id));
+            const vendorSales = allSales.filter((s) => s.batchId && batchIdSet.has(s.batchId));
+            registeredSalesCount = vendorSales.length;
+            registeredRevenueXOF = vendorSales.reduce(
+              (sum, s) => sum + (s.netAmountXOF || s.nominalAmountXOF || 0),
+              0
+            );
+          }
         } catch {
           registeredSalesCount = 0;
           registeredRevenueXOF = 0;
@@ -545,13 +558,14 @@ export class VendorController {
         return;
       }
 
-      // Synchronisation non bloquante (throttlée) de l'utilisation réelle sur MikroTik via Relais mTLS
-      let lastUsageSyncAt: string | null = null;
-      if (this.usageSyncService) {
+      // Dissociation lectures de page vs synchronisation MikroTik :
+      // exécuté uniquement sur demande explicite (?sync=true), le scheduler gérant l'actualisation en tâche de fond.
+      let lastUsageSyncAt: string | null = this.usageSyncService?.getMostRecentSyncAt() ?? null;
+      if (this.usageSyncService && req.query.sync === 'true') {
         try {
           const syncReport = await this.usageSyncService.syncRoutersForVendor(vendor.id, {
-            force: req.query.sync === 'true',
-            minIntervalMs: 15_000,
+            force: true,
+            minIntervalMs: 30_000,
             timeoutMs: 4_000,
           });
           lastUsageSyncAt = syncReport.syncedAt;
@@ -753,8 +767,8 @@ export class VendorController {
       }
 
       const report = await this.usageSyncService.syncRoutersForVendor(vendor.id, {
-        force: true,
-        minIntervalMs: 5_000,
+        force: false,
+        minIntervalMs: 15_000,
         timeoutMs: 6_000,
       });
 

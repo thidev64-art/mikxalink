@@ -1,6 +1,6 @@
 import * as admin from 'firebase-admin';
 import { BaseFirestoreRepository } from '../base.repository';
-import { TicketEntity, TicketOriginType } from '../../domain/types';
+import { TicketEntity, TicketOriginType, TicketStatus } from '../../domain/types';
 import { ITicketRepository } from '../interfaces/repository.interfaces';
 
 export class FirestoreTicketRepository
@@ -27,6 +27,17 @@ export class FirestoreTicketRepository
 
   async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000, tx?: admin.firestore.Transaction): Promise<TicketEntity[]> {
     return this.findWhere('originPointOfSaleId', '==', pointOfSaleId, limit, tx);
+  }
+
+  async findByStatuses(
+    statuses: TicketStatus[],
+    limit = 500,
+    tx?: admin.firestore.Transaction
+  ): Promise<TicketEntity[]> {
+    if (statuses.length === 0) return [];
+    const query = this.collection.where('status', 'in', statuses).limit(limit);
+    const snapshot = tx ? await tx.get(query) : await query.get();
+    return snapshot.docs.map((doc) => this.mapDoc(doc));
   }
 
   async countByOriginType(originType: TicketOriginType, tx?: admin.firestore.Transaction): Promise<number> {

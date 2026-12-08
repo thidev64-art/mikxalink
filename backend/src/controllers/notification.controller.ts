@@ -10,8 +10,12 @@ export class NotificationController {
     private vendorRepo?: IVendorRepository
   ) {}
 
-  private async resolveVendorId(actorId: string, role: string): Promise<string | null> {
-    if (role !== 'vendor' || !this.vendorRepo) return null;
+  private async resolveVendorId(req: Request, actorId: string, role: string): Promise<string | null> {
+    if (role !== 'vendor') return null;
+    if (req.authenticatedUser && req.authenticatedUser.vendorId !== undefined) {
+      return req.authenticatedUser.vendorId;
+    }
+    if (!this.vendorRepo) return null;
     try {
       const vendor = await this.vendorRepo.findByUserId(actorId);
       return vendor?.id || null;
@@ -28,19 +32,21 @@ export class NotificationController {
       }
 
       const unreadOnly = req.query.unreadOnly === 'true';
-      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
-      const vendorId = await this.resolveVendorId(context.actorId, context.actorRole);
+      const parsedLimit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
+      const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 50;
+      const vendorId = await this.resolveVendorId(req, context.actorId, context.actorRole);
 
-      const items = await this.notificationService.listForUser(
+      // Une seule requête Firestore : calcule `unreadCount` directement sans double balayage
+      const fetchLimit = unreadOnly ? limit : Math.min(100, Math.max(limit, 50));
+      const fetched = await this.notificationService.listForUser(
         { userId: context.actorId, vendorId, role: context.actorRole },
-        { unreadOnly, limit }
+        { unreadOnly, limit: fetchLimit }
       );
 
-      const unreadCount = await this.notificationService.getUnreadCount({
-        userId: context.actorId,
-        vendorId,
-        role: context.actorRole,
-      });
+      const items = fetched.slice(0, limit);
+      const unreadCount = unreadOnly
+        ? fetched.length
+        : fetched.reduce((acc, n) => acc + (n.isRead ? 0 : 1), 0);
 
       res.status(200).json({
         success: true,
@@ -61,7 +67,7 @@ export class NotificationController {
         throw new UnauthorizedError('Session utilisateur requise');
       }
 
-      const vendorId = await this.resolveVendorId(context.actorId, context.actorRole);
+      const vendorId = await this.resolveVendorId(req, context.actorId, context.actorRole);
       const count = await this.notificationService.getUnreadCount({
         userId: context.actorId,
         vendorId,
@@ -83,7 +89,7 @@ export class NotificationController {
     try {
       const context = getExecutionContext(req);
       const notifId = req.params.id as string;
-      const vendorId = await this.resolveVendorId(context.actorId, context.actorRole);
+      const vendorId = await this.resolveVendorId(req, context.actorId, context.actorRole);
 
       const updated = await this.notificationService.markAsRead(notifId, {
         userId: context.actorId,
@@ -107,7 +113,7 @@ export class NotificationController {
   markAllAsRead = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const context = getExecutionContext(req);
-      const vendorId = await this.resolveVendorId(context.actorId, context.actorRole);
+      const vendorId = await this.resolveVendorId(req, context.actorId, context.actorRole);
 
       const markedCount = await this.notificationService.markAllAsRead({
         userId: context.actorId,

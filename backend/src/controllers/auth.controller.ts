@@ -44,8 +44,11 @@ export class AuthController {
 
       let vendorData: AuthUserProfileResponse['vendor'] = null;
 
-      // Si le repository vendor est disponible, chercher si l'utilisateur est un vendeur associé
-      if (this.vendorRepo) {
+      // 1. Réutiliser la fiche vendeur déjà résolue (et mise en cache 60s) par requireAuth -> 0 lecture Firestore supplémentaire
+      if (authUser.vendorProfile !== undefined) {
+        vendorData = authUser.vendorProfile;
+      } else if (this.vendorRepo && authUser.role !== 'super_admin' && authUser.role !== 'admin') {
+        // 2. Fallback uniquement pour les rôles non-administrateurs lorsque requireAuth n'a pas déjà résolu la fiche
         const vendor = await this.vendorRepo.findByUserId(authUser.userId);
         if (vendor) {
           vendorData = {

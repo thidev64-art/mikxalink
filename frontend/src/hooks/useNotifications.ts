@@ -1,41 +1,122 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { notificationService, NotificationItem } from '@/services/notificationService';
+import {
+  computeNextPollDelayMs,
+  extractRetryAfterSeconds,
+  isServerOrQuotaError,
+} from '@/services/pollingBackoff';
 import { useAuthUser } from './useAuthUser';
 
-export function useNotifications(pollIntervalMs = 20000) {
+export function useNotifications(pollIntervalMs = 60000) {
   const { isSignedIn } = useAuthUser();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(false);
-  const isFetchingRef = useRef<boolean>(false);
 
-  const fetchNotifications = useCallback(async (isInitial = false) => {
-    if (!isSignedIn || isFetchingRef.current) return;
-    try {
-      if (isInitial) setLoading(true);
-      isFetchingRef.current = true;
-      const data = await notificationService.getNotifications({ limit: 30 });
-      setNotifications(data.items);
-      setUnreadCount(data.unreadCount);
-    } catch {
-      // Ignorer silencieusement les erreurs réseaux sporadiques de polling
-    } finally {
-      if (isInitial) setLoading(false);
-      isFetchingRef.current = false;
+  const isFetchingRef = useRef<boolean>(false);
+  const consecutiveErrorsRef = useRef<number>(0);
+  const nextAllowedFetchAtRef = useRef<number>(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+
+  const clearScheduledPoll = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
     }
-  }, [isSignedIn]);
+  }, []);
+
+  const fetchNotifications = useCallback(
+    async (isInitial = false, bypassBackoff = false): Promise<number> => {
+      if (!isSignedIn || isFetchingRef.current) {
+        return pollIntervalMs;
+      }
+      if (!bypassBackoff && Date.now() < nextAllowedFetchAtRef.current) {
+        return Math.max(5_000, nextAllowedFetchAtRef.current - Date.now());
+      }
+
+      try {
+        if (isInitial) setLoading(true);
+        isFetchingRef.current = true;
+        const data = await notificationService.getNotifications({ limit: 30 });
+        if (isMountedRef.current) {
+          setNotifications(data.items);
+          setUnreadCount(data.unreadCount);
+        }
+        consecutiveErrorsRef.current = 0;
+        nextAllowedFetchAtRef.current = 0;
+        return pollIntervalMs;
+      } catch (err) {
+        const nextErrors = consecutiveErrorsRef.current + 1;
+        consecutiveErrorsRef.current = nextErrors;
+        const retryAfterSec = extractRetryAfterSeconds(err);
+        const delayMs = isServerOrQuotaError(err)
+          ? computeNextPollDelayMs(pollIntervalMs, nextErrors, retryAfterSec)
+          : computeNextPollDelayMs(pollIntervalMs, Math.min(nextErrors, 2), retryAfterSec);
+        nextAllowedFetchAtRef.current = Date.now() + delayMs;
+        return delayMs;
+      } finally {
+        if (isInitial && isMountedRef.current) setLoading(false);
+        isFetchingRef.current = false;
+      }
+    },
+    [isSignedIn, pollIntervalMs]
+  );
 
   useEffect(() => {
-    if (!isSignedIn) return;
+    isMountedRef.current = true;
+    if (!isSignedIn) {
+      clearScheduledPoll();
+      return () => {
+        isMountedRef.current = false;
+      };
+    }
 
-    fetchNotifications(true);
+    const scheduleNext = (delayMs: number) => {
+      clearScheduledPoll();
+      if (!isMountedRef.current) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      timerRef.current = setTimeout(async () => {
+        if (!isMountedRef.current) return;
+        if (typeof document !== 'undefined' && document.hidden) return;
+        const nextDelay = await fetchNotifications(false);
+        scheduleNext(nextDelay);
+      }, delayMs);
+    };
 
-    const interval = setInterval(() => {
-      fetchNotifications(false);
-    }, pollIntervalMs);
+    const runInitial = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const nextDelay = await fetchNotifications(true);
+      scheduleNext(nextDelay);
+    };
 
-    return () => clearInterval(interval);
-  }, [isSignedIn, fetchNotifications, pollIntervalMs]);
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) {
+        clearScheduledPoll();
+      } else {
+        const remaining = nextAllowedFetchAtRef.current - Date.now();
+        if (remaining > 0) {
+          scheduleNext(remaining);
+        } else {
+          fetchNotifications(false).then((nextDelay) => scheduleNext(nextDelay));
+        }
+      }
+    };
+
+    runInitial();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      isMountedRef.current = false;
+      clearScheduledPoll();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
+  }, [isSignedIn, fetchNotifications, clearScheduledPoll]);
 
   const markAsRead = useCallback(async (id: string) => {
     try {
@@ -67,6 +148,6 @@ export function useNotifications(pollIntervalMs = 20000) {
     loading,
     markAsRead,
     markAllAsRead,
-    refresh: () => fetchNotifications(false),
+    refresh: () => fetchNotifications(false, true),
   };
 }

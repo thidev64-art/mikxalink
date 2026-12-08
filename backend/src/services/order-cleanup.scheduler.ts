@@ -1,5 +1,9 @@
 import { PublicOrderService } from './public-order.service';
 import { OrderFulfillmentService } from './order-fulfillment.service';
+import {
+  firestoreQuotaGuard,
+  isFirestoreQuotaExceededError,
+} from '../domain/utils/firestore-quota-guard';
 
 export interface OrderCleanupSchedulerOptions {
   intervalMs?: number; // Défaut : 60 000 ms (1 minute)
@@ -25,7 +29,7 @@ export class OrderCleanupScheduler {
     private readonly publicOrderService: PublicOrderService,
     options?: OrderCleanupSchedulerOptions
   ) {
-    this.intervalMs = options?.intervalMs ?? 60 * 1000;
+    this.intervalMs = options?.intervalMs ?? 120 * 1000;
     this.orderFulfillmentService = options?.orderFulfillmentService;
   }
 
@@ -44,6 +48,7 @@ export class OrderCleanupScheduler {
 
     this.timer = setInterval(async () => {
       if (this.isRunning) return;
+      if (firestoreQuotaGuard.isOpen()) return;
       this.isRunning = true;
       try {
         const expiredCount = await this.publicOrderService.expireStaleOrders();
@@ -63,12 +68,17 @@ export class OrderCleanupScheduler {
             );
           }
         }
+        firestoreQuotaGuard.recordSuccess();
       } catch (error) {
-        // eslint-disable-next-line no-console
-        console.error(
-          '[OrderCleanupScheduler] Erreur lors du balayage des commandes :',
-          error
-        );
+        if (isFirestoreQuotaExceededError(error)) {
+          firestoreQuotaGuard.recordQuotaError('OrderCleanupScheduler');
+        } else {
+          // eslint-disable-next-line no-console
+          console.error(
+            '[OrderCleanupScheduler] Erreur lors du balayage des commandes :',
+            error
+          );
+        }
       } finally {
         this.isRunning = false;
       }

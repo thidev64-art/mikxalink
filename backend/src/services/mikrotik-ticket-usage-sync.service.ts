@@ -4,7 +4,7 @@ import {
   ITicketBatchRepository,
   IWifiZoneRepository,
 } from '../repositories/interfaces/repository.interfaces';
-import { RouterEntity, TicketEntity } from '../domain/types';
+import { RouterEntity, TicketBatchEntity, TicketEntity, TicketStatus } from '../domain/types';
 import {
   IMikrotikClientFactory,
   MikrotikActiveSession,
@@ -13,6 +13,11 @@ import {
 } from '../network/mikrotik';
 import { RouterCryptoUtil } from '../domain/utils/router-crypto.utils';
 import { redactSensitiveText } from '../domain/utils/security.utils';
+import { isTicketExpired } from '../domain/utils/accounting.utils';
+import {
+  firestoreQuotaGuard,
+  isFirestoreQuotaExceededError,
+} from '../domain/utils/firestore-quota-guard';
 import { TicketService } from './ticket.service';
 import { ExecutionContext } from './interfaces/context.interface';
 
@@ -47,7 +52,18 @@ export interface SyncRouterUsageOptions {
   minIntervalMs?: number;
   timeoutMs?: number;
   now?: Date;
+  /** Interne : routeur déjà chargé dans un cycle global pour éviter une lecture findById redondante */
+  preloadedRouter?: RouterEntity;
+  /** Interne : tickets candidats déjà filtrés pour ce routeur (0 lecture Firestore supplémentaire) */
+  preloadedCandidates?: TicketEntity[];
 }
+
+const ACTIVE_CANDIDATE_STATUSES: TicketStatus[] = ['available', 'assigned', 'active', 'sold'];
+const FLEET_CANDIDATE_LIMIT = 500;
+const UNREACHABLE_BASE_BACKOFF_MS = 2 * 60 * 1000; // 2 min
+const UNREACHABLE_MAX_BACKOFF_MS = 15 * 60 * 1000; // 15 min
+const PERIODIC_UPTIME_WRITE_MIN_DELTA_SEC = 120; // Évite d'écrire toutes les quelques secondes sur session stable
+const PERIODIC_BYTES_WRITE_MIN_DELTA = 100_000; // 100 Ko
 
 const SYSTEM_SYNC_CONTEXT: ExecutionContext = {
   actorId: 'system_mikrotik_usage_sync',
@@ -63,23 +79,32 @@ function normalizeMac(mac?: string | null): string | null {
   return trimmed;
 }
 
+function isCandidateStatus(status: TicketStatus): boolean {
+  return (
+    status === 'available' ||
+    status === 'assigned' ||
+    status === 'active' ||
+    status === 'sold'
+  );
+}
+
 /**
  * Service de synchronisation réelle de l'utilisation des tickets Hotspot depuis MikroTik RouterOS.
  *
- * Architecture & Sécurité :
- * - Communique EXCLUSIVEMENT via IMikrotikClientFactory (DelegatingMikrotikClientFactory ->
- *   Relais mTLS VPS -> Tunnel SSTP -> MikroTik). Aucun accès direct public non autorisé.
- * - Lit séquentiellement `/ip/hotspot/active/print` puis `/ip/hotspot/user/print` :
- *   même si un client se déconnecte immédiatement ou ferme le portail captif, `/ip/hotspot/user`
- *   conserve son `uptime` cumulé, ses octets (`bytes-in`/`bytes-out`) et sa `mac-address`,
- *   permettant une récupération fiable des événements même entre deux cycles de polling.
- * - Délègue toute mutation métier à `TicketService.recordTicketFirstLogin`,
- *   `TicketService.recordTicketSessionUpdate` et `TicketService.expireOrExhaustTicket`
- *   (strictement atomiques, idempotents et audités).
+ * Architecture & Maîtrise du quota Firestore :
+ * - Communique EXCLUSIVEMENT via IMikrotikClientFactory (Relais mTLS VPS -> Tunnel SSTP -> MikroTik).
+ * - Charge les tickets candidats UNE SEULE FOIS par cycle global via filtre statut
+ *   (`where('status', 'in', ['available', 'assigned', 'active', 'sold'])`), sans jamais relire
+ *   les tickets expirés/désactivés ni scanner plusieurs fois les mêmes lots.
+ * - Évalue `isTicketExpired` en mémoire avant d'ouvrir une transaction Firestore.
+ * - Applique un backoff exponentiel par routeur injoignable et respecte le circuit breaker
+ *   `firestoreQuotaGuard` dès la moindre erreur `RESOURCE_EXHAUSTED`.
  */
 export class MikrotikTicketUsageSyncService {
   private readonly inFlightByRouter = new Map<string, Promise<RouterUsageSyncReport>>();
   private readonly lastSyncMsByRouter = new Map<string, number>();
+  private readonly unreachableFailuresByRouter = new Map<string, number>();
+  private readonly nextAllowedAttemptMsByRouter = new Map<string, number>();
 
   constructor(
     private readonly routerRepo: IRouterRepository,
@@ -94,6 +119,14 @@ export class MikrotikTicketUsageSyncService {
   getLastSyncAt(routerId: string): string | null {
     const ms = this.lastSyncMsByRouter.get(routerId);
     return ms ? new Date(ms).toISOString() : null;
+  }
+
+  getMostRecentSyncAt(): string | null {
+    let latest = 0;
+    for (const ms of this.lastSyncMsByRouter.values()) {
+      if (ms > latest) latest = ms;
+    }
+    return latest > 0 ? new Date(latest).toISOString() : null;
   }
 
   /**
@@ -121,14 +154,55 @@ export class MikrotikTicketUsageSyncService {
     options?: SyncRouterUsageOptions
   ): Promise<RouterUsageSyncReport> {
     const now = options?.now || new Date();
+    const nowMs = now.getTime();
     const minIntervalMs = options?.minIntervalMs ?? 0;
 
-    if (!options?.force && minIntervalMs > 0) {
-      const lastMs = this.lastSyncMsByRouter.get(routerId);
-      if (lastMs !== undefined && now.getTime() - lastMs < minIntervalMs) {
+    // 1. Respect strict du circuit breaker Firestore sur les cycles automatiques
+    if (!options?.force && firestoreQuotaGuard.isOpen(nowMs)) {
+      return {
+        routerId,
+        routerName: options?.preloadedRouter?.name || routerId,
+        skipped: true,
+        skipReason: 'firestore_quota_cooldown',
+        reachable: true,
+        candidatesChecked: 0,
+        activeSessionsObserved: 0,
+        hotspotUsersObserved: 0,
+        firstLoginsRecorded: 0,
+        sessionsUpdated: 0,
+        expiredOrExhausted: 0,
+        syncedAt: this.getLastSyncAt(routerId) || now.toISOString(),
+      };
+    }
+
+    // 2. Backoff sur routeur précédemment injoignable (évite d'interroger un routeur hors ligne en boucle)
+    if (!options?.force) {
+      const nextAllowedMs = this.nextAllowedAttemptMsByRouter.get(routerId);
+      if (nextAllowedMs !== undefined && nowMs < nextAllowedMs) {
         return {
           routerId,
-          routerName: routerId,
+          routerName: options?.preloadedRouter?.name || routerId,
+          skipped: true,
+          skipReason: 'unreachable_backoff',
+          reachable: false,
+          candidatesChecked: 0,
+          activeSessionsObserved: 0,
+          hotspotUsersObserved: 0,
+          firstLoginsRecorded: 0,
+          sessionsUpdated: 0,
+          expiredOrExhausted: 0,
+          syncedAt: this.getLastSyncAt(routerId) || now.toISOString(),
+        };
+      }
+    }
+
+    // 3. Throttling par intervalle minimal (0 lecture Firestore si déjà synchronisé récemment)
+    if (!options?.force && minIntervalMs > 0) {
+      const lastMs = this.lastSyncMsByRouter.get(routerId);
+      if (lastMs !== undefined && nowMs - lastMs < minIntervalMs) {
+        return {
+          routerId,
+          routerName: options?.preloadedRouter?.name || routerId,
           skipped: true,
           skipReason: 'throttled',
           reachable: true,
@@ -143,7 +217,7 @@ export class MikrotikTicketUsageSyncService {
       }
     }
 
-    const router = await this.routerRepo.findById(routerId);
+    const router = options?.preloadedRouter ?? (await this.routerRepo.findById(routerId));
     if (!router) {
       return {
         routerId,
@@ -178,9 +252,13 @@ export class MikrotikTicketUsageSyncService {
       };
     }
 
-    const candidates = await this.collectCandidateTicketsForRouter(router);
+    const candidates =
+      options?.preloadedCandidates !== undefined
+        ? options.preloadedCandidates
+        : await this.collectCandidateTicketsForRouter(router);
+
     if (candidates.length === 0) {
-      this.lastSyncMsByRouter.set(router.id, now.getTime());
+      this.lastSyncMsByRouter.set(router.id, nowMs);
       return {
         routerId: router.id,
         routerName: router.name,
@@ -221,10 +299,28 @@ export class MikrotikTicketUsageSyncService {
         err instanceof Error ? err.message : 'Routeur MikroTik injoignable'
       );
 
-      // Même hors ligne, évaluer les expirations calendaires déjà échues sur tickets actifs
+      // Enregistrer la tentative + appliquer le backoff exponentiel sur routeur injoignable
+      this.lastSyncMsByRouter.set(router.id, nowMs);
+      const failures = Math.min((this.unreachableFailuresByRouter.get(router.id) || 0) + 1, 6);
+      this.unreachableFailuresByRouter.set(router.id, failures);
+      const backoffMs = Math.min(
+        UNREACHABLE_MAX_BACKOFF_MS,
+        UNREACHABLE_BASE_BACKOFF_MS * Math.pow(2, failures - 1)
+      );
+      this.nextAllowedAttemptMsByRouter.set(router.id, nowMs + backoffMs);
+
+      // Même hors ligne, évaluer EN MÉMOIRE les expirations calendaires déjà échues avant d'ouvrir une transaction
       let offlineExpired = 0;
       for (const ticket of candidates) {
         if (ticket.status === 'active' && ticket.firstLoginAt) {
+          const alreadyExpired = isTicketExpired(
+            ticket.planSnapshot,
+            new Date(ticket.firstLoginAt),
+            ticket.consumedUptimeSeconds || 0,
+            now
+          );
+          if (!alreadyExpired) continue;
+
           try {
             const expRes = await this.ticketService.expireOrExhaustTicket(
               { ticketId: ticket.id, evaluatedAt: now },
@@ -234,8 +330,11 @@ export class MikrotikTicketUsageSyncService {
               offlineExpired++;
               await this.safeUpdateTelemetry(ticket.id, { isSessionActive: false });
             }
-          } catch {
-            // Ignorer individuellement
+          } catch (expErr: unknown) {
+            if (isFirestoreQuotaExceededError(expErr)) {
+              firestoreQuotaGuard.recordQuotaError(`usageSync:offlineExpire:${router.id}`);
+              throw expErr;
+            }
           }
         }
       }
@@ -256,7 +355,10 @@ export class MikrotikTicketUsageSyncService {
       };
     }
 
-    this.lastSyncMsByRouter.set(router.id, now.getTime());
+    // Routeur joignable : réinitialiser son backoff d'inaccessibilité
+    this.lastSyncMsByRouter.set(router.id, nowMs);
+    this.unreachableFailuresByRouter.delete(router.id);
+    this.nextAllowedAttemptMsByRouter.delete(router.id);
 
     const activeSessionByUser = new Map<string, MikrotikActiveSession>();
     for (const s of activeSessions) {
@@ -318,7 +420,7 @@ export class MikrotikTicketUsageSyncService {
         if (!ticket.firstLoginAt && hasAuthenticated) {
           const observedAt =
             activeSession && activeSessionUptime > 0
-              ? new Date(now.getTime() - activeSessionUptime * 1000)
+              ? new Date(nowMs - activeSessionUptime * 1000)
               : now;
 
           const firstRes = await this.ticketService.recordTicketFirstLogin(
@@ -348,21 +450,39 @@ export class MikrotikTicketUsageSyncService {
                 },
                 SYSTEM_SYNC_CONTEXT
               );
-            } catch {
-              // Ignorer si déjà expiré ou contrainte MAC
+            } catch (sessErr: unknown) {
+              if (isFirestoreQuotaExceededError(sessErr)) {
+                firestoreQuotaGuard.recordQuotaError(`usageSync:firstSession:${router.id}`);
+                throw sessErr;
+              }
             }
           }
 
-          const expRes = await this.ticketService.expireOrExhaustTicket(
-            {
-              ticketId: ticket.id,
-              consumedUptimeSeconds: effectiveConsumedUptime,
-              evaluatedAt: now,
-            },
-            SYSTEM_SYNC_CONTEXT
-          );
-          if (expRes.transitioned) {
-            expiredOrExhausted++;
+          // Vérification en mémoire avant d'ouvrir une transaction d'expiration
+          let transitionedToExpired = false;
+          const firstLoginDate = firstRes.ticket.firstLoginAt
+            ? new Date(firstRes.ticket.firstLoginAt)
+            : observedAt;
+          if (
+            isTicketExpired(
+              ticket.planSnapshot,
+              firstLoginDate,
+              effectiveConsumedUptime,
+              now
+            )
+          ) {
+            const expRes = await this.ticketService.expireOrExhaustTicket(
+              {
+                ticketId: ticket.id,
+                consumedUptimeSeconds: effectiveConsumedUptime,
+                evaluatedAt: now,
+              },
+              SYSTEM_SYNC_CONTEXT
+            );
+            if (expRes.transitioned) {
+              expiredOrExhausted++;
+              transitionedToExpired = true;
+            }
           }
 
           await this.safeUpdateTelemetry(ticket.id, {
@@ -371,21 +491,34 @@ export class MikrotikTicketUsageSyncService {
             lastBytesIn: totalBytesIn,
             lastBytesOut: totalBytesOut,
             sessionsCount: Math.max(ticket.sessionsCount || 0, 1),
-            isSessionActive: expRes.transitioned ? false : hasActiveSession,
+            isSessionActive: transitionedToExpired ? false : hasActiveSession,
           });
           continue;
         }
 
-        // CAS 2 : TICKET DÉJÀ UTILISÉ (suivi reconnexions, uptime cumulé et expiration)
+        // CAS 2 : TICKET DÉJÀ UTILISÉ (suivi reconnexions, uptime cumulé et expiration sans écritures superflues)
         if (ticket.firstLoginAt && ticket.status === 'active') {
           const currentSessionId = activeSession?.id || null;
           const isNewSession = Boolean(
             currentSessionId && currentSessionId !== ticket.lastActiveSessionId
           );
+          const sessionStateChanged = hasActiveSession !== Boolean(ticket.isSessionActive);
           const currentSessionsCount = Math.max(ticket.sessionsCount || 1, 1);
           const nextSessionsCount = isNewSession ? currentSessionsCount + 1 : currentSessionsCount;
 
-          if (hasActiveSession || effectiveConsumedUptime > (ticket.consumedUptimeSeconds || 0)) {
+          const prevUptime = ticket.consumedUptimeSeconds || 0;
+          const uptimeDelta = effectiveConsumedUptime - prevUptime;
+          const newMacDiscovered = Boolean(observedMac && !ticket.macAddress);
+
+          const shouldPersistSessionUpdate =
+            (uptimeDelta > 0 || newMacDiscovered) &&
+            (Boolean(options?.force) ||
+              isNewSession ||
+              sessionStateChanged ||
+              newMacDiscovered ||
+              uptimeDelta >= PERIODIC_UPTIME_WRITE_MIN_DELTA_SEC);
+
+          if (shouldPersistSessionUpdate) {
             try {
               await this.ticketService.recordTicketSessionUpdate(
                 {
@@ -398,30 +531,49 @@ export class MikrotikTicketUsageSyncService {
                 SYSTEM_SYNC_CONTEXT
               );
               sessionsUpdated++;
-            } catch {
+            } catch (sessErr: unknown) {
+              if (isFirestoreQuotaExceededError(sessErr)) {
+                firestoreQuotaGuard.recordQuotaError(`usageSync:sessionUpdate:${router.id}`);
+                throw sessErr;
+              }
               // Ex: conflit MAC lock sur appareil différent — ne pas interrompre la sync
             }
           }
 
-          const expRes = await this.ticketService.expireOrExhaustTicket(
-            {
-              ticketId: ticket.id,
-              consumedUptimeSeconds: effectiveConsumedUptime,
-              evaluatedAt: now,
-            },
-            SYSTEM_SYNC_CONTEXT
+          // Évaluation EN MÉMOIRE avant toute transaction Firestore d'expiration (0 lecture si encore valide)
+          let transitionedToExpired = false;
+          const shouldExpire = isTicketExpired(
+            ticket.planSnapshot,
+            new Date(ticket.firstLoginAt),
+            effectiveConsumedUptime,
+            now
           );
-          if (expRes.transitioned) {
-            expiredOrExhausted++;
+          if (shouldExpire) {
+            const expRes = await this.ticketService.expireOrExhaustTicket(
+              {
+                ticketId: ticket.id,
+                consumedUptimeSeconds: effectiveConsumedUptime,
+                evaluatedAt: now,
+              },
+              SYSTEM_SYNC_CONTEXT
+            );
+            if (expRes.transitioned) {
+              expiredOrExhausted++;
+              transitionedToExpired = true;
+            }
           }
 
-          const nextIsActive = expRes.transitioned ? false : hasActiveSession;
+          const nextIsActive = transitionedToExpired ? false : hasActiveSession;
+          const bytesDelta =
+            Math.abs(totalBytesIn - (ticket.lastBytesIn || 0)) +
+            Math.abs(totalBytesOut - (ticket.lastBytesOut || 0));
+          const ipChanged = Boolean(activeSession?.address && activeSession.address !== ticket.lastClientIp);
           const telemetryChanged =
             nextIsActive !== Boolean(ticket.isSessionActive) ||
             isNewSession ||
-            totalBytesIn !== (ticket.lastBytesIn || 0) ||
-            totalBytesOut !== (ticket.lastBytesOut || 0) ||
-            (activeSession?.address && activeSession.address !== ticket.lastClientIp);
+            ipChanged ||
+            (Boolean(options?.force) && bytesDelta > 0) ||
+            bytesDelta >= PERIODIC_BYTES_WRITE_MIN_DELTA;
 
           if (telemetryChanged) {
             await this.safeUpdateTelemetry(ticket.id, {
@@ -434,8 +586,12 @@ export class MikrotikTicketUsageSyncService {
             });
           }
         }
-      } catch {
-        // Isoler toute erreur individuelle pour garantir la résilience du balayage du lot
+      } catch (ticketErr: unknown) {
+        if (isFirestoreQuotaExceededError(ticketErr)) {
+          firestoreQuotaGuard.recordQuotaError(`usageSync:ticket:${router.id}`);
+          throw ticketErr;
+        }
+        // Isoler toute autre erreur métier individuelle
       }
     }
 
@@ -471,60 +627,86 @@ export class MikrotikTicketUsageSyncService {
   ): Promise<void> {
     try {
       await this.ticketRepo.update(ticketId, patch);
-    } catch {
-      // Non bloquant
+    } catch (err: unknown) {
+      if (isFirestoreQuotaExceededError(err)) {
+        firestoreQuotaGuard.recordQuotaError(`usageSync:telemetry:${ticketId}`);
+        throw err;
+      }
+      // Non bloquant pour les autres erreurs mineures
     }
   }
 
+  /**
+   * Charge UNE SEULE FOIS les tickets encore susceptibles de changer d'état
+   * (exclut définitivement `expired`, `exhausted` et `disabled` au niveau de la requête Firestore).
+   */
+  private async loadActiveCandidateTickets(): Promise<TicketEntity[]> {
+    if (typeof this.ticketRepo.findByStatuses === 'function') {
+      return this.ticketRepo.findByStatuses(ACTIVE_CANDIDATE_STATUSES, FLEET_CANDIDATE_LIMIT);
+    }
+    const all = await this.ticketRepo.findAll(FLEET_CANDIDATE_LIMIT);
+    return all.filter((t) => isCandidateStatus(t.status));
+  }
+
+  /**
+   * Résout uniquement les lots nécessaires pour les tickets qui ne portent pas encore
+   * directement `provisionedRouterId` / `targetRouterId`.
+   */
+  private async loadBatchesForUnroutedTickets(
+    tickets: TicketEntity[]
+  ): Promise<Map<string, TicketBatchEntity>> {
+    const neededBatchIds = new Set<string>();
+    for (const t of tickets) {
+      if (!t.provisionedRouterId && !t.targetRouterId && t.batchId) {
+        neededBatchIds.add(t.batchId);
+      }
+    }
+
+    const batchMap = new Map<string, TicketBatchEntity>();
+    for (const batchId of neededBatchIds) {
+      const batch = await this.batchRepo.findById(batchId);
+      if (batch && batch.status !== 'draft' && batch.status !== 'cancelled') {
+        batchMap.set(batch.id, batch);
+      }
+    }
+    return batchMap;
+  }
+
+  private ticketBelongsToRouter(
+    ticket: TicketEntity,
+    router: RouterEntity,
+    batchById: Map<string, TicketBatchEntity>
+  ): boolean {
+    if (!isCandidateStatus(ticket.status)) return false;
+
+    if (ticket.provisionedRouterId) {
+      return ticket.provisionedRouterId === router.id;
+    }
+    if (ticket.targetRouterId) {
+      return ticket.targetRouterId === router.id;
+    }
+    if (ticket.batchId) {
+      const batch = batchById.get(ticket.batchId);
+      if (!batch) return false;
+      if (batch.targetRouterId) {
+        return batch.targetRouterId === router.id;
+      }
+      if (batch.zoneId && (router.zoneIds || []).includes(batch.zoneId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Collecte les tickets candidats pour un routeur isolé en UNE seule requête filtrée par statut
+   * (sans jamais relire toute la collection `batches` ni relire chaque lot séparément).
+   */
   private async collectCandidateTicketsForRouter(router: RouterEntity): Promise<TicketEntity[]> {
-    const byId = new Map<string, TicketEntity>();
-    const batches = await this.batchRepo.findAll(1000).catch(() => []);
-    const routerBatches = batches.filter(
-      (b) =>
-        b.status !== 'draft' &&
-        b.status !== 'cancelled' &&
-        (b.targetRouterId === router.id ||
-          (!b.targetRouterId && b.zoneId && (router.zoneIds || []).includes(b.zoneId)))
-    );
-
-    for (const batch of routerBatches) {
-      const batchTickets = await this.ticketRepo
-        .findByBatchId(batch.id, Math.max(batch.quantity || 200, 1000))
-        .catch(() => []);
-      for (const t of batchTickets) {
-        if (
-          t.status === 'available' ||
-          t.status === 'assigned' ||
-          t.status === 'active' ||
-          t.status === 'sold'
-        ) {
-          if (
-            !t.provisionedRouterId ||
-            t.provisionedRouterId === router.id ||
-            t.targetRouterId === router.id
-          ) {
-            byId.set(t.id, t);
-          }
-        }
-      }
-    }
-
-    // Inclure également les tickets en ligne récents directement rattachés à ce routeur
-    const allRecent = await this.ticketRepo.findAll(500).catch(() => []);
-    for (const t of allRecent) {
-      if (byId.has(t.id)) continue;
-      if (
-        (t.provisionedRouterId === router.id || t.targetRouterId === router.id) &&
-        (t.status === 'available' ||
-          t.status === 'assigned' ||
-          t.status === 'active' ||
-          t.status === 'sold')
-      ) {
-        byId.set(t.id, t);
-      }
-    }
-
-    return Array.from(byId.values());
+    const allCandidates = await this.loadActiveCandidateTickets();
+    if (allCandidates.length === 0) return [];
+    const batchById = await this.loadBatchesForUnroutedTickets(allCandidates);
+    return allCandidates.filter((t) => this.ticketBelongsToRouter(t, router, batchById));
   }
 
   /**
@@ -535,6 +717,20 @@ export class MikrotikTicketUsageSyncService {
     options?: SyncRouterUsageOptions
   ): Promise<FleetUsageSyncReport> {
     const now = options?.now || new Date();
+    const nowMs = now.getTime();
+
+    if (!options?.force && firestoreQuotaGuard.isOpen(nowMs)) {
+      return {
+        routersChecked: 0,
+        routersReachable: 0,
+        firstLoginsRecorded: 0,
+        sessionsUpdated: 0,
+        expiredOrExhausted: 0,
+        reports: [],
+        syncedAt: this.getMostRecentSyncAt() || now.toISOString(),
+      };
+    }
+
     const batches = await this.batchRepo.findByVendorId(vendorId);
     const activeBatches = batches.filter((b) => b.status !== 'draft' && b.status !== 'cancelled');
 
@@ -549,31 +745,61 @@ export class MikrotikTicketUsageSyncService {
       }
     }
 
+    const preloadedRouters = new Map<string, RouterEntity>();
     if (zonesNeedingRouters.size > 0) {
       if (this.zoneRepo) {
         for (const zId of zonesNeedingRouters) {
-          const z = await this.zoneRepo.findById(zId).catch(() => null);
+          const z = await this.zoneRepo.findById(zId);
           for (const rId of z?.routerIds || []) {
             routerIds.add(rId);
           }
         }
       }
-      const allRouters = await this.routerRepo.findAll(200).catch(() => []);
-      for (const r of allRouters) {
-        if (r.status === 'archived' || r.status === 'maintenance') continue;
-        if ((r.zoneIds || []).some((z) => zonesNeedingRouters.has(z))) {
-          routerIds.add(r.id);
+      if (routerIds.size === 0) {
+        const allRouters = await this.routerRepo.findAll(200);
+        for (const r of allRouters) {
+          if (r.status === 'archived' || r.status === 'maintenance') continue;
+          if ((r.zoneIds || []).some((z) => zonesNeedingRouters.has(z))) {
+            routerIds.add(r.id);
+            preloadedRouters.set(r.id, r);
+          }
         }
       }
     }
 
+    if (routerIds.size === 0) {
+      return {
+        routersChecked: 0,
+        routersReachable: 0,
+        firstLoginsRecorded: 0,
+        sessionsUpdated: 0,
+        expiredOrExhausted: 0,
+        reports: [],
+        syncedAt: now.toISOString(),
+      };
+    }
+
+    // Ne lire les tickets candidats qu'une seule fois pour tous les routeurs du vendeur
+    const allCandidates = await this.loadActiveCandidateTickets();
+    const batchById = new Map<string, TicketBatchEntity>();
+    for (const b of activeBatches) {
+      batchById.set(b.id, b);
+    }
+
     const reports: RouterUsageSyncReport[] = [];
     for (const rId of routerIds) {
+      const router = preloadedRouters.get(rId) ?? (await this.routerRepo.findById(rId));
+      if (!router) continue;
+      const routerCandidates = allCandidates.filter((t) =>
+        this.ticketBelongsToRouter(t, router, batchById)
+      );
       const report = await this.syncRouterUsage(rId, {
         force: options?.force,
-        minIntervalMs: options?.minIntervalMs ?? 15_000,
+        minIntervalMs: options?.minIntervalMs ?? 60_000,
         timeoutMs: options?.timeoutMs ?? 4_500,
         now,
+        preloadedRouter: router,
+        preloadedCandidates: routerCandidates,
       });
       reports.push(report);
     }
@@ -590,34 +816,82 @@ export class MikrotikTicketUsageSyncService {
   }
 
   /**
-   * Balayage complet de tous les routeurs MikroTik actifs du parc.
+   * Balayage complet de tous les routeurs MikroTik actifs du parc en UN seul lot de lectures Firestore.
    */
   async syncAllActiveRouters(options?: SyncRouterUsageOptions): Promise<FleetUsageSyncReport> {
     const now = options?.now || new Date();
-    const routers = await this.routerRepo.findAll(200).catch(() => []);
-    const activeRouters = routers.filter(
-      (r) => r.status !== 'archived' && r.status !== 'maintenance'
-    );
+    const nowMs = now.getTime();
 
-    const reports: RouterUsageSyncReport[] = [];
-    for (const router of activeRouters) {
-      const report = await this.syncRouterUsage(router.id, {
-        force: options?.force,
-        minIntervalMs: options?.minIntervalMs ?? 20_000,
-        timeoutMs: options?.timeoutMs ?? 6_000,
-        now,
-      });
-      reports.push(report);
+    if (!options?.force && firestoreQuotaGuard.isOpen(nowMs)) {
+      return {
+        routersChecked: 0,
+        routersReachable: 0,
+        firstLoginsRecorded: 0,
+        sessionsUpdated: 0,
+        expiredOrExhausted: 0,
+        reports: [],
+        syncedAt: this.getMostRecentSyncAt() || now.toISOString(),
+      };
     }
 
-    return {
-      routersChecked: reports.length,
-      routersReachable: reports.filter((r) => r.reachable).length,
-      firstLoginsRecorded: reports.reduce((s, r) => s + r.firstLoginsRecorded, 0),
-      sessionsUpdated: reports.reduce((s, r) => s + r.sessionsUpdated, 0),
-      expiredOrExhausted: reports.reduce((s, r) => s + r.expiredOrExhausted, 0),
-      reports,
-      syncedAt: now.toISOString(),
-    };
+    try {
+      const routers = await this.routerRepo.findAll(200);
+      const activeRouters = routers.filter(
+        (r) => r.status !== 'archived' && r.status !== 'maintenance'
+      );
+
+      if (activeRouters.length === 0) {
+        firestoreQuotaGuard.recordSuccess();
+        return {
+          routersChecked: 0,
+          routersReachable: 0,
+          firstLoginsRecorded: 0,
+          sessionsUpdated: 0,
+          expiredOrExhausted: 0,
+          reports: [],
+          syncedAt: now.toISOString(),
+        };
+      }
+
+      // UNE seule lecture globale des tickets candidats pour TOUTE la flotte
+      const allCandidates = await this.loadActiveCandidateTickets();
+      const batchById =
+        allCandidates.length > 0
+          ? await this.loadBatchesForUnroutedTickets(allCandidates)
+          : new Map<string, TicketBatchEntity>();
+
+      const reports: RouterUsageSyncReport[] = [];
+      for (const router of activeRouters) {
+        const routerCandidates = allCandidates.filter((t) =>
+          this.ticketBelongsToRouter(t, router, batchById)
+        );
+        const report = await this.syncRouterUsage(router.id, {
+          force: options?.force,
+          minIntervalMs: options?.minIntervalMs ?? 120_000,
+          timeoutMs: options?.timeoutMs ?? 6_000,
+          now,
+          preloadedRouter: router,
+          preloadedCandidates: routerCandidates,
+        });
+        reports.push(report);
+      }
+
+      firestoreQuotaGuard.recordSuccess();
+
+      return {
+        routersChecked: reports.length,
+        routersReachable: reports.filter((r) => r.reachable).length,
+        firstLoginsRecorded: reports.reduce((s, r) => s + r.firstLoginsRecorded, 0),
+        sessionsUpdated: reports.reduce((s, r) => s + r.sessionsUpdated, 0),
+        expiredOrExhausted: reports.reduce((s, r) => s + r.expiredOrExhausted, 0),
+        reports,
+        syncedAt: now.toISOString(),
+      };
+    } catch (err: unknown) {
+      if (isFirestoreQuotaExceededError(err)) {
+        firestoreQuotaGuard.recordQuotaError('syncAllActiveRouters');
+      }
+      throw err;
+    }
   }
 }

@@ -7,6 +7,10 @@ import {
 import { OrderCleanupScheduler } from './services/order-cleanup.scheduler';
 import { TicketUsageSyncScheduler } from './services/ticket-usage-sync.scheduler';
 import { getDefaultTicketUsageSyncService } from './services/default-usage-sync';
+import {
+  firestoreQuotaGuard,
+  isFirestoreQuotaExceededError,
+} from './domain/utils/firestore-quota-guard';
 import { FirestoreGatewayAgentRepository } from './repositories/firestore/gateway-agent.repository';
 import { FirestoreRouterGatewayLeaseRepository } from './repositories/firestore/router-gateway-lease.repository';
 import { GatewayAuthService } from './services/gateway-auth.service';
@@ -16,23 +20,32 @@ import { registerDefaultGatewayConnectionManager } from './network/mikrotik';
 
 // 1. Initialisation et démarrage du planificateur de nettoyage périodique des commandes expirées et de reprise Outbox C3
 const orderCleanupScheduler = new OrderCleanupScheduler(defaultPublicOrderService, {
-  intervalMs: 60 * 1000, // Exécution toutes les 60 secondes en production
+  intervalMs: env.ORDER_CLEANUP_INTERVAL_MS,
   orderFulfillmentService: defaultOrderFulfillmentService,
 });
 
 // 1b. Planificateur de synchronisation périodique de l'utilisation réelle des tickets MikroTik (via relais mTLS)
 const ticketUsageSyncScheduler = new TicketUsageSyncScheduler(
   getDefaultTicketUsageSyncService(),
-  { intervalMs: 30 * 1000 }
+  { intervalMs: env.TICKET_USAGE_SYNC_INTERVAL_MS }
 );
 
 if (env.NODE_ENV !== 'test') {
   orderCleanupScheduler.start();
-  ticketUsageSyncScheduler.start();
+  if (env.TICKET_USAGE_SYNC_ENABLED) {
+    ticketUsageSyncScheduler.start();
+  } else {
+    // eslint-disable-next-line no-console
+    console.log('[TicketUsageSyncScheduler] Désactivé par configuration (TICKET_USAGE_SYNC_ENABLED=false)');
+  }
   // Exécution d'un balayage immédiat au boot pour nettoyer les commandes échues pendant l'arrêt éventuel
   orderCleanupScheduler.runOnce().catch((err) => {
-    // eslint-disable-next-line no-console
-    console.error('[Boot] Erreur lors du balayage initial des commandes expirées :', err);
+    if (isFirestoreQuotaExceededError(err)) {
+      firestoreQuotaGuard.recordQuotaError('Boot:OrderCleanupScheduler');
+    } else {
+      // eslint-disable-next-line no-console
+      console.error('[Boot] Erreur lors du balayage initial des commandes expirées :', err);
+    }
   });
 }
 
@@ -44,7 +57,8 @@ const server = app.listen(env.PORT, () => {
 📡 Port           : ${env.PORT}
 🌍 Environnement  : ${env.APP_ENV || env.NODE_ENV}
 🩺 Santé          : http://localhost:${env.PORT}${env.API_PREFIX}/health
-⏱️  Nettoyage auto : Actif (intervalle 60s)
+⏱️  Nettoyage auto : Actif (intervalle ${Math.round(env.ORDER_CLEANUP_INTERVAL_MS / 1000)}s)
+🔄 Sync MikroTik  : ${env.TICKET_USAGE_SYNC_ENABLED ? `Actif (intervalle ${Math.round(env.TICKET_USAGE_SYNC_INTERVAL_MS / 1000)}s)` : 'Désactivé'}
 🛡️  Gateway Hub    : wss://.../api/v1/gateway/connect
 ==================================================
   `);

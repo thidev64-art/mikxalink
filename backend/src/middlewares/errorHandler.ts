@@ -3,6 +3,10 @@ import { ZodError } from 'zod';
 import { AppError, NotFoundError } from '../errors/AppError';
 import { env } from '../config/env';
 import { redactSensitiveText, sanitizeForAudit } from '../domain/utils/security.utils';
+import {
+  firestoreQuotaGuard,
+  isFirestoreQuotaExceededError,
+} from '../domain/utils/firestore-quota-guard';
 
 interface ErrorResponse {
   success: false;
@@ -87,6 +91,25 @@ export const errorHandler = (
       },
     };
     res.status(400).json(response);
+    return;
+  }
+
+  // 3b. Erreur de quota Firestore (gRPC code 8 / RESOURCE_EXHAUSTED) -> 503 explicite avec Retry-After
+  if (isFirestoreQuotaExceededError(err)) {
+    firestoreQuotaGuard.recordQuotaError(`${req.method} ${safeUrl}`);
+    const retryAfterSeconds = Math.max(30, firestoreQuotaGuard.getRemainingCooldownSeconds());
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+
+    const response: ErrorResponse = {
+      success: false,
+      error: {
+        code: 'DATABASE_QUOTA_EXCEEDED',
+        message:
+          'La base de données Firestore est temporairement saturée (quota dépassé). Veuillez réessayer dans quelques instants.',
+        details: { retryAfterSeconds },
+      },
+    };
+    res.status(503).json(response);
     return;
   }
 

@@ -253,6 +253,14 @@ export class InMemoryTicketRepository
       .slice(0, limit);
   }
 
+  async findByStatuses(statuses: string[], limit = 500, tx?: any): Promise<TicketEntity[]> {
+    tx?.recordRead?.('findByStatuses');
+    const set = new Set(statuses);
+    return Array.from(this.items.values())
+      .filter((t) => set.has(t.status))
+      .slice(0, limit);
+  }
+
   async countByOriginType(originType: TicketOriginType, tx?: any): Promise<number> {
     tx?.recordRead?.('countByOriginType');
     return Array.from(this.items.values()).filter((t) => t.originType === originType).length;

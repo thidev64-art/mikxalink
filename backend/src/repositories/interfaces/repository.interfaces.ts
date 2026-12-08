@@ -7,6 +7,7 @@ import {
   TicketBatchEntity,
   BatchAssignmentEntity,
   TicketEntity,
+  TicketStatus,
   SaleEntity,
   PaymentEntity,
   PaymentRelatedEntityType,
@@ -69,6 +70,7 @@ export interface ITicketRepository extends IBaseRepository<TicketEntity> {
   findByOrderId?(orderId: string, tx?: TransactionContext): Promise<TicketEntity | null>;
   findByBatchId(batchId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   findByOriginPointOfSaleId(pointOfSaleId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
+  findByStatuses?(statuses: TicketStatus[], limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   countByOriginType?(originType: TicketOriginType, tx?: TransactionContext): Promise<number>;
 }
 

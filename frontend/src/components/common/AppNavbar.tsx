@@ -38,8 +38,8 @@ export function AppNavbar({
 }: AppNavbarProps): React.JSX.Element {
   const navigate = useNavigate();
   const { user, isSuperAdmin, role, signOut, isSignedIn } = useAuthUser();
-  const { status: healthStatus } = useApiHealth(20000);
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications(15000);
+  const { status: healthStatus } = useApiHealth(30000);
+  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications(60000);
   const [isNotifOpen, setIsNotifOpen] = useState<boolean>(false);
   const notifRef = useRef<HTMLDivElement>(null);
 

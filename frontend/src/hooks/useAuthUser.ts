@@ -3,6 +3,7 @@ import type { AppUser, AuthContextState, UserRole } from '@/types/auth';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { apiClient } from '@/services/apiClient';
 import { authService, UserProfileData } from '@/services/authService';
+import { extractRetryAfterSeconds, isServerOrQuotaError } from '@/services/pollingBackoff';
 
 export const CLERK_PUBLISHABLE_KEY = (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || '')
   .trim()
@@ -17,6 +18,78 @@ export const isClerkConfigured = Boolean(
 // Adresses officielles des comptes administrateurs TikWiFi
 export const SUPER_ADMIN_EMAILS = ['thidev64@gmail.com', 'superadmin@tikwifi.local'];
 export const ADMIN_EMAILS = ['passbay42@gmail.com', 'admin@tikwifi.local'];
+
+// Déduplication globale (single-flight + cache 60s) de GET /api/v1/auth/me
+// Évite d'émettre 4-5 appels simultanés lorsque ProtectedRoute, AppNavbar, AppSidebar, useNotifications et la page montent ensemble.
+interface SharedAuthProfileEntry {
+  userId: string;
+  profile: UserProfileData | null;
+  fetchedAtMs: number;
+  cooldownUntilMs: number;
+  inFlight: Promise<UserProfileData | null> | null;
+}
+
+const AUTH_PROFILE_TTL_MS = 60_000;
+const AUTH_ERROR_COOLDOWN_MS = 30_000;
+let sharedAuthProfile: SharedAuthProfileEntry | null = null;
+
+export function clearSharedAuthProfileCache(): void {
+  sharedAuthProfile = null;
+}
+
+function fetchSharedAuthProfile(userId: string): Promise<UserProfileData | null> {
+  const now = Date.now();
+  if (sharedAuthProfile && sharedAuthProfile.userId === userId) {
+    if (sharedAuthProfile.inFlight) {
+      return sharedAuthProfile.inFlight;
+    }
+    if (sharedAuthProfile.profile && now - sharedAuthProfile.fetchedAtMs < AUTH_PROFILE_TTL_MS) {
+      return Promise.resolve(sharedAuthProfile.profile);
+    }
+    if (now < sharedAuthProfile.cooldownUntilMs) {
+      return Promise.resolve(sharedAuthProfile.profile);
+    }
+  }
+
+  const entry: SharedAuthProfileEntry = {
+    userId,
+    profile:
+      sharedAuthProfile && sharedAuthProfile.userId === userId
+        ? sharedAuthProfile.profile
+        : null,
+    fetchedAtMs:
+      sharedAuthProfile && sharedAuthProfile.userId === userId
+        ? sharedAuthProfile.fetchedAtMs
+        : 0,
+    cooldownUntilMs: 0,
+    inFlight: null,
+  };
+
+  const requestPromise = authService
+    .getMe()
+    .then((profile) => {
+      entry.profile = profile;
+      entry.fetchedAtMs = Date.now();
+      entry.cooldownUntilMs = 0;
+      entry.inFlight = null;
+      return profile;
+    })
+    .catch((err) => {
+      const retryAfterSec = extractRetryAfterSeconds(err);
+      const cooldownMs = isServerOrQuotaError(err)
+        ? Math.max(AUTH_ERROR_COOLDOWN_MS, (retryAfterSec || 0) * 1000)
+        : 10_000;
+      entry.cooldownUntilMs = Date.now() + cooldownMs;
+      entry.inFlight = null;
+      // eslint-disable-next-line no-console
+      console.warn('[useAuthUser] Vérification backend /auth/me en attente ou échouée:', err?.message);
+      return entry.profile;
+    });
+
+  entry.inFlight = requestPromise;
+  sharedAuthProfile = entry;
+  return requestPromise;
+}
 
 /**
  * Hook centralisant les informations d'authentification Clerk réelles,
@@ -43,35 +116,51 @@ export function useAuthUser(): AuthContextState {
   const { getToken, isLoaded: isAuthLoaded } = useAuth();
   const { signOut } = useClerk();
 
-  const [backendProfile, setBackendProfile] = useState<UserProfileData | null>(null);
-  const [hasVerifiedBackend, setHasVerifiedBackend] = useState(false);
+  const currentUserId = user?.id || null;
 
-  // Synchronisation du token provider Clerk avec le client API REST et consolidation backend
+  const [backendProfile, setBackendProfile] = useState<UserProfileData | null>(() => {
+    if (
+      currentUserId &&
+      sharedAuthProfile &&
+      sharedAuthProfile.userId === currentUserId &&
+      sharedAuthProfile.profile
+    ) {
+      return sharedAuthProfile.profile;
+    }
+    return null;
+  });
+  const [hasVerifiedBackend, setHasVerifiedBackend] = useState<boolean>(() => {
+    return Boolean(
+      currentUserId &&
+        sharedAuthProfile &&
+        sharedAuthProfile.userId === currentUserId &&
+        sharedAuthProfile.fetchedAtMs > 0
+    );
+  });
+
+  // Synchronisation dédiée du token provider Clerk (ne redéclenche jamais /auth/me)
   useEffect(() => {
-    let isMounted = true;
     if (isSignedIn) {
-      apiClient.setTokenProvider(async () => {
-        return getToken();
-      });
-
-      // Interrogation autoritaire du backend pour consolidation du profil et rôle
-      authService
-        .getMe()
-        .then((profile) => {
-          if (isMounted) {
-            setBackendProfile(profile);
-            setHasVerifiedBackend(true);
-          }
-        })
-        .catch((err) => {
-          // eslint-disable-next-line no-console
-          console.warn('[useAuthUser] Vérification backend /auth/me en attente ou échouée:', err?.message);
-          if (isMounted) {
-            setHasVerifiedBackend(true);
-          }
-        });
+      apiClient.setTokenProvider(async () => getToken());
     } else {
       apiClient.setTokenProvider(async () => null);
+    }
+  }, [isSignedIn, getToken]);
+
+  // Interrogation autoritaire et dédupliquée de /auth/me (1 seule requête partagée par utilisateur)
+  useEffect(() => {
+    let isMounted = true;
+    if (isSignedIn && currentUserId) {
+      fetchSharedAuthProfile(currentUserId).then((profile) => {
+        if (isMounted) {
+          if (profile) {
+            setBackendProfile(profile);
+          }
+          setHasVerifiedBackend(true);
+        }
+      });
+    } else if (!isSignedIn) {
+      clearSharedAuthProfileCache();
       setBackendProfile(null);
       setHasVerifiedBackend(false);
     }
@@ -79,7 +168,7 @@ export function useAuthUser(): AuthContextState {
     return () => {
       isMounted = false;
     };
-  }, [isSignedIn, getToken]);
+  }, [isSignedIn, currentUserId]);
 
   // Résolution sécurisée du rôle utilisateur (Défaut strict : 'client')
   const effectiveRole: UserRole = useMemo(() => {
@@ -146,6 +235,7 @@ export function useAuthUser(): AuthContextState {
 
   const handleSignOut = useCallback(async () => {
     try {
+      clearSharedAuthProfileCache();
       apiClient.setTokenProvider(async () => null);
       setBackendProfile(null);
       sessionStorage.removeItem('tikwifi_dev_user');
@@ -175,6 +265,7 @@ export function useAuthUser(): AuthContextState {
  * Utilitaire de test local conservé pour scripts d'automatisation headless si requis
  */
 export function logoutDev(): void {
+  clearSharedAuthProfileCache();
   sessionStorage.removeItem('tikwifi_dev_user');
   window.location.href = '/login';
 }

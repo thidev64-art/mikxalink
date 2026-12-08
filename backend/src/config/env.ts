@@ -126,6 +126,29 @@ const envSchema = z.object({
   MTLS_RELAY_CA_CERT: z.string().optional(),
   MTLS_RELAY_CLIENT_CERT: z.string().optional(),
   MTLS_RELAY_CLIENT_KEY: z.string().optional(),
+
+  // Planificateurs en arrière-plan (maîtrise du quota Firestore)
+  TICKET_USAGE_SYNC_ENABLED: z
+    .string()
+    .optional()
+    .default('true')
+    .transform((val) => val.trim().toLowerCase() !== 'false'),
+  TICKET_USAGE_SYNC_INTERVAL_MS: z
+    .string()
+    .optional()
+    .default('180000')
+    .transform((val) => parseInt(val.trim(), 10))
+    .refine((val) => !isNaN(val) && val >= 15000 && val <= 3600000, {
+      message: 'TICKET_USAGE_SYNC_INTERVAL_MS doit être compris entre 15000 et 3600000 ms',
+    }),
+  ORDER_CLEANUP_INTERVAL_MS: z
+    .string()
+    .optional()
+    .default('120000')
+    .transform((val) => parseInt(val.trim(), 10))
+    .refine((val) => !isNaN(val) && val >= 30000 && val <= 3600000, {
+      message: 'ORDER_CLEANUP_INTERVAL_MS doit être compris entre 30000 et 3600000 ms',
+    }),
 }).refine(
   (data) => {
     if (

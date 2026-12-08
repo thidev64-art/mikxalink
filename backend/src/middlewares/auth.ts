@@ -5,8 +5,23 @@ import { env } from '../config/env';
 import { ServiceUnavailableError, UnauthorizedError, ForbiddenError } from '../errors/AppError';
 import { IVendorRepository } from '../repositories/interfaces/repository.interfaces';
 import { FirestoreVendorRepository } from '../repositories/firestore/vendor.repository';
+import { VendorEntity } from '../domain/types';
+import {
+  firestoreQuotaGuard,
+  isFirestoreQuotaExceededError,
+} from '../domain/utils/firestore-quota-guard';
 
 export type UserRole = 'super_admin' | 'admin' | 'vendor' | 'client';
+
+export interface AuthenticatedVendorSummary {
+  id: string;
+  fullName: string;
+  businessName: string | null;
+  phone: string;
+  pointOfSaleIds: string[];
+  status: string;
+  activationStatus: string;
+}
 
 export interface AuthenticatedUser {
   userId: string;
@@ -14,6 +29,8 @@ export interface AuthenticatedUser {
   role: UserRole;
   email?: string | null;
   isEmailVerified?: boolean;
+  vendorId?: string | null;
+  vendorProfile?: AuthenticatedVendorSummary | null;
   claims: Record<string, unknown>;
 }
 
@@ -37,11 +54,42 @@ interface CachedIdentity {
 const identityCache = new Map<string, CachedIdentity>();
 const CACHE_TTL_MS = 2 * 60 * 1000;
 
+// Cache mémoire court (60s) pour la fiche vendeur Firestore afin d'éviter une lecture DB à chaque appel HTTP
+interface CachedVendorLookup {
+  vendor: VendorEntity | null;
+  cachedAt: number;
+}
+const vendorAuthCache = new Map<string, CachedVendorLookup>();
+const VENDOR_CACHE_TTL_MS = 60 * 1000;
+
+function toVendorSummary(vendor: VendorEntity | null): AuthenticatedVendorSummary | null {
+  if (!vendor) return null;
+  return {
+    id: vendor.id,
+    fullName: vendor.fullName,
+    businessName: vendor.businessName || null,
+    phone: vendor.phone,
+    pointOfSaleIds: vendor.pointOfSaleIds || [],
+    status: vendor.status,
+    activationStatus: vendor.activationStatus,
+  };
+}
+
+export function invalidateVendorAuthCache(userId?: string): void {
+  if (userId) {
+    vendorAuthCache.delete(userId);
+  } else {
+    vendorAuthCache.clear();
+  }
+}
+
 export function invalidateIdentityCache(userId?: string): void {
   if (userId) {
     identityCache.delete(userId);
+    vendorAuthCache.delete(userId);
   } else {
     identityCache.clear();
+    vendorAuthCache.clear();
   }
 }
 
@@ -314,10 +362,19 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
           role = cachedMetadataRole;
         }
 
-        // RÈGLE 4 : Vérification de la liaison vendeur dans Firestore (activation, auto-réconciliation et blocage des vendeurs suspendus/archivés)
+        // RÈGLE 4 : Vérification de la liaison vendeur dans Firestore (avec cache court 60s sécurisé hors mode test)
+        let resolvedVendor: VendorEntity | null | undefined = undefined;
         if ((role === 'client' || role === 'vendor') && vendorRepo) {
+          const useVendorCache = !customVendorRepo && env.NODE_ENV !== 'test';
+          const cachedVendorEntry = useVendorCache ? vendorAuthCache.get(auth.userId) : undefined;
+          const isVendorCacheValid = Boolean(
+            cachedVendorEntry && now - cachedVendorEntry.cachedAt < VENDOR_CACHE_TTL_MS
+          );
+
           try {
-            let vendor = await vendorRepo.findByUserId(auth.userId);
+            let vendor: VendorEntity | null = isVendorCacheValid
+              ? cachedVendorEntry!.vendor
+              : await vendorRepo.findByUserId(auth.userId);
 
             // Si Clerk portait encore le rôle 'vendor' mais que le vendeur a été suspendu/archivé en base, révoquer l'accès vendeur
             if (role === 'vendor') {
@@ -327,7 +384,7 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
               }
             } else {
               // Auto-réconciliation par adresse e-mail vérifiée si le compte n'était pas encore rattaché par userId
-              if (!vendor && normalizedEmail && isEmailVerified) {
+              if (!vendor && !isVendorCacheValid && normalizedEmail && isEmailVerified) {
                 const vendorByEmail = await vendorRepo.findByEmail(normalizedEmail);
                 if (vendorByEmail && vendorByEmail.status === 'active') {
                   vendor = vendorByEmail;
@@ -357,9 +414,18 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
                 });
               }
             }
+
+            resolvedVendor = vendor;
+            if (useVendorCache && !isVendorCacheValid) {
+              vendorAuthCache.set(auth.userId, { vendor, cachedAt: Date.now() });
+            }
           } catch (vendorLookupErr) {
-            // eslint-disable-next-line no-console
-            console.warn('[requireAuth] Erreur lors de la vérification de la fiche vendeur Firestore:', vendorLookupErr);
+            if (isFirestoreQuotaExceededError(vendorLookupErr)) {
+              firestoreQuotaGuard.recordQuotaError('requireAuth:vendorLookup');
+            } else {
+              // eslint-disable-next-line no-console
+              console.warn('[requireAuth] Erreur lors de la vérification de la fiche vendeur Firestore:', vendorLookupErr);
+            }
           }
         }
 
@@ -379,6 +445,12 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
           role,
           email: normalizedEmail,
           isEmailVerified,
+          ...(resolvedVendor !== undefined
+            ? {
+                vendorId: resolvedVendor ? resolvedVendor.id : null,
+                vendorProfile: toVendorSummary(resolvedVendor),
+              }
+            : {}),
           claims,
         };
 

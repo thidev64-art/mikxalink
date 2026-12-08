@@ -7,6 +7,7 @@ import {
   RouterPurchaseJourneyReadiness,
   MikrotikActiveSession,
 } from '@/services/routerService';
+import { isServerOrQuotaError } from '@/services/pollingBackoff';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -203,6 +204,9 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
           err?.message ||
           'Impossible de joindre le routeur MikroTik';
         setError(msg);
+        if (isServerOrQuotaError(err)) {
+          setAutoRefresh(false);
+        }
       } finally {
         isFetchingOverviewRef.current = false;
         setLoading(false);
@@ -249,6 +253,9 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
         err?.message ||
         'Échec de la lecture du trafic réseau';
       setTrafficError(msg);
+      if (isServerOrQuotaError(err)) {
+        setAutoRefresh(false);
+      }
     } finally {
       isFetchingTrafficRef.current = false;
     }
@@ -268,19 +275,21 @@ export function AdminRouterMonitoringPage(): React.JSX.Element {
     fetchOverview();
   }, [fetchOverview]);
 
-  // Boucle d'actualisation automatique de l'overview (5s)
+  // Boucle d'actualisation automatique de l'overview (5s, en pause quand l'onglet est masqué)
   useEffect(() => {
     if (!autoRefresh) return;
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetchOverview(false);
     }, 5000);
     return () => clearInterval(interval);
   }, [autoRefresh, fetchOverview]);
 
-  // Boucle d'actualisation rapide du trafic TX/RX (2s)
+  // Boucle d'actualisation rapide du trafic TX/RX (2s, en pause quand l'onglet est masqué)
   useEffect(() => {
     if (!autoRefresh || !selectedInterface) return;
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetchTraffic();
     }, 2000);
     return () => clearInterval(interval);
