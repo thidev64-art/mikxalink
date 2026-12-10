@@ -9,6 +9,7 @@ import {
   RelayHandshakeResponse,
   RelayRegistryReloadReport,
 } from './mtls-relay.types';
+import { ftpRetrieve, ftpStore, RouterFtpError, validateRouterFilePath } from './router-ftp.client';
 
 const ALLOWED_CONTROL_ACTIONS = new Set<RelayControlAction>([
   'admin.health',
@@ -142,8 +143,15 @@ export class TikWiFiMtlsRelayServer {
   private readonly authorizedControlCertCNs: string[];
   private readonly authorizedControlCertFingerprints: string[];
   private readonly controlHandler?: RelayControlHandler;
+  private readonly routerFtpPort: number;
+  private readonly fileTransferTimeoutMs: number;
+  private readonly maxFileSizeBytes: number;
+  private readonly activeFileTransfers = new Map<string, number>();
 
   constructor(private readonly options: MtlsRelayServerOptions) {
+    this.routerFtpPort = options.routerFtpPort ?? 21;
+    this.fileTransferTimeoutMs = options.fileTransferTimeoutMs ?? 60_000;
+    this.maxFileSizeBytes = options.maxFileSizeBytes ?? 20 * 1024 * 1024;
     this.maxConcurrentConnections = options.maxConcurrentConnections ?? 100;
     this.maxConnectionsPerRouter = options.maxConnectionsPerRouter ?? 3;
     this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 3000;
@@ -774,6 +782,12 @@ export class TikWiFiMtlsRelayServer {
       return;
     }
 
+    // 1bis. Transfert de fichier via FTP dans le tunnel (lecture / écriture uniquement)
+    if (request.action === 'file.read' || request.action === 'file.write') {
+      this.processFileRequest(clientSocket, request, remainingBytes, certInfo);
+      return;
+    }
+
     if (
       request.action !== 'connect' ||
       typeof request.routerId !== 'string' ||
@@ -1011,6 +1025,168 @@ export class TikWiFiMtlsRelayServer {
         });
       }
     });
+  }
+
+  /**
+   * Lecture / écriture d'un fichier du routeur par FTP, exécutée par le relais dans le tunnel.
+   * Mêmes contrôles que « connect » (registre, révocation, certificat autorisé pour ce routeur),
+   * hôte = adresse VPN du registre, port FTP fixé côté serveur.
+   */
+  private processFileRequest(
+    clientSocket: tls.TLSSocket,
+    request: Record<string, unknown>,
+    remainingBytes: Buffer,
+    certInfo: { clientCN: string; clientFingerprint: string }
+  ): void {
+    const fail = (code: RelayHandshakeResponse['code'], message: string) =>
+      this.sendErrorAndClose(clientSocket, { status: 'error', code, message });
+
+    const isCredential = (v: unknown): v is string =>
+      typeof v === 'string' && v.length > 0 && v.length <= 256 && !/[\r\n\0]/.test(v);
+
+    if (typeof request.routerId !== 'string' || request.routerId.trim().length === 0) {
+      fail('INVALID_HANDSHAKE', 'Paramètre routerId obligatoire');
+      return;
+    }
+    if (!isCredential(request.username) || !isCredential(request.password)) {
+      fail('INVALID_HANDSHAKE', 'Identifiants du routeur manquants ou invalides');
+      return;
+    }
+    let remotePath: string;
+    try {
+      remotePath = validateRouterFilePath(request.path);
+    } catch (err) {
+      fail('INVALID_HANDSHAKE', err instanceof Error ? err.message : 'Chemin invalide');
+      return;
+    }
+
+    const routerId = request.routerId.trim();
+    const router = this.routerRegistry.get(routerId);
+    if (!router) {
+      fail('ROUTER_NOT_FOUND', `Routeur "${routerId}" non répertorié dans le registre de gestion`);
+      return;
+    }
+    if (router.isRevoked) {
+      fail('ROUTER_REVOKED', `L'accès au routeur "${routerId}" a été révoqué`);
+      return;
+    }
+    if (!this.isCertificateAuthorizedForRouter(router, certInfo)) {
+      fail(
+        'CERTIFICATE_UNAUTHORIZED_FOR_ROUTER',
+        `Certificat client "${certInfo.clientCN}" non autorisé pour le routeur "${routerId}"`
+      );
+      return;
+    }
+    const running = this.activeFileTransfers.get(routerId) ?? 0;
+    if (running >= 2) {
+      fail('CONCURRENCY_LIMIT_EXCEEDED', `Transferts de fichiers simultanés trop nombreux pour "${routerId}"`);
+      return;
+    }
+
+    const target = {
+      host: router.vpnIp,
+      port: this.routerFtpPort,
+      username: request.username,
+      password: request.password,
+      timeoutMs: this.fileTransferTimeoutMs,
+    };
+
+    const mapError = (err: unknown): RelayHandshakeResponse => {
+      const message = err instanceof Error ? err.message : 'Échec du transfert de fichier';
+      const code =
+        err instanceof RouterFtpError
+          ? err.code === 'FTP_NOT_FOUND'
+            ? 'FILE_NOT_FOUND'
+            : err.code === 'FTP_AUTH_FAILED'
+              ? 'FILE_AUTH_FAILED'
+              : err.code === 'FTP_TOO_LARGE'
+                ? 'FILE_TOO_LARGE'
+                : 'FILE_TRANSFER_FAILED'
+          : 'FILE_TRANSFER_FAILED';
+      return { status: 'error', code, message };
+    };
+
+    const track = async (op: () => Promise<void>) => {
+      this.activeFileTransfers.set(routerId, (this.activeFileTransfers.get(routerId) ?? 0) + 1);
+      try {
+        await op();
+      } catch (err) {
+        this.sendErrorAndClose(clientSocket, mapError(err));
+      } finally {
+        const left = (this.activeFileTransfers.get(routerId) ?? 1) - 1;
+        if (left <= 0) this.activeFileTransfers.delete(routerId);
+        else this.activeFileTransfers.set(routerId, left);
+      }
+    };
+
+    if (request.action === 'file.read') {
+      const requestedMax =
+        typeof request.maxSizeBytes === 'number' && request.maxSizeBytes > 0
+          ? Math.min(request.maxSizeBytes, this.maxFileSizeBytes)
+          : this.maxFileSizeBytes;
+      void track(async () => {
+        const content = await ftpRetrieve(target, remotePath, requestedMax);
+        if (clientSocket.destroyed) return;
+        const header: RelayHandshakeResponse = { status: 'connected', routerId, size: content.length };
+        clientSocket.write(JSON.stringify(header) + '\n');
+        clientSocket.end(content);
+      });
+      return;
+    }
+
+    // file.write : lire exactement `size` octets après la trame JSON
+    const size = request.size;
+    if (typeof size !== 'number' || !Number.isInteger(size) || size < 0 || size > this.maxFileSizeBytes) {
+      fail('FILE_TOO_LARGE', `Taille de fichier invalide (maximum ${this.maxFileSizeBytes} octets)`);
+      return;
+    }
+
+    let received = remainingBytes;
+    let started = false;
+    const uploadTimer = setTimeout(() => {
+      if (!started) {
+        clientSocket.removeListener('data', onUploadData);
+        fail('FILE_TRANSFER_FAILED', 'Délai dépassé pendant la réception du fichier à transférer');
+      }
+    }, this.fileTransferTimeoutMs);
+
+    const startStore = () => {
+      if (started) return;
+      started = true;
+      clearTimeout(uploadTimer);
+      clientSocket.removeListener('data', onUploadData);
+      const content = received.subarray(0, size);
+      void track(async () => {
+        await ftpStore(target, remotePath, content);
+        if (clientSocket.destroyed) return;
+        const ok: RelayHandshakeResponse = { status: 'connected', routerId, size: content.length };
+        clientSocket.end(JSON.stringify(ok) + '\n');
+      });
+    };
+
+    const onUploadData = (chunk: Buffer) => {
+      received = Buffer.concat([received, chunk]);
+      if (received.length > size) {
+        clearTimeout(uploadTimer);
+        clientSocket.removeListener('data', onUploadData);
+        started = true;
+        fail('INVALID_HANDSHAKE', 'Plus d’octets reçus que la taille annoncée');
+        return;
+      }
+      if (received.length === size) startStore();
+    };
+
+    if (received.length > size) {
+      clearTimeout(uploadTimer);
+      fail('INVALID_HANDSHAKE', 'Plus d’octets reçus que la taille annoncée');
+      return;
+    }
+    if (received.length === size) {
+      startStore();
+    } else {
+      clientSocket.on('data', onUploadData);
+      clientSocket.once('close', () => clearTimeout(uploadTimer));
+    }
   }
 
   private terminateSession(sessionId: string, reason: string): void {

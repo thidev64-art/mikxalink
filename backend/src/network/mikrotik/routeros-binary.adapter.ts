@@ -65,6 +65,20 @@ export interface IRouterOSBinaryTransport {
   connectAndAuthenticate(config: MikrotikClientConnectionConfig): Promise<void>;
   executeCommand(commandPath: string, params?: Record<string, string | number>): Promise<RouterOSRawSentence[]>;
   close(): Promise<void>;
+  /** Lecture de fichier déléguée au relais mTLS (FTP dans le tunnel SSTP), si le transport le permet. */
+  readFileViaRelay?(
+    routerId: string,
+    filePath: string,
+    credentials: { username: string; password: string },
+    maxSizeBytes: number
+  ): Promise<Buffer>;
+  /** Écriture de fichier déléguée au relais mTLS (FTP dans le tunnel SSTP), si le transport le permet. */
+  writeFileViaRelay?(
+    routerId: string,
+    filePath: string,
+    credentials: { username: string; password: string },
+    content: Buffer
+  ): Promise<void>;
 }
 
 /**
@@ -1037,6 +1051,7 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       }
 
       let contentBuffer: Buffer | null = null;
+      let relayFileError: string | null = null;
       if (expectedSizeBytes === 0) {
         contentBuffer = Buffer.alloc(0);
       } else {
@@ -1058,6 +1073,22 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
             // Service FTP inaccessible ou désactivé sur le MikroTik, repli sur l'API binaire RouterOS
             contentBuffer = null;
           }
+        } else if (
+          typeof transport.readFileViaRelay === 'function' &&
+          expectedSizeBytes > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES
+        ) {
+          // Mode relais mTLS : le relais lit le fichier par FTP à l'intérieur du tunnel SSTP
+          try {
+            contentBuffer = await transport.readFileViaRelay(
+              this.config.routerId,
+              resolved.fullRouterPath,
+              { username: this.config.username, password: this.config.password },
+              maxSizeBytes
+            );
+          } catch (relayErr: unknown) {
+            relayFileError = relayErr instanceof Error ? relayErr.message : String(relayErr);
+            contentBuffer = null;
+          }
         }
 
         // 2. Repli API binaire RouterOS (/file/print)
@@ -1074,8 +1105,9 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         (!contentBuffer || contentBuffer.length < expectedSizeBytes) &&
         expectedSizeBytes > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES
       ) {
-        const transportLimitationDetail =
-          this.config.connectionMode === 'mtls-relay'
+        const transportLimitationDetail = relayFileError
+          ? `le transfert FTP relayé dans le tunnel a échoué (${relayFileError}) — vérifiez que le service FTP du routeur est actif et que le groupe miksalink-service possède le droit « ftp »`
+          : this.config.connectionMode === 'mtls-relay'
             ? 'le transfert FTP (port 21 / PASV) n\'est pas encore relayé à travers le tunnel SSTP/mTLS et aucun accès TCP direct n\'est autorisé'
             : this.config.connectionMode === 'gateway'
               ? 'le transfert FTP (port 21 / PASV) n\'est pas supporté via l\'agent passerelle et aucun accès TCP direct n\'est autorisé'
@@ -1175,9 +1207,32 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         }
       }
 
+      // 1bis. Mode relais mTLS : le relais dépose le fichier par FTP à l'intérieur du tunnel SSTP
+      let relayWriteError: string | null = null;
+      if (!this.isDirectFtpAllowed() && typeof transport.writeFileViaRelay === 'function') {
+        try {
+          await transport.writeFileViaRelay(
+            this.config.routerId,
+            resolved.fullRouterPath,
+            { username: this.config.username, password: this.config.password },
+            contentBuffer
+          );
+          return {
+            name: resolved.fullRouterPath,
+            relativePath: resolved.relativePath,
+            sizeBytes: contentBuffer.length,
+            sha256,
+            transportUsed: 'ftp',
+          };
+        } catch (relayErr: unknown) {
+          relayWriteError = relayErr instanceof Error ? relayErr.message : String(relayErr);
+        }
+      }
+
       // 2. Repli contrôlé via API binaire RouterOS (/file/set ou /file/add sur v7)
-      const ftpUnavailableReason =
-        this.config.connectionMode === 'mtls-relay'
+      const ftpUnavailableReason = relayWriteError
+        ? `le transfert FTP relayé dans le tunnel a échoué (${relayWriteError}) — vérifiez que le service FTP du routeur est actif et que le groupe miksalink-service possède le droit « ftp »`
+        : this.config.connectionMode === 'mtls-relay'
           ? 'le transfert FTP (port 21 / PASV) n\'est pas encore pris en charge par le relais mTLS (port 8728 uniquement) et le TCP direct est interdit'
           : this.config.connectionMode === 'gateway'
             ? 'le transfert FTP (port 21 / PASV) n\'est pas pris en charge par l\'agent passerelle et le TCP direct est interdit'

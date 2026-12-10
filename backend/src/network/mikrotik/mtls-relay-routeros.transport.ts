@@ -51,6 +51,147 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
   constructor(private readonly relayOptions: MtlsRelayClientOptions) {}
 
   /**
+   * Lit un fichier du routeur : le relais le récupère par FTP dans le tunnel SSTP.
+   * Contourne la limite de 4095 octets de l'API RouterOS v6, sans aucun accès direct au routeur.
+   */
+  async readFileViaRelay(
+    routerId: string,
+    filePath: string,
+    credentials: { username: string; password: string },
+    maxSizeBytes: number
+  ): Promise<Buffer> {
+    const { size, payload } = await this.relayFileExchange(
+      { action: 'file.read', routerId, path: filePath, ...credentials, maxSizeBytes },
+      null,
+      true
+    );
+    if (payload.length !== size) {
+      throw new MikrotikInvalidResponseError(
+        `Transfert relais incomplet pour "${filePath}" : ${payload.length} octets reçus sur ${size} annoncés`
+      );
+    }
+    return payload;
+  }
+
+  /** Écrit un fichier sur le routeur : le relais le dépose par FTP dans le tunnel SSTP. */
+  async writeFileViaRelay(
+    routerId: string,
+    filePath: string,
+    credentials: { username: string; password: string },
+    content: Buffer
+  ): Promise<void> {
+    await this.relayFileExchange(
+      { action: 'file.write', routerId, path: filePath, ...credentials, size: content.length },
+      content,
+      false
+    );
+  }
+
+  private relayFileExchange(
+    request: Record<string, unknown>,
+    body: Buffer | null,
+    expectPayload: boolean
+  ): Promise<{ size: number; payload: Buffer }> {
+    const timeoutMs = Math.max(this.relayOptions.defaultTimeoutMs ?? 0, 90_000);
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let header: RelayHandshakeResponse | null = null;
+      let buffer = Buffer.alloc(0);
+
+      const finish = (err: Error | null, value?: { size: number; payload: Buffer }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (!socket.destroyed) socket.destroy();
+        if (err) reject(err);
+        else resolve(value!);
+      };
+
+      const timer = setTimeout(
+        () =>
+          finish(
+            new MikrotikTimeoutError(
+              `Délai dépassé lors du transfert de fichier via le relais mTLS (${this.relayOptions.relayHost}:${this.relayOptions.relayPort})`
+            )
+          ),
+        timeoutMs
+      );
+
+      const socket = tls.connect(
+        {
+          host: this.relayOptions.relayHost,
+          port: this.relayOptions.relayPort,
+          ca: this.relayOptions.ca,
+          cert: this.relayOptions.cert,
+          key: this.relayOptions.key,
+          minVersion: 'TLSv1.2',
+          rejectUnauthorized: true,
+        },
+        () => {
+          socket.write(JSON.stringify(request) + '\n');
+          if (body && body.length > 0) socket.write(body);
+        }
+      );
+
+      const parseHeader = (): boolean => {
+        if (header) return true;
+        const idx = buffer.indexOf(0x0a);
+        if (idx === -1) {
+          if (buffer.length > 4096) {
+            finish(new MikrotikUnreachableError('Réponse du relais mTLS trop volumineuse'));
+          }
+          return false;
+        }
+        try {
+          header = JSON.parse(buffer.subarray(0, idx).toString('utf8')) as RelayHandshakeResponse;
+        } catch {
+          finish(new MikrotikUnreachableError('Réponse JSON invalide reçue du relais mTLS'));
+          return false;
+        }
+        buffer = buffer.subarray(idx + 1);
+        if (header.status !== 'connected') {
+          const detail = redactSensitiveText(header.message || 'Transfert refusé');
+          const err =
+            header.code === 'FILE_AUTH_FAILED'
+              ? new MikrotikAuthenticationError(`Transfert de fichier refusé par le routeur : ${detail}`)
+              : new MikrotikUnreachableError(
+                  `Transfert de fichier via le relais impossible (${header.code || 'UNKNOWN'}) : ${detail}`
+                );
+          finish(err);
+          return false;
+        }
+        return true;
+      };
+
+      socket.on('data', (chunk: Buffer) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        if (!parseHeader()) return;
+        const size = header!.size ?? 0;
+        if (!expectPayload) {
+          finish(null, { size, payload: Buffer.alloc(0) });
+        } else if (buffer.length > size) {
+          finish(new MikrotikInvalidResponseError('Le relais a renvoyé plus d’octets que la taille annoncée'));
+        } else if (buffer.length === size) {
+          finish(null, { size, payload: buffer });
+        }
+      });
+      socket.on('end', () => {
+        if (header && header.status === 'connected' && expectPayload) {
+          finish(null, { size: header.size ?? 0, payload: buffer });
+        } else if (!header) {
+          finish(new MikrotikUnreachableError('Le relais mTLS a fermé la connexion sans réponse'));
+        }
+      });
+      socket.on('error', (err: Error) =>
+        finish(new MikrotikUnreachableError(`Erreur de liaison avec le relais mTLS : ${err.message}`))
+      );
+      socket.on('close', () => {
+        if (!settled) finish(new MikrotikUnreachableError('Liaison avec le relais mTLS interrompue'));
+      });
+    });
+  }
+
+  /**
    * Établit la socket mTLS vers le relais, valide le routeur cible et s'authentifie sur RouterOS.
    */
   async connectAndAuthenticate(config: MikrotikClientConnectionConfig): Promise<void> {

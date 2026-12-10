@@ -38,6 +38,22 @@ export interface RelayHandshakeRequest {
   port?: never;
 }
 
+/**
+ * Transfert de fichier routeur réalisé par le relais via FTP à l'intérieur du tunnel SSTP
+ * (contourne la limite de 4095 octets de l'API RouterOS v6). Jamais d'hôte ni de port fournis par le client.
+ */
+export interface RelayFileRequest {
+  action: 'file.read' | 'file.write';
+  routerId: string;
+  path: string;
+  username: string;
+  password: string;
+  /** file.write : taille exacte des octets qui suivent la trame JSON. */
+  size?: number;
+  /** file.read : taille maximale acceptée. */
+  maxSizeBytes?: number;
+}
+
 export type RelayControlAction =
   | 'admin.health'
   | 'admin.provision_router'
@@ -80,8 +96,14 @@ export interface RelayHandshakeResponse {
     | 'INVALID_HANDSHAKE'
     | 'FORBIDDEN_ARBITRARY_TARGET'
     | 'CONCURRENCY_LIMIT_EXCEEDED'
+    | 'FILE_TRANSFER_FAILED'
+    | 'FILE_NOT_FOUND'
+    | 'FILE_AUTH_FAILED'
+    | 'FILE_TOO_LARGE'
     | 'INTERNAL_ERROR';
   message?: string;
+  /** Réponse à file.read / file.write : nombre d'octets transférés. */
+  size?: number;
 }
 
 export interface MtlsRelayServerOptions {
@@ -100,4 +122,10 @@ export interface MtlsRelayServerOptions {
   handshakeTimeoutMs?: number;
   connectTimeoutMs?: number;
   idleTimeoutMs?: number;
+  /** Port FTP des routeurs dans le tunnel (défaut 21). Fixé côté serveur, jamais par le client. */
+  routerFtpPort?: number;
+  /** Délai maximal d'un transfert de fichier (défaut 60 s). */
+  fileTransferTimeoutMs?: number;
+  /** Taille maximale d'un fichier transféré (défaut 20 Mo). */
+  maxFileSizeBytes?: number;
 }
