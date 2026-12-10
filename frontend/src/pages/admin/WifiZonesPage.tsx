@@ -23,10 +23,12 @@ import {
   PointOfSaleItem,
   WifiZoneItem,
 } from '@/services/infrastructureService';
+import { routerService, RouterItem } from '@/services/routerService';
 
 export function WifiZonesPage(): React.JSX.Element {
   const [zones, setZones] = useState<WifiZoneItem[]>([]);
   const [pointsOfSale, setPointsOfSale] = useState<PointOfSaleItem[]>([]);
+  const [routers, setRouters] = useState<RouterItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'archived'>('all');
@@ -56,6 +58,13 @@ export function WifiZonesPage(): React.JSX.Element {
       ]);
       setZones(zonesData);
       setPointsOfSale(posData);
+      // Le rattachement réel est porté par le routeur (router.zoneIds) : la liste zone.routerIds
+      // n'est pas maintenue lors de la création / de l'onboarding des routeurs.
+      try {
+        setRouters(await routerService.listRouters());
+      } catch {
+        setRouters([]);
+      }
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Erreur lors du chargement des zones Wi-Fi' });
     } finally {
@@ -207,6 +216,10 @@ export function WifiZonesPage(): React.JSX.Element {
           {filteredZones.map((zone) => {
             const posInZone = pointsOfSale.filter((p) => p.zoneId === zone.id);
             const activePosInZone = posInZone.filter((p) => p.status !== 'archived');
+            const zoneRouterCount = new Set([
+              ...(zone.routerIds || []),
+              ...routers.filter((r) => (r.zoneIds || []).includes(zone.id)).map((r) => r.id),
+            ]).size;
 
             return (
               <Card
@@ -263,7 +276,7 @@ export function WifiZonesPage(): React.JSX.Element {
                         Routeurs rattachés
                       </span>
                       <span className="font-semibold text-slate-800">
-                        {zone.routerIds?.length || 0} routeur{(zone.routerIds?.length || 0) > 1 ? 's' : ''}
+                        {zoneRouterCount} routeur{zoneRouterCount > 1 ? 's' : ''}
                       </span>
                     </div>
                   </div>
