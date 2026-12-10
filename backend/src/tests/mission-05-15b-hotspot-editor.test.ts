@@ -255,7 +255,8 @@ body { margin: 0; background-color: #222; color: #fff; }
 
     // Vérifie la configuration visuelle initiale déduite du portail
     expect(res.body.data.visualConfig.title).toBe('MikroTik Hotspot Original');
-    expect(res.body.data.visualConfig.brandName).toBe('MikroTik Centre-Ville');
+    // Depuis la mission 05.15-D.1, la marque est extraite du portail réel (classe brand, puis <title>)
+    expect(res.body.data.visualConfig.brandName).toBe('MikroTik Hotspot Original');
   });
 
   it('Scénario 2 : Modification d’un titre via la personnalisation visuelle', async () => {

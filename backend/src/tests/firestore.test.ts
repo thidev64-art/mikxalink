@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { initializeFirebase, getDb, getFirebaseHealth } from '../config/firebase';
+import { env } from '../config/env';
 
 describe('Firebase Firestore Configuration & Real Read Verification', () => {
   it('doit initialiser Firebase Admin SDK avec succès', () => {
@@ -7,7 +8,12 @@ describe('Firebase Firestore Configuration & Real Read Verification', () => {
     const health = getFirebaseHealth();
 
     expect(health.status).toBe('connected');
-    expect(health.projectId).toBe('tikwifi-8c838');
+    // Le projet attendu est celui configuré (FIREBASE_PROJECT_ID), jamais un identifiant figé
+    if (env.FIREBASE_PROJECT_ID) {
+      expect(health.projectId).toBe(env.FIREBASE_PROJECT_ID);
+    } else {
+      expect(health.projectId).toBeTruthy();
+    }
   }, 15000);
 
   it('doit fournir une instance Firestore exploitable', () => {

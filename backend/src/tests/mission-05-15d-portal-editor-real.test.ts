@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
@@ -157,6 +157,7 @@ describe('MISSION 05.15-D — Refonte fonctionnelle de l’éditeur à partir du
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     try {
       await fs.rm(tempStorageDir, { recursive: true, force: true });
     } catch {
@@ -349,6 +350,8 @@ describe('MISSION 05.15-D — Refonte fonctionnelle de l’éditeur à partir du
   });
 
   it('6. Ajout des trois boutons commerciaux : préserve strictement le formulaire natif MikroTik', async () => {
+    // Les boutons commerciaux exigent une URL publique HTTPS valide : la fixer ici plutôt que dépendre du .env local
+    vi.stubEnv('PUBLIC_APP_URL', 'https://portal.example.com');
     await draftService.getOrInitDraft(mockRouter.id, mockAdminContext);
 
     const config: Partial<VisualPortalConfig> = {

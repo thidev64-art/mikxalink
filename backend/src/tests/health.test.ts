@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { app } from '../app';
+import { env } from '../config/env';
 
 describe('Health and Root Endpoints', () => {
   it('GET / doit retourner un message de bienvenue et les informations de version', async () => {
@@ -31,7 +32,12 @@ describe('Health and Root Endpoints', () => {
     expect(data.services).toHaveProperty('database');
     expect(['connected', 'not_configured']).toContain(data.services.database.status);
     if (data.services.database.status === 'connected') {
-      expect(data.services.database.projectId).toBe('tikwifi-8c838');
+      // Le projet attendu est celui configuré (FIREBASE_PROJECT_ID), jamais un identifiant figé
+      if (env.FIREBASE_PROJECT_ID) {
+        expect(data.services.database.projectId).toBe(env.FIREBASE_PROJECT_ID);
+      } else {
+        expect(data.services.database.projectId).toBeTruthy();
+      }
     }
 
     expect(data.services).toHaveProperty('auth');
