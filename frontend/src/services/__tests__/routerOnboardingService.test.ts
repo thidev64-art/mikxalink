@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { routerOnboardingService } from '../routerOnboardingService';
 
-describe('Onboarding automatique MikroTik — Service et assistant 6 étapes Miksalink', () => {
+describe('Onboarding automatique MikroTik — Service et assistant 6 étapes Mikxalink', () => {
   it('routerOnboardingService appelle les 5 endpoints backend attendus avec les bons payloads', async () => {
     const calls: Array<{ url: string; method: string; body?: string }> = [];
     const originalFetch = globalThis.fetch;
@@ -73,7 +73,7 @@ describe('Onboarding automatique MikroTik — Service et assistant 6 étapes Mik
     const routersPageSrc = fs.readFileSync(routersPagePath, 'utf8');
 
     // 6 étapes + message final exact demandé
-    assert.match(wizardSrc, /Votre routeur est connecté à Miksalink\./);
+    assert.match(wizardSrc, /Votre routeur est connecté à Mikxalink\./);
     assert.match(wizardSrc, /Ouvrez Winbox/);
     assert.match(wizardSrc, /New Terminal/);
     assert.match(wizardSrc, /Copier le script/);

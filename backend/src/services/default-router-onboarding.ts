@@ -15,7 +15,7 @@ import { RouterOnboardingService } from './router-onboarding.service';
 let singletonService: RouterOnboardingService | null = null;
 
 /**
- * Instance singleton par défaut de l'orchestrateur d'onboarding Miksalink.
+ * Instance singleton par défaut de l'orchestrateur d'onboarding Mikxalink.
  * Réutilise la fabrique MikroTik et le client de contrôle mTLS existants.
  */
 export function getDefaultRouterOnboardingService(): RouterOnboardingService {

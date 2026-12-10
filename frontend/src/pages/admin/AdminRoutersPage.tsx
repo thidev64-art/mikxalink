@@ -637,7 +637,7 @@ export function AdminRoutersPage(): React.JSX.Element {
         </div>
       )}
 
-      {/* Assistant d'onboarding automatique Miksalink (6 étapes) */}
+      {/* Assistant d'onboarding automatique Mikxalink (6 étapes) */}
       <RouterOnboardingWizardModal
         isOpen={isOnboardingOpen}
         onClose={() => {
@@ -652,7 +652,7 @@ export function AdminRoutersPage(): React.JSX.Element {
         onCompleted={(connectedRouter) => {
           setFeedback({
             type: 'success',
-            message: `Votre routeur "${connectedRouter.name}" est connecté à Miksalink.`,
+            message: `Votre routeur "${connectedRouter.name}" est connecté à Mikxalink.`,
           });
           fetchRoutersAndZones();
         }}

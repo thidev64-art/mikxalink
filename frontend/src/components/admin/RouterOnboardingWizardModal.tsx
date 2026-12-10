@@ -59,7 +59,7 @@ const WIZARD_STEPS: Array<{ step: WizardStep; title: string; shortLabel: string 
 ];
 
 const FRIENDLY_STEP_LABELS: Record<OnboardingStepKey, string> = {
-  router_created: 'Routeur enregistré dans Miksalink',
+  router_created: 'Routeur enregistré dans Mikxalink',
   vpn_allocated: 'Canal sécurisé dédié attribué',
   vps_provisioned: 'Passerelle sécurisée préparée et vérifiée',
   script_generated: 'Script d’installation personnalisé prêt',
@@ -565,7 +565,7 @@ export function RouterOnboardingWizardModal({
       }
       description={
         step === 6
-          ? 'Votre équipement est désormais relié à Miksalink et prêt à fonctionner.'
+          ? 'Votre équipement est désormais relié à Mikxalink et prêt à fonctionner.'
           : 'Assistant d’intégration automatique — aucune configuration VPN ou certificat manuel requis.'
       }
       footer={
@@ -618,7 +618,7 @@ export function RouterOnboardingWizardModal({
             )}
             {step === 6 && activeRouter && (
               <span className="text-xs text-[#6B7280]">
-                Identifiant Miksalink :{' '}
+                Identifiant Mikxalink :{' '}
                 <span className="font-mono font-semibold text-[#171717]">{activeRouter.id}</span>
               </span>
             )}
@@ -808,7 +808,7 @@ export function RouterOnboardingWizardModal({
                   Connexion sortante sécurisée sans exposition de votre routeur
                 </p>
                 <p className="leading-relaxed">
-                  Vous n&apos;avez pas besoin de communiquer votre mot de passe administrateur ni votre adresse IP locale. Miksalink génère un script personnalisé prêt à coller dans Winbox en préservant votre accès local et votre connexion Internet existante.
+                  Vous n&apos;avez pas besoin de communiquer votre mot de passe administrateur ni votre adresse IP locale. Mikxalink génère un script personnalisé prêt à coller dans Winbox en préservant votre accès local et votre connexion Internet existante.
                 </p>
               </div>
             </div>
@@ -1167,7 +1167,7 @@ export function RouterOnboardingWizardModal({
                       onClick={() => setShowRollback((prev) => !prev)}
                       className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-[#52525B] hover:text-[#171717] hover:bg-[#FAFAFB] transition-colors cursor-pointer"
                     >
-                      <span>Script de désinstallation / retour arrière (ressources Miksalink uniquement)</span>
+                      <span>Script de désinstallation / retour arrière (ressources Mikxalink uniquement)</span>
                       {showRollback ? (
                         <ChevronUp className="h-4 w-4" />
                       ) : (
@@ -1178,7 +1178,7 @@ export function RouterOnboardingWizardModal({
                       <div className="border-t border-[#ECEEF2] bg-[#141416] p-3.5 space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] text-zinc-400">
-                            Supprime uniquement les éléments créés par Miksalink sans toucher à votre réseau local.
+                            Supprime uniquement les éléments créés par Mikxalink sans toucher à votre réseau local.
                           </span>
                           <button
                             type="button"
@@ -1241,7 +1241,7 @@ export function RouterOnboardingWizardModal({
                             : 'Vérification de la liaison'}
                   </h3>
                   <p className="text-xs text-[#6B7280]">
-                    Chaque étape ci-dessous reflète un contrôle réel effectué par Miksalink.
+                    Chaque étape ci-dessous reflète un contrôle réel effectué par Mikxalink.
                   </p>
                 </div>
               </div>
@@ -1308,7 +1308,7 @@ export function RouterOnboardingWizardModal({
                     Configuration automatique du routeur
                   </h3>
                   <p className="text-xs text-[#6B7280]">
-                    Miksalink vérifie RouterOS, le Hotspot, vos profils et les autorisations MoneyFusion sans altérer vos interfaces réseau existantes.
+                    Mikxalink vérifie RouterOS, le Hotspot, vos profils et les autorisations MoneyFusion sans altérer vos interfaces réseau existantes.
                   </p>
                 </div>
               </div>
@@ -1377,7 +1377,7 @@ export function RouterOnboardingWizardModal({
               </div>
               <div className="space-y-1">
                 <h3 className="font-display text-lg font-bold text-emerald-950">
-                  Votre routeur est connecté à Miksalink.
+                  Votre routeur est connecté à Mikxalink.
                 </h3>
                 <p className="text-xs text-emerald-900/90 leading-relaxed">
                   Les identifiants temporaires ont été automatiquement remplacés par des clés sécurisées uniques, et la configuration autorisée a été vérifiée en direct.

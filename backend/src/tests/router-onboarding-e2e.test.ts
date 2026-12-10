@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import net from 'node:net';
 import express from 'express';
 import request from 'supertest';
@@ -134,6 +135,8 @@ interface MockRouterOSState {
   wgWebRules: Array<Record<string, string>>;
   wgIpRules: Array<Record<string, string>>;
   nextId: number;
+  /** Connexions refusées après la rotation du secret PPP (tunnel SSTP en cours de reconnexion). */
+  downConnectionsRemaining?: number;
 }
 
 function startMockBinaryRouterOSServer(
@@ -142,6 +145,12 @@ function startMockBinaryRouterOSServer(
   return new Promise((resolve) => {
     const sockets = new Set<net.Socket>();
     const server = net.createServer((socket) => {
+      // Tunnel SSTP en cours de reconnexion : la connexion n'aboutit pas
+      if ((state.downConnectionsRemaining ?? 0) > 0) {
+        state.downConnectionsRemaining = (state.downConnectionsRemaining ?? 0) - 1;
+        socket.destroy();
+        return;
+      }
       sockets.add(socket);
       socket.on('close', () => sockets.delete(socket));
 
@@ -223,12 +232,22 @@ function startMockBinaryRouterOSServer(
             }
             socket.write(encodeSentence(['!done']));
           } else if (command === '/user/set') {
-            const targetId = attrs.numbers || attrs['.id'];
-            const target = state.apiUsers.find((u) => u.id === targetId || u.name === targetId);
+            // Comportement réel observé sur THIBDEV (6.49.6) : le compte restreint (api,read,write,password)
+            // n'a pas le droit « policy » requis pour modifier un compte via /user/set.
+            socket.write(encodeSentence(['!trap', '=message=not enough permissions (9)']));
+            socket.write(encodeSentence(['!done']));
+          } else if (command === '/password') {
+            // Changement de son propre mot de passe (droit « password » suffisant)
+            const target = state.apiUsers.find((u) => u.password === attrs['old-password']);
             if (!target) {
-              socket.write(encodeSentence(['!trap', '=message=no such item']));
-            } else if (attrs.password) {
-              target.password = attrs.password;
+              socket.write(encodeSentence(['!trap', '=message=old password is not correct']));
+            } else if (
+              !attrs['new-password'] ||
+              attrs['new-password'] !== attrs['confirm-new-password']
+            ) {
+              socket.write(encodeSentence(['!trap', '=message=passwords do not match']));
+            } else {
+              target.password = attrs['new-password'];
             }
             socket.write(encodeSentence(['!done']));
           } else if (command === '/interface/sstp-client/print') {
@@ -246,6 +265,11 @@ function startMockBinaryRouterOSServer(
               socket.write(encodeSentence(['!trap', '=message=no such item']));
             } else if (attrs.password) {
               target.password = attrs.password;
+              // Comportement réel (THIBDEV via Starlink) : l'interface SSTP redémarre, la session API
+              // meurt avant l'acquittement et le tunnel met plusieurs tentatives à revenir.
+              state.downConnectionsRemaining = 2;
+              socket.destroy();
+              return;
             }
             socket.write(encodeSentence(['!done']));
           } else if (command === '/ip/hotspot/print') {
@@ -387,9 +411,11 @@ describe('MIKSALINK — Suite complète d’onboarding automatique MikroTik', ()
 
       expect(bundle.targetRosVersion).toBe('v6');
       expect(bundle.fullScript).toContain(
-        '/system ntp client set enabled=yes mode=unicast primary-ntp='
+        '/system ntp client set enabled=yes primary-ntp='
       );
-      expect(bundle.fullScript).toContain('ciphers=aes256-sha');
+      // RouterOS 6.49.6 n'a pas de paramètre ciphers : syntaxe alignée sur la config THIBDEV validée
+      expect(bundle.fullScript).not.toContain('ciphers=');
+      expect(bundle.fullScript).toContain('authentication=mschap2');
       expect(bundle.fullScript).toContain('add-default-route=no');
       expect(bundle.fullScript).toContain('verify-server-certificate=yes');
       expect(bundle.fullScript).toContain('miksalink:managed:RTR-thibdev001');
@@ -431,8 +457,60 @@ describe('MIKSALINK — Suite complète d’onboarding automatique MikroTik', ()
 
       expect(bundle.fullScript).toContain('[:pick [/system resource get version] 0 1]');
       expect(bundle.fullScript).toContain(':if ($rosMajor = "6")');
-      expect(bundle.fullScript).toContain('ciphers=aes256-sha');
+      expect(bundle.fullScript).toContain('authentication=mschap2 keepalive-timeout');
       expect(bundle.fullScript).toContain('ciphers=aes256-gcm-sha384,aes256-sha');
+    });
+
+    it('évite les syntaxes rejetées par RouterOS 6.49.6 lors du test réel THIBDEV du 10/12/2026', () => {
+      for (const v of ['v6', 'v7', 'auto'] as const) {
+        const script = buildRouterBootstrapScripts({ ...baseParams, targetRosVersion: v }).fullScript;
+        // « expected end of command » : keepalive-timeout=20s (unité refusée) et mode=unicast (paramètre absent)
+        expect(script).not.toMatch(/keepalive-timeout=\d+s/);
+        expect(script).toContain('keepalive-timeout=20 ');
+        expect(script).not.toContain('mode=unicast');
+        // La création SSTP est toujours vérifiée réellement après coup
+        expect(script).toContain(':error "interface SSTP absente"');
+      }
+    });
+
+    it('en mode auto, n analyse les commandes propres à v6/v7 qu à l exécution (sinon échec de syntaxe RouterOS)', () => {
+      const bundle = buildRouterBootstrapScripts({ ...baseParams, targetRosVersion: 'auto' });
+      const lines = bundle.fullScript.split('\n');
+      // Aucune commande v7-only ni v6-only ne doit apparaître hors d'un [:parse "..."]
+      const bareVersionSpecific = lines.filter(
+        (l) =>
+          !l.includes(':parse') &&
+          (l.includes('/system ntp client servers') ||
+            l.includes('primary-ntp=') ||
+            l.includes('/interface sstp-client add'))
+      );
+      expect(bareVersionSpecific).toEqual([]);
+      expect(bundle.fullScript).toContain(':local miksaCmd [:parse "');
+      expect(bundle.fullScript).toContain('$miksaCmd');
+      // Les guillemets internes sont échappés pour la chaîne :parse
+      expect(bundle.fullScript).toContain('user=\\"rtr-');
+    });
+
+    it('insère les règles pare-feu par identifiant, jamais par numéro de ligne', () => {
+      for (const v of ['v6', 'v7', 'auto'] as const) {
+        const bundle = buildRouterBootstrapScripts({ ...baseParams, targetRosVersion: v });
+        expect(bundle.fullScript).not.toMatch(/place-before=\d/);
+        expect(bundle.fullScript).toContain('place-before=$miksaFirstRule');
+        // L'interface SSTP doit être créée avant toute règle qui la référence
+        expect(bundle.fullScript.indexOf('/interface sstp-client add')).toBeLessThan(
+          bundle.fullScript.indexOf(`in-interface=${MIKSALINK_SSTP_INTERFACE_NAME}`)
+        );
+      }
+    });
+
+    it('importe la CA par empreinte SHA-256 et retrouve le fichier .txt créé par /file print', () => {
+      const bundle = buildRouterBootstrapScripts({ ...baseParams, targetRosVersion: 'v6' });
+      const expectedFp = new crypto.X509Certificate(caCert.toString('utf8')).fingerprint256
+        .replace(/:/g, '')
+        .toLowerCase();
+      expect(bundle.fullScript).toContain(`/certificate find where fingerprint="${expectedFp}"`);
+      expect(bundle.fullScript).toContain('/file set [/file find where name~"miksalink-sstp-ca"]');
+      expect(bundle.fullScript).not.toContain('common-name~"TikWiFi|Mikxalink|ISRG"');
     });
 
     it('rejette formellement toute clé privée dans le paramètre certificat CA public', () => {
@@ -445,7 +523,7 @@ describe('MIKSALINK — Suite complète d’onboarding automatique MikroTik', ()
       ).toThrow(/clé privée/i);
     });
 
-    it('génère un script de retour arrière strictement limité aux ressources Miksalink', () => {
+    it('génère un script de retour arrière strictement limité aux ressources Mikxalink', () => {
       const rollback = buildRouterRollbackScript('RTR-thibdev001');
       expect(rollback).toContain(`name=${MIKSALINK_SSTP_INTERFACE_NAME}`);
       expect(rollback).toContain(`name=${MIKSALINK_API_USERNAME}`);
@@ -967,6 +1045,8 @@ describe('MIKSALINK — Suite complète d’onboarding automatique MikroTik', ()
           enrollmentTtlMinutes: 20,
           maxEnrollmentFetches: 5,
           pppRotationReconnectDelayMs: 0,
+          pppRotationRetryIntervalMs: 0,
+          pppRotationReconnectTimeoutMs: 5000,
         }
       );
 
@@ -1066,7 +1146,7 @@ describe('MIKSALINK — Suite complète d’onboarding automatique MikroTik', ()
       expect(session.status).toBe('script_ready');
       expect(session.vpnIp).toBe('10.200.1.20');
       expect(scripts).toBeTruthy();
-      expect(scripts.fullScript).toContain('ciphers=aes256-sha');
+      expect(scripts.fullScript).not.toContain('ciphers=');
 
       const tokenMatch = scripts.quickFetchCommand.match(
         /\/public\/routers\/bootstrap\/([A-Za-z0-9_-]+)/
@@ -1095,7 +1175,7 @@ describe('MIKSALINK — Suite complète d’onboarding automatique MikroTik', ()
 
       // Extraire les secrets provisoires depuis le vrai script RouterOS généré
       const apiPassMatch = fetch1.text.match(/\/user add [^\n]*password="([^"]+)"/);
-      const pppSecMatch = fetch1.text.match(/\/interface sstp-client add [^\n]*password="([^"]+)"/);
+      const pppSecMatch = fetch1.text.match(/\/interface sstp-client add [^\n]*?password=\\?"([^"\\]+)\\?"/);
       expect(apiPassMatch).toBeTruthy();
       expect(pppSecMatch).toBeTruthy();
       const provisionalApiPassword = apiPassMatch![1];
@@ -1156,7 +1236,7 @@ describe('MIKSALINK — Suite complète d’onboarding automatique MikroTik', ()
 
       await request(app).get(`/api/v1/public/routers/bootstrap/${enrollmentToken}`).expect(404);
 
-      // Profil forfait + Walled Garden Miksalink & MoneyFusion vérifiés
+      // Profil forfait + Walled Garden Mikxalink & MoneyFusion vérifiés
       expect(mockRouterState.hotspotProfiles.some((p) => p.name === 'prof-24h')).toBe(true);
       const wgHosts = mockRouterState.wgWebRules.map((r) => r['dst-host']);
       expect(wgHosts).toContain('miksalink.vercel.app');
@@ -1181,8 +1261,9 @@ describe('MIKSALINK — Suite complète d’onboarding automatique MikroTik', ()
         .expect(201);
       const { router, scripts } = startRes.body.data;
       const apiPass = scripts.fullScript.match(/\/user add [^\n]*password="([^"]+)"/)![1];
+      // En mode auto, la commande SSTP est encapsulée dans [:parse "..."] : guillemets échappés (\")
       const pppSec = scripts.fullScript.match(
-        /\/interface sstp-client add [^\n]*password="([^"]+)"/
+        /\/interface sstp-client add [^\n]*?password=\\?"([^"\\]+)\\?"/
       )![1];
 
       mockRouterState.apiUsers.push({ id: '*1', name: MIKSALINK_API_USERNAME, password: apiPass });
@@ -1232,7 +1313,7 @@ describe('MIKSALINK — Suite complète d’onboarding automatique MikroTik', ()
         .expect(200);
       expect(retryRes.body.data.session.status).toBe('script_ready');
       expect(retryRes.body.data.session.vpnIp).toBe(failedStart.body.data.session.vpnIp);
-      expect(retryRes.body.data.scripts.fullScript).toContain('ciphers=aes256-sha');
+      expect(retryRes.body.data.scripts.fullScript).not.toContain('ciphers=');
 
       // 3. Limite max de téléchargements (5 OK, 6e -> 409)
       const token = retryRes.body.data.scripts.quickFetchCommand.match(

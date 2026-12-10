@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { RouterOSVersion, RouterOnboardingScriptsBundleDto } from '../domain/types';
 
 export const MIKSALINK_MANAGED_TAG = 'miksalink:managed';
@@ -41,13 +42,35 @@ function sanitizeCommentLabel(raw: string): string {
   return raw.replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 48) || 'router';
 }
 
+/**
+ * Encapsule une commande propre à une branche RouterOS (v6 ou v7) pour qu'elle ne soit analysée
+ * qu'à l'exécution. RouterOS valide la syntaxe de tout le bloc avant de l'exécuter : sans cela,
+ * une commande v7 (ex. `/system ntp client servers`) fait échouer le script entier sur un v6,
+ * même placée dans une branche `:if` jamais exécutée — et inversement.
+ */
+function runtimeParsed(command: string, indent: string): string[] {
+  return [
+    `${indent}:local miksaCmd [:parse "${escapeRouterOSString(command)}"]`,
+    `${indent}$miksaCmd`,
+  ];
+}
+
+/**
+ * Empreinte SHA-256 du certificat telle que RouterOS l'expose dans `/certificate fingerprint`
+ * (hexadécimal minuscule sans séparateur). Sert à l'idempotence exacte de l'import de la CA.
+ */
+function computeRouterOsCertFingerprint(pem: string): string {
+  const cert = new crypto.X509Certificate(pem);
+  return cert.fingerprint256.replace(/:/g, '').toLowerCase();
+}
+
 function buildPublicCaInstallBlock(
   sstpPublicCaCertPem: string | null | undefined,
   verifyCert: boolean
 ): string[] {
   if (!verifyCert) {
     return [
-      ':log info "[Miksalink] Vérification certificat SSTP désactivée par configuration serveur."',
+      ':log info "[Mikxalink] Vérification certificat SSTP désactivée par configuration serveur."',
     ];
   }
 
@@ -70,24 +93,36 @@ function buildPublicCaInstallBlock(
       .filter(Boolean)
       .join('\\r\\n');
 
+    let fingerprint: string;
+    try {
+      fingerprint = computeRouterOsCertFingerprint(trimmedPem);
+    } catch {
+      throw new Error('SSTP_PUBLIC_CA_CERT doit être un certificat public PEM valide');
+    }
+
+    // `/file print file=X` crée en réalité « X.txt » (v6 et v7) : on retrouve donc le fichier par motif.
+    const caFileStem = MIKSALINK_SSTP_CA_FILENAME.replace('.pem', '');
+    const caFileFind = `[/file find where name~"${caFileStem}"]`;
+
     return [
-      ':put "==> [2/6] Installation idempotente du certificat CA public Miksalink..."',
+      ':put "==> [2/6] Installation idempotente du certificat CA public Mikxalink..."',
       ':do {',
-      `  :if ([:len [/certificate find where name~"${MIKSALINK_SSTP_CA_FILENAME.replace('.pem', '')}" or common-name~"TikWiFi|Miksalink|ISRG"]] = 0) do={`,
-      `    /file print file="${MIKSALINK_SSTP_CA_FILENAME}"`,
+      `  :if ([:len [/certificate find where fingerprint="${fingerprint}"]] = 0) do={`,
+      `    :do { /file remove ${caFileFind} } on-error={}`,
+      `    /file print file="${caFileStem}"`,
+      '    :delay 2s',
+      `    /file set ${caFileFind} contents="${escapedLines}\\r\\n"`,
       '    :delay 1s',
-      `    /file set "${MIKSALINK_SSTP_CA_FILENAME}" contents="${escapedLines}\\r\\n"`,
+      `    /certificate import file-name=[/file get [:pick ${caFileFind} 0] name] passphrase=""`,
       '    :delay 1s',
-      `    /certificate import file-name="${MIKSALINK_SSTP_CA_FILENAME}" passphrase=""`,
-      '    :delay 1s',
-      `    /file remove [find name="${MIKSALINK_SSTP_CA_FILENAME}"]`,
+      `    :do { /file remove ${caFileFind} } on-error={}`,
       '    :put "    [OK] Certificat CA public importé."',
       '  } else={',
       '    :put "    [OK] Certificat CA déjà présent."',
       '  }',
       '} on-error={',
       '  :put "    [ATTENTION] Import du certificat CA incomplet : vérifiez la mémoire disponible et l horloge du routeur."',
-      '  :log warning "[Miksalink] Échec partiel de l import du certificat CA SSTP"',
+      '  :log warning "[Mikxalink] Échec partiel de l import du certificat CA SSTP"',
       '}',
     ];
   }
@@ -111,38 +146,51 @@ function buildPublicCaInstallBlock(
     '    :put "    [OK] Certificat racine ISRG Root X1 déjà présent."',
     '  }',
     '} on-error={',
-    '  :log warning "[Miksalink] Vérification certificat racine non bloquante"',
+    '  :log warning "[Mikxalink] Vérification certificat racine non bloquante"',
     '}',
   ];
 }
 
+// Client SNTP intégré de RouterOS v6 : pas de paramètre `mode` (rejeté sur 6.49.6, validé sur THIBDEV).
+const V6_NTP_SNTP_CMD =
+  '/system ntp client set enabled=yes primary-ntp=162.159.200.1 secondary-ntp=162.159.200.123';
+// Variante v6 avec le paquet « ntp » optionnel installé (paramètre `servers`).
+const V6_NTP_PACKAGE_CMD =
+  '/system ntp client set enabled=yes servers=162.159.200.1,162.159.200.123';
+const V7_NTP_CMD =
+  '/system ntp client set enabled=yes; :if ([:len [/system ntp client servers find where address=162.159.200.1]] = 0) do={ /system ntp client servers add address=162.159.200.1 }; :if ([:len [/system ntp client servers find where address=162.159.200.123]] = 0) do={ /system ntp client servers add address=162.159.200.123 }';
+
+function buildV6NtpLines(indent: string): string[] {
+  return [
+    `${indent}:do {`,
+    ...runtimeParsed(V6_NTP_SNTP_CMD, `${indent}  `),
+    `${indent}} on-error={`,
+    ...runtimeParsed(V6_NTP_PACKAGE_CMD, `${indent}  `),
+    `${indent}}`,
+  ];
+}
+
 function buildNtpBlock(targetRosVersion: RouterOSVersion | 'auto'): string[] {
+  // NTP est utile mais non bloquant : toutes les variantes sont analysées à l'exécution
+  // pour qu'une syntaxe absente sur une version précise ne casse jamais le reste du script.
   const lines: string[] = [
     ':put "==> [1/6] Synchronisation horaire (requis pour TLS, non destructif)..."',
+    ':do { /ip cloud set update-time=yes } on-error={}',
     ':do {',
-    '  /ip cloud set update-time=yes',
   ];
 
   if (targetRosVersion === 'v6') {
-    lines.push(
-      '  /system ntp client set enabled=yes mode=unicast primary-ntp=162.159.200.1 secondary-ntp=162.159.200.123'
-    );
+    lines.push(...buildV6NtpLines('  '));
   } else if (targetRosVersion === 'v7') {
-    lines.push(
-      '  /system ntp client set enabled=yes',
-      '  :if ([:len [/system ntp client servers find where address=162.159.200.1]] = 0) do={ /system ntp client servers add address=162.159.200.1 }',
-      '  :if ([:len [/system ntp client servers find where address=162.159.200.123]] = 0) do={ /system ntp client servers add address=162.159.200.123 }'
-    );
+    lines.push(...runtimeParsed(V7_NTP_CMD, '  '));
   } else {
     // Mode auto : détection directe de la branche RouterOS sur l'équipement (6.x vs 7.x)
     lines.push(
       '  :local rosMajor [:pick [/system resource get version] 0 1]',
       '  :if ($rosMajor = "6") do={',
-      '    /system ntp client set enabled=yes mode=unicast primary-ntp=162.159.200.1 secondary-ntp=162.159.200.123',
+      ...buildV6NtpLines('    '),
       '  } else={',
-      '    /system ntp client set enabled=yes',
-      '    :if ([:len [/system ntp client servers find where address=162.159.200.1]] = 0) do={ /system ntp client servers add address=162.159.200.1 }',
-      '    :if ([:len [/system ntp client servers find where address=162.159.200.123]] = 0) do={ /system ntp client servers add address=162.159.200.123 }',
+      ...runtimeParsed(V7_NTP_CMD, '    '),
       '  }'
     );
   }
@@ -171,53 +219,66 @@ function buildSstpBlock(params: {
   const verifyFlag = params.verifyServerCertificate ? 'yes' : 'no';
   const comment = `${MIKSALINK_MANAGED_TAG}:${params.routerIdTag}:sstp`;
 
-  const makeAddCmd = (ciphers: string) =>
-    `/interface sstp-client add name=${MIKSALINK_SSTP_INTERFACE_NAME} connect-to="${host}:${params.sstpServerPort}" user="${user}" password="${pass}" profile=default add-default-route=no verify-server-certificate=${verifyFlag} verify-server-address-from-certificate=${verifyFlag} ciphers=${ciphers} pfs=yes keepalive-timeout=20s disabled=no comment="${comment}"`;
+  // Paramètres alignés sur la configuration réellement validée sur THIBDEV (RouterOS 6.49.6) :
+  // `ciphers` n'existe pas en v6 (la commande entière serait rejetée) et pfs reste par défaut.
+  // En v7, `ciphers` est accepté : aes256-sha garantit la compatibilité avec la liste ACCEL-PPP.
+  const makeAddCmd = (versionSpecificArgs: string) =>
+    `/interface sstp-client add name=${MIKSALINK_SSTP_INTERFACE_NAME} connect-to="${host}:${params.sstpServerPort}" user="${user}" password="${pass}" profile=default add-default-route=no verify-server-certificate=${verifyFlag} verify-server-address-from-certificate=${verifyFlag} ${versionSpecificArgs} keepalive-timeout=20 disabled=no comment="${comment}"`;
+  // keepalive-timeout : nombre de secondes SANS unité (« 20s » est rejeté par RouterOS 6.49.6).
+  const V6_ARGS = 'authentication=mschap2';
+  const V7_ARGS = 'authentication=mschap2 ciphers=aes256-gcm-sha384,aes256-sha';
 
   const lines: string[] = [
-    ':put "==> [5/6] Création idempotente du tunnel SSTP sortant (sans route par défaut)..."',
+    ':put "==> [4/6] Création idempotente du tunnel SSTP sortant (sans route par défaut)..."',
     ':do {',
     `  /interface sstp-client remove [find name=${MIKSALINK_SSTP_INTERFACE_NAME}]`,
     `  /interface sstp-client remove [find comment~"${MIKSALINK_MANAGED_TAG}"]`,
   ];
 
+  // Création analysée à l'exécution dans tous les modes : une erreur de syntaxe devient une
+  // erreur interceptée (message [ERREUR] clair) au lieu de casser le bloc collé dans le terminal.
   if (params.targetRosVersion === 'v6') {
-    lines.push(`  ${makeAddCmd('aes256-sha')}`);
+    lines.push(...runtimeParsed(makeAddCmd(V6_ARGS), '  '));
   } else if (params.targetRosVersion === 'v7') {
-    lines.push(`  ${makeAddCmd('aes256-gcm-sha384,aes256-sha')}`);
+    lines.push(...runtimeParsed(makeAddCmd(V7_ARGS), '  '));
   } else {
     lines.push(
       '  :local rosMajor [:pick [/system resource get version] 0 1]',
       '  :if ($rosMajor = "6") do={',
-      `    ${makeAddCmd('aes256-sha')}`,
+      ...runtimeParsed(makeAddCmd(V6_ARGS), '    '),
       '  } else={',
-      `    ${makeAddCmd('aes256-gcm-sha384,aes256-sha')}`,
+      ...runtimeParsed(makeAddCmd(V7_ARGS), '    '),
       '  }'
     );
   }
+
+  // Preuve réelle : l'interface doit exister, sinon on bascule dans on-error.
+  lines.push(
+    `  :if ([:len [/interface sstp-client find where name=${MIKSALINK_SSTP_INTERFACE_NAME}]] = 0) do={ :error "interface SSTP absente" }`
+  );
 
   lines.push(
     '  :put "    [OK] Tunnel SSTP configuré (add-default-route=no, trafic Internet préservé)."',
     '} on-error={',
     '  :put "    [ERREUR] Échec de création du client SSTP : vérifiez que le paquet PPP/SSTP est actif."',
-    '  :log error "[Miksalink] Échec création interface SSTP"',
+    '  :log error "[Mikxalink] Échec création interface SSTP"',
     '}'
   );
   return lines;
 }
 
 /**
- * Construit le script de désinstallation chirurgicale limité exclusivement aux ressources Miksalink.
+ * Construit le script de désinstallation chirurgicale limité exclusivement aux ressources Mikxalink.
  */
 export function buildRouterRollbackScript(routerId: string): string {
   const safeId = sanitizeCommentLabel(routerId);
   return [
     `# ==============================================================================`,
-    `# Miksalink — Procédure de retour arrière / désinstallation (${safeId})`,
-    `# Supprime UNIQUEMENT les ressources créées par Miksalink (commentaire miksalink:managed).`,
+    `# Mikxalink — Procédure de retour arrière / désinstallation (${safeId})`,
+    `# Supprime UNIQUEMENT les ressources créées par Mikxalink (commentaire miksalink:managed).`,
     `# Ne modifie aucune autre interface, route, compte admin ou règle client.`,
     `# ==============================================================================`,
-    `:put "==> Suppression sécurisée des ressources Miksalink..."`,
+    `:put "==> Suppression sécurisée des ressources Mikxalink..."`,
     `:do { /interface sstp-client remove [find name=${MIKSALINK_SSTP_INTERFACE_NAME}] } on-error={}`,
     `:do { /interface sstp-client remove [find comment~"${MIKSALINK_MANAGED_TAG}"] } on-error={}`,
     `:do { /ip firewall filter remove [find comment~"${MIKSALINK_MANAGED_TAG}"] } on-error={}`,
@@ -225,7 +286,7 @@ export function buildRouterRollbackScript(routerId: string): string {
     `:do { /user group remove [find name=${MIKSALINK_API_GROUP_NAME} comment~"${MIKSALINK_MANAGED_TAG}"] } on-error={}`,
     `:do { /ip hotspot walled-garden remove [find comment~"tikwifi:managed:|${MIKSALINK_MANAGED_TAG}"] } on-error={}`,
     `:do { /ip hotspot walled-garden ip remove [find comment~"tikwifi:managed:|${MIKSALINK_MANAGED_TAG}"] } on-error={}`,
-    `:put "==> Retour arrière Miksalink terminé sans toucher à vos configurations locales."`,
+    `:put "==> Retour arrière Mikxalink terminé sans toucher à vos configurations locales."`,
   ].join('\n');
 }
 
@@ -259,7 +320,7 @@ export function buildRouterBootstrapScripts(
 
   const scriptLines: string[] = [
     `# ==============================================================================`,
-    `# Miksalink — Script d'initialisation sécurisé (${routerIdTag})`,
+    `# Mikxalink — Script d'initialisation sécurisé (${routerIdTag})`,
     `# Routeur : ${safeName} | Cible RouterOS : ${targetRosVersion.toUpperCase()}`,
     `# Validité des identifiants provisoires : ${input.expiresAtIso}`,
     `# Sécurité : identifiants éphémères automatiquement remplacés après connexion.`,
@@ -272,9 +333,9 @@ export function buildRouterBootstrapScripts(
     ':put "==> [3/6] Création idempotente du compte API restreint (accès local préservé)..."',
     ':do {',
     `  :if ([:len [/user group find where name=${MIKSALINK_API_GROUP_NAME}]] = 0) do={`,
-    `    /user group add name=${MIKSALINK_API_GROUP_NAME} policy=api,read,write comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:group"`,
+    `    /user group add name=${MIKSALINK_API_GROUP_NAME} policy=api,read,write,password comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:group"`,
     '  } else={',
-    `    /user group set [find name=${MIKSALINK_API_GROUP_NAME}] policy=api,read,write comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:group"`,
+    `    /user group set [find name=${MIKSALINK_API_GROUP_NAME}] policy=api,read,write,password comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:group"`,
     '  }',
     `  :if ([:len [/user find where name="${apiUsername}"]] = 0) do={`,
     `    /user add name="${apiUsername}" group=${MIKSALINK_API_GROUP_NAME} address=${MIKSALINK_VPN_GATEWAY_IP}/32 password="${apiPassword}" comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:api-user"`,
@@ -283,11 +344,23 @@ export function buildRouterBootstrapScripts(
     '  }',
     '  :put "    [OK] Compte API opérationnel configuré (compte admin local intact)."',
     '} on-error={',
-    '  :put "    [ERREUR] Droits insuffisants pour créer le compte API Miksalink (exécutez depuis un compte admin Winbox)."',
-    '  :log error "[Miksalink] Échec création compte API"',
+    '  :put "    [ERREUR] Droits insuffisants pour créer le compte API Mikxalink (exécutez depuis un compte admin Winbox)."',
+    '  :log error "[Mikxalink] Échec création compte API"',
     '}',
     '',
-    ':put "==> [4/6] Restriction de l API RouterOS au tunnel VPN (Winbox/LAN préservés)..."',
+    // Le tunnel doit exister AVANT les règles pare-feu : RouterOS refuse une règle
+    // `in-interface=miksalink-sstp` tant que cette interface n'existe pas.
+    ...buildSstpBlock({
+      routerIdTag,
+      sstpServerHost: input.sstpServerHost,
+      sstpServerPort,
+      vpnUsername: input.vpnUsername,
+      provisionalPppSecret: input.provisionalPppSecret,
+      verifyServerCertificate,
+      targetRosVersion,
+    }),
+    '',
+    ':put "==> [5/6] Restriction de l API RouterOS au tunnel VPN (Winbox/LAN préservés)..."',
     ':do {',
     `  /ip service set api disabled=no port=${apiPort}`,
     `  :local curAddr [/ip service get api address]`,
@@ -299,9 +372,12 @@ export function buildRouterBootstrapScripts(
     `    }`,
     `  }`,
     `  /ip firewall filter remove [find comment~"${MIKSALINK_MANAGED_TAG}:.*:api-"]`,
-    `  :if ([:len [/ip firewall filter find chain=input]] > 0) do={`,
-    `    /ip firewall filter add chain=input in-interface=${MIKSALINK_SSTP_INTERFACE_NAME} protocol=tcp dst-port=${apiPort} src-address=${MIKSALINK_VPN_GATEWAY_IP} action=accept place-before=0 comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:api-allow"`,
-    `    /ip firewall filter add chain=input in-interface=!${MIKSALINK_SSTP_INTERFACE_NAME} protocol=tcp dst-port=${apiPort} action=drop place-before=1 comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:api-drop"`,
+    // Insertion en tête par identifiant interne : un numéro (place-before=0) n'est valide
+    // qu'après un `print` dans la même session et échoue sinon dans un script collé.
+    `  :if ([:len [/ip firewall filter find]] > 0) do={`,
+    `    :local miksaFirstRule [:pick [/ip firewall filter find] 0]`,
+    `    /ip firewall filter add chain=input in-interface=${MIKSALINK_SSTP_INTERFACE_NAME} protocol=tcp dst-port=${apiPort} src-address=${MIKSALINK_VPN_GATEWAY_IP} action=accept place-before=$miksaFirstRule comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:api-allow"`,
+    `    /ip firewall filter add chain=input in-interface=!${MIKSALINK_SSTP_INTERFACE_NAME} protocol=tcp dst-port=${apiPort} action=drop place-before=$miksaFirstRule comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:api-drop"`,
     `  } else={`,
     `    /ip firewall filter add chain=input in-interface=${MIKSALINK_SSTP_INTERFACE_NAME} protocol=tcp dst-port=${apiPort} src-address=${MIKSALINK_VPN_GATEWAY_IP} action=accept comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:api-allow"`,
     `    /ip firewall filter add chain=input in-interface=!${MIKSALINK_SSTP_INTERFACE_NAME} protocol=tcp dst-port=${apiPort} action=drop comment="${MIKSALINK_MANAGED_TAG}:${routerIdTag}:api-drop"`,
@@ -309,29 +385,19 @@ export function buildRouterBootstrapScripts(
     '  :put "    [OK] Port API sécurisé sur le tunnel VPN (Winbox 8291 et LAN intacts)."',
     '} on-error={',
     '  :put "    [ERREUR] Échec de sécurisation du service API / pare-feu."',
-    '  :log error "[Miksalink] Échec sécurisation API"',
+    '  :log error "[Mikxalink] Échec sécurisation API"',
     '}',
-    '',
-    ...buildSstpBlock({
-      routerIdTag,
-      sstpServerHost: input.sstpServerHost,
-      sstpServerPort,
-      vpnUsername: input.vpnUsername,
-      provisionalPppSecret: input.provisionalPppSecret,
-      verifyServerCertificate,
-      targetRosVersion,
-    }),
     '',
     ':put "==> [6/6] Contrôle de démarrage du tunnel sécurisé..."',
     ':delay 3s',
     ':do {',
     `  :if ([/interface sstp-client get [find name=${MIKSALINK_SSTP_INTERFACE_NAME}] running] = true) do={`,
-    '    :put "    [OK] Tunnel sécurisé actif ! Retournez dans Miksalink pour suivre la finalisation."',
+    '    :put "    [OK] Tunnel sécurisé actif ! Retournez dans Mikxalink pour suivre la finalisation."',
     '  } else={',
     '    :put "    [INFO] Tunnel en cours de négociation... Vérifiez que le routeur a accès à Internet (TCP 443) et que l horloge est à l heure (/system clock print)."',
     '  }',
     '} on-error={',
-    '  :put "    [INFO] Vérification immédiate ignorée : retournez dans Miksalink pour vérifier la détection."',
+    '  :put "    [INFO] Vérification immédiate ignorée : retournez dans Mikxalink pour vérifier la détection."',
     '}',
   ];
 
@@ -339,7 +405,7 @@ export function buildRouterBootstrapScripts(
     'Connectez-vous au MikroTik avec un compte administrateur dans Winbox, puis ouvrez New Terminal.',
     'Assurez-vous que le routeur dispose déjà d’un accès Internet actif (port sortant TCP 443 ouvert).',
     'Ce script ne modifie pas votre accès Internet, vos bridges LAN, votre serveur DHCP ni votre compte admin local.',
-    'Les identifiants contenus dans ce script sont strictement provisoires et seront remplacés automatiquement dès que Miksalink détectera le routeur.',
+    'Les identifiants contenus dans ce script sont strictement provisoires et seront remplacés automatiquement dès que Mikxalink détectera le routeur.',
   ];
 
   return {

@@ -57,6 +57,11 @@ import { sharedReadCache } from '../domain/utils/memory-ttl-cache';
 
 const DEFAULT_ENROLLMENT_TTL_MINUTES = 20;
 const DEFAULT_MAX_ENROLLMENT_FETCHES = 5;
+/**
+ * Délai par opération routeur pendant l'onboarding (session mTLS + commande API à travers le tunnel).
+ * 8 s ne suffisaient pas sur THIBDEV via Starlink : 500-900 ms de latence, ~4,3 s pour un simple test.
+ */
+const ONBOARDING_ROUTER_TIMEOUT_MS = 20_000;
 
 export interface RouterOnboardingServiceConfig {
   masterKeyHexOverride?: string;
@@ -70,6 +75,10 @@ export interface RouterOnboardingServiceConfig {
   maxEnrollmentFetches?: number;
   /** Délai d'attente après changement de secret PPP sur le routeur avant revérification (ms) */
   pppRotationReconnectDelayMs?: number;
+  /** Durée maximale d'attente de la reconnexion du tunnel après rotation PPP (défaut : 90 s). */
+  pppRotationReconnectTimeoutMs?: number;
+  /** Pause entre deux tentatives de reconnexion (défaut : 3 s). */
+  pppRotationRetryIntervalMs?: number;
 }
 
 export interface StartRouterOnboardingResponseDto {
@@ -96,7 +105,7 @@ function createInitialSteps(): OnboardingStepRecord[] {
   return [
     {
       key: 'router_created',
-      label: 'Routeur enregistré dans Miksalink',
+      label: 'Routeur enregistré dans Mikxalink',
       phase: 'preparation',
       status: 'pending',
       detail: null,
@@ -236,7 +245,7 @@ function createInitialSteps(): OnboardingStepRecord[] {
     },
     {
       key: 'walled_garden_synced',
-      label: 'Domaines Miksalink & MoneyFusion (Walled Garden)',
+      label: 'Domaines Mikxalink & MoneyFusion (Walled Garden)',
       phase: 'configuration',
       status: 'pending',
       detail: null,
@@ -339,7 +348,7 @@ function toPublicSessionDto(session: RouterOnboardingSessionEntity): RouterOnboa
 }
 
 /**
- * Orchestrateur complet d'onboarding automatique Miksalink pour routeurs MikroTik (ROS v6 & v7).
+ * Orchestrateur complet d'onboarding automatique Mikxalink pour routeurs MikroTik (ROS v6 & v7).
  *
  * - Aucune simulation, aucune fausse réussite : chaque étape reflète une vérification réelle
  *   (VPS provisioner via mTLS 8443, tunnel SSTP ACCEL-PPP, API binaire RouterOS, rotation,
@@ -370,6 +379,42 @@ export class RouterOnboardingService {
         clientFactory: mikrotikClientFactory,
         masterKeyHexOverride: config.masterKeyHexOverride,
       });
+  }
+
+  /**
+   * Attend que le routeur redevienne joignable (tunnel SSTP rétabli) après la rotation du secret PPP.
+   * Réessaie jusqu'à expiration du budget : une seule tentative courte échoue sur les liaisons lentes.
+   */
+  private async waitForRouterReconnection<T extends { testConnection(): Promise<unknown> }>(
+    createClient: () => T
+  ): Promise<T> {
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const initialDelayMs = this.config.pppRotationReconnectDelayMs ?? 4000;
+    const budgetMs = this.config.pppRotationReconnectTimeoutMs ?? 90_000;
+    const intervalMs = this.config.pppRotationRetryIntervalMs ?? 3000;
+
+    if (initialDelayMs > 0) {
+      await sleep(initialDelayMs);
+    }
+    const deadline = Date.now() + budgetMs;
+    let lastError: unknown = null;
+
+    for (;;) {
+      try {
+        const candidate = createClient();
+        await candidate.testConnection();
+        return candidate;
+      } catch (err) {
+        lastError = err;
+      }
+      if (Date.now() >= deadline) break;
+      if (intervalMs > 0) await sleep(intervalMs);
+    }
+
+    const reason = lastError instanceof Error ? lastError.message : 'aucune réponse';
+    throw new Error(
+      `Le routeur ne s'est pas reconnecté dans les ${Math.round(budgetMs / 1000)} s suivant la rotation du secret PPP (${reason})`
+    );
   }
 
   private requireAdmin(context: ExecutionContext): void {
@@ -506,7 +551,7 @@ export class RouterOnboardingService {
         nameLocked = await this.uniqueLockRepo.acquireLock('router_name', validated.name, routerId);
         if (!nameLocked) {
           throw new ConflictError(
-            `Un routeur portant le nom "${validated.name}" existe déjà dans Miksalink`
+            `Un routeur portant le nom "${validated.name}" existe déjà dans Mikxalink`
           );
         }
       }
@@ -912,7 +957,7 @@ export class RouterOnboardingService {
     ) {
       await this.sessionRepo.update(session.id, {
         status: 'expired',
-        lastError: 'Le jeton temporaire d’enrôlement a expiré. Générez un nouveau script dans Miksalink.',
+        lastError: 'Le jeton temporaire d’enrôlement a expiré. Générez un nouveau script dans Mikxalink.',
         failedStepKey: 'script_executed',
       });
       throw new BadRequestError('Jeton d’enrôlement expiré : veuillez régénérer un nouveau script');
@@ -920,7 +965,7 @@ export class RouterOnboardingService {
 
     if (session.enrollmentFetchCount >= session.enrollmentMaxFetches) {
       throw new ConflictError(
-        'Nombre maximal de téléchargements atteint pour ce jeton. Régénérez un nouveau script dans Miksalink.'
+        'Nombre maximal de téléchargements atteint pour ce jeton. Régénérez un nouveau script dans Mikxalink.'
       );
     }
 
@@ -1027,30 +1072,12 @@ export class RouterOnboardingService {
       };
     }
 
-    // Vérifier expiration du jeton si le routeur ne s'est pas encore connecté ni roté
-    if (
+    // L'expiration du jeton n'est évaluée qu'APRÈS le contrôle du tunnel (voir plus bas) : un routeur
+    // déjà connecté avec ses identifiants provisoires a prouvé son enrôlement, quel que soit le délai.
+    const enrollmentExpired =
       !session.credentialsRotatedAt &&
-      session.enrollmentTokenExpiresAt &&
-      Date.now() > new Date(session.enrollmentTokenExpiresAt).getTime()
-    ) {
-      const expiredSteps = updateStepInList(session.steps, 'vpn_tunnel_detected', {
-        status: 'failed',
-        error:
-          'Délai d’enrôlement expiré avant détection du tunnel VPN. Régénérez un nouveau script.',
-      });
-      session = await this.sessionRepo.update(session.id, {
-        status: 'expired',
-        lastError: 'Session d’enrôlement expirée : veuillez régénérer un nouveau script.',
-        failedStepKey: 'vpn_tunnel_detected',
-        steps: expiredSteps,
-      });
-      await this.routerRepo.update(routerId, { onboardingStatus: 'expired' });
-      router = (await this.routerRepo.findById(routerId)) || router;
-      return {
-        router: sanitizeRouterForApi(router),
-        session: toPublicSessionDto(session),
-      };
-    }
+      Boolean(session.enrollmentTokenExpiresAt) &&
+      Date.now() > new Date(session.enrollmentTokenExpiresAt as Date).getTime();
 
     let steps = [...session.steps];
     const manualNotices: OnboardingManualNotice[] = [];
@@ -1079,6 +1106,26 @@ export class RouterOnboardingService {
         failedStepKey: 'vpn_tunnel_detected',
         steps,
       });
+      return {
+        router: sanitizeRouterForApi(router),
+        session: toPublicSessionDto(session),
+      };
+    }
+
+    if (!vpnSession.connected && enrollmentExpired) {
+      steps = updateStepInList(steps, 'vpn_tunnel_detected', {
+        status: 'failed',
+        error:
+          'Délai d’enrôlement expiré avant détection du tunnel VPN. Régénérez un nouveau script.',
+      });
+      session = await this.sessionRepo.update(session.id, {
+        status: 'expired',
+        lastError: 'Session d’enrôlement expirée : veuillez régénérer un nouveau script.',
+        failedStepKey: 'vpn_tunnel_detected',
+        steps,
+      });
+      await this.routerRepo.update(routerId, { onboardingStatus: 'expired' });
+      router = (await this.routerRepo.findById(routerId)) || router;
       return {
         router: sanitizeRouterForApi(router),
         session: toPublicSessionDto(session),
@@ -1126,12 +1173,15 @@ export class RouterOnboardingService {
       this.config.masterKeyHexOverride
     );
 
-    const buildClient = (creds: { username: string; password: string }, timeoutMs = 8000) =>
+    const buildClient = (
+      creds: { username: string; password: string },
+      timeoutMs = ONBOARDING_ROUTER_TIMEOUT_MS
+    ) =>
       this.mikrotikClientFactory.createClient(
         buildMikrotikConnectionConfig(router!, creds, { timeoutMs })
       );
 
-    let client = buildClient(activeCredentials, 8000);
+    let client = buildClient(activeCredentials);
     let testResult;
     try {
       testResult = await client.testConnection();
@@ -1238,7 +1288,7 @@ export class RouterOnboardingService {
           username: session.apiUsername,
           password: permanentApiPassword,
         };
-        const verifiedClient = buildClient(nextCreds, 8000);
+        const verifiedClient = buildClient(nextCreds);
         await verifiedClient.testConnection();
 
         // Chiffrement AES-256-GCM immédiat des identifiants permanents
@@ -1271,18 +1321,15 @@ export class RouterOnboardingService {
             MIKSALINK_SSTP_INTERFACE_NAME,
             permanentPppSecret
           );
-        } catch (sstpSetErr: unknown) {
-          // Si le routeur coupe immédiatement la session SSTP pendant l'acquittement du nouveau mot de passe,
-          // attendre la reconnexion rapide et vérifier que la liaison revient bien.
-          const delayMs = this.config.pppRotationReconnectDelayMs ?? 2500;
-          if (delayMs > 0) {
-            await new Promise((r) => setTimeout(r, delayMs));
-          }
-          const postReconnectClient = buildClient(activeCredentials, 10_000);
-          await postReconnectClient.testConnection();
-          client = postReconnectClient;
-          void sstpSetErr;
+        } catch {
+          // Normal : RouterOS redémarre l'interface SSTP en appliquant le nouveau secret et coupe
+          // souvent la session API avant d'acquitter la commande.
         }
+
+        // Dans TOUS les cas, l'interface SSTP redémarre : la session API en cours est morte.
+        // Attendre la reconnexion réelle du tunnel avec le nouveau secret (observé sur THIBDEV via
+        // Starlink : ~10 s de coupure et 500-900 ms de latence), puis repartir d'une session neuve.
+        client = await this.waitForRouterReconnection(() => buildClient(activeCredentials));
 
         const rotatedAt = new Date();
         steps = updateStepInList(steps, 'credentials_rotated', {
@@ -1395,7 +1442,7 @@ export class RouterOnboardingService {
             code: 'HOTSPOT_SERVER_MISSING',
             title: 'Serveur Hotspot à activer dans Winbox',
             description:
-              'Miksalink ne modifie pas automatiquement vos bridges, interfaces LAN ni pools DHCP. Créez le serveur Hotspot via Winbox (IP → Hotspot → Hotspot Setup), puis relancez la vérification.',
+              'Mikxalink ne modifie pas automatiquement vos bridges, interfaces LAN ni pools DHCP. Créez le serveur Hotspot via Winbox (IP → Hotspot → Hotspot Setup), puis relancez la vérification.',
             severity: 'warning',
           });
         }
@@ -1495,7 +1542,7 @@ export class RouterOnboardingService {
       };
     }
 
-    // 4c. Synchronisation Walled Garden (Miksalink Frontend, Backend, MoneyFusion, Polices)
+    // 4c. Synchronisation Walled Garden (Mikxalink Frontend, Backend, MoneyFusion, Polices)
     try {
       const wgSync = await this.walledGardenService.syncPurchaseJourneyRules(routerId, {
         includeFontsCdn: true,
@@ -1509,7 +1556,7 @@ export class RouterOnboardingService {
       if (wgSync.status === 'ready') {
         steps = updateStepInList(steps, 'walled_garden_synced', {
           status: 'completed',
-          detail: `${wgSync.report.summary.presentCount}/${wgSync.report.summary.totalRequired} règles vérifiées (Miksalink + MoneyFusion)`,
+          detail: `${wgSync.report.summary.presentCount}/${wgSync.report.summary.totalRequired} règles vérifiées (Mikxalink + MoneyFusion)`,
         });
       } else {
         const conflictText =
@@ -1575,7 +1622,7 @@ export class RouterOnboardingService {
 
     // 4d. Vérification finale réelle avec les identifiants permanents
     try {
-      const finalCheck = await buildClient(activeCredentials, 8000).testConnection();
+      const finalCheck = await buildClient(activeCredentials).testConnection();
       detectedInfo.latencyMs = finalCheck.latencyMs;
       steps = updateStepInList(steps, 'verification_completed', {
         status: 'completed',

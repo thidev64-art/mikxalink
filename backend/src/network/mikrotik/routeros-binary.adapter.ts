@@ -1567,6 +1567,19 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
     }
 
     return this.runWithSession(async (transport) => {
+      // Rotation de son propre mot de passe : `/password` n'exige que le droit « password ».
+      // `/user/set` exigerait le droit « policy » (gestion complète des comptes, équivalent admin)
+      // et RouterOS le refuse au compte restreint : « not enough permissions (9) ».
+      if (cleanUser === (this.config.username || '').trim()) {
+        const pwdSentences = await transport.executeCommand('/password', {
+          'old-password': this.config.password,
+          'new-password': newPassword,
+          'confirm-new-password': newPassword,
+        });
+        this.extractRecords(pwdSentences);
+        return;
+      }
+
       const listSentences = await transport.executeCommand('/user/print');
       const users = this.extractRecords(listSentences);
       const target = users.find((u) => (u.name || '').trim() === cleanUser);

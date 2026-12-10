@@ -134,7 +134,7 @@ export const createRouterRouter = (
     onboardingController.retryOnboarding
   );
 
-  // GET /api/v1/routers/:id/onboarding/rollback-script (Script de désinstallation chirurgicale Miksalink)
+  // GET /api/v1/routers/:id/onboarding/rollback-script (Script de désinstallation chirurgicale Mikxalink)
   router.get(
     '/:id/onboarding/rollback-script',
     requireAuth(),
