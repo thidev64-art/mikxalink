@@ -38,6 +38,35 @@ export interface RelayHandshakeRequest {
   port?: never;
 }
 
+export type RelayControlAction =
+  | 'admin.health'
+  | 'admin.provision_router'
+  | 'admin.rotate_ppp_secret'
+  | 'admin.revoke_router'
+  | 'admin.session_status';
+
+export interface RelayControlResponse<T = unknown> {
+  status: 'ok' | 'error';
+  code?:
+    | 'CONTROL_PLANE_DISABLED'
+    | 'CERTIFICATE_UNAUTHORIZED_FOR_CONTROL'
+    | 'INVALID_HANDSHAKE'
+    | 'VALIDATION_ERROR'
+    | 'VPN_IP_CONFLICT'
+    | 'PROVISIONING_FAILED'
+    | 'VERIFICATION_FAILED'
+    | 'RELOAD_FAILED'
+    | 'INTERNAL_ERROR';
+  message?: string;
+  data?: T;
+}
+
+export type RelayControlHandler = (
+  action: RelayControlAction,
+  payload: Record<string, unknown>,
+  certInfo: { clientCN: string; clientFingerprint: string }
+) => Promise<RelayControlResponse>;
+
 export interface RelayHandshakeResponse {
   status: 'connected' | 'error';
   routerId?: string;
@@ -46,6 +75,8 @@ export interface RelayHandshakeResponse {
     | 'ROUTER_REVOKED'
     | 'ROUTER_UNREACHABLE'
     | 'CERTIFICATE_UNAUTHORIZED_FOR_ROUTER'
+    | 'CERTIFICATE_UNAUTHORIZED_FOR_CONTROL'
+    | 'CONTROL_PLANE_DISABLED'
     | 'INVALID_HANDSHAKE'
     | 'FORBIDDEN_ARBITRARY_TARGET'
     | 'CONCURRENCY_LIMIT_EXCEEDED'
@@ -61,6 +92,9 @@ export interface MtlsRelayServerOptions {
   key: Buffer | string;
   authorizedRouters?: AuthorizedRouterConfig[];
   revokedCertificates?: string[];
+  authorizedControlCertCNs?: string[];
+  authorizedControlCertFingerprints?: string[];
+  controlHandler?: RelayControlHandler;
   maxConcurrentConnections?: number;
   maxConnectionsPerRouter?: number;
   handshakeTimeoutMs?: number;

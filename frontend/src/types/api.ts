@@ -46,6 +46,7 @@ export interface HealthCheckResponse {
     database?: {
       status: string;
       message?: string;
+      projectId?: string;
     };
     auth?: {
       status: string;

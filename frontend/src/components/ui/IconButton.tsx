@@ -3,8 +3,9 @@ import { cn } from '@/lib/utils';
 import { LoadingIcon } from '@/components/icons';
 
 export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'black' | 'secondary' | 'outline' | 'ghost' | 'danger';
+  variant?: 'primary' | 'navy' | 'black' | 'secondary' | 'outline' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';
+  pill?: boolean;
   isLoading?: boolean;
   'aria-label'?: string;
   ariaLabel?: string;
@@ -17,6 +18,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
       className,
       variant = 'ghost',
       size = 'md',
+      pill = true,
       isLoading = false,
       disabled,
       'aria-label': ariaLabelAttr,
@@ -27,22 +29,26 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
     },
     ref
   ) => {
-    const baseStyles =
-      'inline-flex items-center justify-center rounded-xl transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed select-none active:scale-[0.96] cursor-pointer';
+    const baseStyles = cn(
+      'inline-flex items-center justify-center transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed select-none active:scale-[0.95] cursor-pointer',
+      pill ? 'rounded-full' : 'rounded-xl'
+    );
 
-    const variants = {
+    const variants: Record<NonNullable<IconButtonProps['variant']>, string> = {
       primary:
-        'bg-tikwifi-yellow text-tikwifi-black hover:bg-amber-400/90 focus:ring-tikwifi-yellow shadow-sm',
+        'bg-brand-cobalt text-white hover:bg-brand-cobalt-hover focus:ring-brand-cobalt/40 shadow-sm',
+      navy:
+        'bg-brand-navy text-white hover:bg-brand-navy-elevated focus:ring-brand-navy/40 shadow-sm',
       black:
-        'bg-tikwifi-black text-white hover:bg-neutral-800 focus:ring-neutral-900 shadow-sm',
+        'bg-brand-navy text-white hover:bg-brand-navy-elevated focus:ring-brand-navy/40 shadow-sm',
       secondary:
-        'bg-tikwifi-gray-bg text-tikwifi-black hover:bg-neutral-200 border border-tikwifi-gray-border',
+        'bg-surface-muted text-ink-primary hover:bg-[#E2EBF8] border border-surface-border',
       outline:
-        'border border-tikwifi-gray-border bg-white text-tikwifi-black hover:bg-tikwifi-gray-bg shadow-sm',
+        'border border-surface-border bg-white text-ink-primary hover:bg-surface-subtle hover:border-surface-border-strong shadow-2xs',
       ghost:
-        'bg-transparent text-tikwifi-gray-text hover:text-tikwifi-black hover:bg-tikwifi-gray-bg',
+        'bg-transparent text-ink-secondary hover:text-ink-primary hover:bg-surface-muted/80',
       danger:
-        'bg-rose-50 text-rose-600 hover:bg-rose-100 hover:text-rose-700',
+        'bg-rose-50 text-rose-600 hover:bg-rose-100 hover:text-rose-700 border border-rose-100',
     };
 
     const sizes = {
@@ -67,7 +73,6 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         if (React.isValidElement(IconProp)) {
           return IconProp;
         }
-        // Pour les composants Lucide (fonctions ou objets forwardRef { $$typeof, render })
         const Comp = IconProp as React.ComponentType<{ className?: string }>;
         return <Comp className={iconSizes[size]} />;
       }

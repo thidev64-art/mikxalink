@@ -7,7 +7,7 @@ import {
 } from '@/services/pollingBackoff';
 import { useAuthUser } from './useAuthUser';
 
-export function useNotifications(pollIntervalMs = 60000) {
+export function useNotifications(pollIntervalMs = 180_000) {
   const { isSignedIn } = useAuthUser();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);

@@ -16,14 +16,17 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full space-y-1.5 text-left">
         {label && (
-          <label htmlFor={generatedId} className="block text-xs font-semibold text-tikwifi-black tracking-wide">
-            {label} {required && <span className="text-amber-500 font-bold">*</span>}
+          <label
+            htmlFor={generatedId}
+            className="block text-[12.5px] font-semibold text-[#171717] tracking-[-0.01em]"
+          >
+            {label} {required && <span className="text-[#F07824] font-bold">*</span>}
           </label>
         )}
 
         <div className="relative flex items-center">
           {leftIcon && (
-            <div className="absolute left-3 flex items-center pointer-events-none text-tikwifi-gray-text">
+            <div className="absolute left-3.5 flex items-center pointer-events-none text-[#9CA3AF]">
               {leftIcon}
             </div>
           )}
@@ -33,32 +36,31 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             required={required}
             className={cn(
-              'w-full rounded-xl border bg-white px-3.5 py-2 text-sm text-tikwifi-black placeholder:text-neutral-400 transition-colors',
-              'focus:outline-none focus:ring-2 focus:ring-tikwifi-yellow focus:border-amber-400',
-              'disabled:bg-tikwifi-gray-bg disabled:text-neutral-400 disabled:cursor-not-allowed',
-              leftIcon ? 'pl-9' : 'pl-3.5',
-              rightIcon ? 'pr-9' : 'pr-3.5',
+              'w-full rounded-[14px] border bg-[#F7F8FA] px-3.5 py-2.5 text-[13.5px] text-[#171717] placeholder:text-[#9CA3AF] transition-all',
+              'hover:bg-[#F3F4F6] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#171717]/10 focus:border-[#171717]',
+              'disabled:bg-[#ECEEF2] disabled:text-[#9CA3AF] disabled:cursor-not-allowed',
+              leftIcon ? 'pl-10' : 'pl-3.5',
+              rightIcon ? 'pr-10' : 'pr-3.5',
               error
-                ? 'border-rose-400 focus:ring-rose-400 focus:border-rose-400'
-                : 'border-tikwifi-gray-border hover:border-neutral-300',
+                ? 'border-rose-400 bg-rose-50/30 focus:ring-rose-400/20 focus:border-rose-500'
+                : 'border-[#E8EAED] hover:border-[#D5D9E0]',
               className
             )}
             {...props}
           />
 
           {rightIcon && (
-            <div className="absolute right-3 flex items-center pointer-events-none text-tikwifi-gray-text">
+            <div className="absolute right-3.5 flex items-center pointer-events-none text-[#9CA3AF]">
               {rightIcon}
             </div>
           )}
         </div>
 
         {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
-        {!error && helperText && <p className="text-xs text-tikwifi-gray-text">{helperText}</p>}
+        {!error && helperText && <p className="text-xs text-[#6B7280]">{helperText}</p>}
       </div>
     );
   }
 );
 
 Input.displayName = 'Input';
-

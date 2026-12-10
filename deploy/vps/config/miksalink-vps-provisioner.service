@@ -1,0 +1,32 @@
+[Unit]
+Description=Miksalink VPS Provisioner (Local Unix Socket for ACCEL-PPP & mTLS Registry)
+After=network.target accel-ppp.service tikwifi-mtls-relay.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=tikwifi
+WorkingDirectory=/opt/tikwifi-provisioner
+ExecStart=/usr/bin/node /opt/tikwifi-provisioner/dist/daemon.js
+Restart=always
+RestartSec=3s
+
+RuntimeDirectory=tikwifi
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+EnvironmentFile=-/etc/tikwifi/provisioner.env
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=miksalink-provisioner
+
+# Durcissement : accès strictement limité aux fichiers nécessaires
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/etc/accel-ppp /etc/ppp /etc/tikwifi /run/tikwifi /var/log/tikwifi
+
+[Install]
+WantedBy=multi-user.target

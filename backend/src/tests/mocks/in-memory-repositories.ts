@@ -18,6 +18,7 @@ import {
   IWithdrawalRepository,
   INotificationRepository,
   IOrderRepository,
+  IRouterOnboardingSessionRepository,
   FindNotificationsOptions,
   ITransactionRunner,
   PaginatedResult,
@@ -43,6 +44,7 @@ import {
   IncidentCategory,
   WithdrawalEntity,
   WithdrawalStatus,
+  RouterOnboardingSessionEntity,
   NotificationEntity,
   UserRole,
   PublicOrderEntity,
@@ -229,8 +231,21 @@ export class InMemoryTicketRepository
 {
   async findByCode(code: string, tx?: any): Promise<TicketEntity | null> {
     tx?.recordRead?.('findByCode');
-    const item = Array.from(this.items.values()).find((t) => t.code === code);
+    const trimmed = code.trim();
+    const upper = trimmed.toUpperCase();
+    const item = Array.from(this.items.values()).find(
+      (t) => t.code === trimmed || t.code.toUpperCase() === upper
+    );
     return item ? { ...item } : null;
+  }
+
+  async findByCodes(codes: string[], tx?: any): Promise<TicketEntity[]> {
+    tx?.recordRead?.('findByCodes');
+    const upperSet = new Set(codes.map((c) => (c || '').trim().toUpperCase()).filter(Boolean));
+    if (upperSet.size === 0) return [];
+    return Array.from(this.items.values())
+      .filter((t) => upperSet.has(t.code.toUpperCase()))
+      .map((t) => ({ ...t }));
   }
 
   async findByOrderId(orderId: string, tx?: any): Promise<TicketEntity | null> {
@@ -960,6 +975,27 @@ export class InMemoryRouterGatewayLeaseRepository implements IRouterGatewayLease
   async getLease(routerId: string): Promise<RouterGatewayLeaseEntity | null> {
     const existing = this.leases.get(routerId);
     return existing ? { ...existing } : null;
+  }
+}
+
+export class InMemoryRouterOnboardingSessionRepository
+  extends InMemoryBaseRepository<RouterOnboardingSessionEntity>
+  implements IRouterOnboardingSessionRepository
+{
+  async findByRouterId(routerId: string): Promise<RouterOnboardingSessionEntity | null> {
+    const matches = Array.from(this.items.values())
+      .filter((s) => s.routerId === routerId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return matches.length > 0 ? { ...matches[0] } : null;
+  }
+
+  async findByEnrollmentTokenHash(
+    tokenHash: string
+  ): Promise<RouterOnboardingSessionEntity | null> {
+    const found = Array.from(this.items.values()).find(
+      (s) => s.enrollmentTokenHash === tokenHash
+    );
+    return found ? { ...found } : null;
   }
 }
 

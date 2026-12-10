@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { planService, PlanItem, CreatePlanPayload } from '@/services/planService';
 import { infrastructureService, WifiZoneItem } from '@/services/infrastructureService';
 import { routerService, RouterItem } from '@/services/routerService';
@@ -171,40 +173,30 @@ export function PlansPage(): React.JSX.Element {
 
   return (
     <div className="space-y-6">
-      {/* Toast Feedback */}
+      {/* Alerte flottante discrète */}
       {feedback && (
-        <div
-          className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-red-50 text-red-800 border border-red-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">
-            ×
-          </button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-[#E8EAED]">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <PlanIcon className="w-6 h-6 text-yellow-500" />
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#171717] flex items-center gap-2">
+            <PlanIcon className="w-6 h-6 text-[#F07824]" />
             Catalogue des Forfaits Wi-Fi (Multi-MikroTik)
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-[#6B7280] mt-1">
             Chaque forfait est associé à sa zone Wi-Fi, son routeur MikroTik cible et son profil Hotspot RouterOS.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchAll} disabled={loading}>
-            <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          <RefreshButton onClick={fetchAll} loading={loading} />
           <Button size="sm" onClick={() => setIsCreateModalOpen(true)}>
-            <AddIcon className="w-4 h-4 mr-1.5" />
+            <AddIcon className="w-4 h-4" />
             Nouveau Forfait
           </Button>
         </div>
@@ -261,7 +253,7 @@ export function PlansPage(): React.JSX.Element {
       {/* Plans Grid */}
       {loading ? (
         <div className="text-center py-16 text-slate-400">
-          <RefreshIcon className="w-8 h-8 animate-spin mx-auto mb-2 text-yellow-500" />
+          <RefreshIcon className="w-8 h-8 animate-spin mx-auto mb-2 text-brand-cobalt" />
           Chargement du catalogue des forfaits...
         </div>
       ) : filteredPlans.length === 0 ? (
@@ -337,7 +329,7 @@ export function PlansPage(): React.JSX.Element {
 
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-1.5 text-slate-500">
-                        <NetworkOnlineIcon className="w-3.5 h-3.5 text-yellow-500" />
+                        <NetworkOnlineIcon className="w-3.5 h-3.5 text-brand-cobalt" />
                         Bande passante (rx/tx)
                       </span>
                       <span className="font-mono font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">
@@ -406,7 +398,7 @@ export function PlansPage(): React.JSX.Element {
                     routerId: '',
                   })
                 }
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
                 required
               >
                 <option value="">Sélectionnez une zone...</option>
@@ -428,7 +420,7 @@ export function PlansPage(): React.JSX.Element {
                 value={form.routerId || ''}
                 onChange={(e) => setForm({ ...form, routerId: e.target.value })}
                 disabled={!form.zoneId}
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white disabled:bg-slate-100"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white disabled:bg-slate-100"
                 required
               >
                 <option value="">
@@ -459,31 +451,96 @@ export function PlansPage(): React.JSX.Element {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
                 Prix en FCFA *
               </label>
               <Input
                 type="number"
-                min="1"
-                step="5"
-                value={form.priceAmountXOF}
-                onChange={(e) => setForm({ ...form, priceAmountXOF: Number(e.target.value) })}
+                inputMode="numeric"
+                min={1}
+                step={1}
+                placeholder="Ex: 100, 200, 500..."
+                value={form.priceAmountXOF > 0 ? form.priceAmountXOF : ''}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    setForm({ ...form, priceAmountXOF: 0 });
+                    return;
+                  }
+                  const parsed = parseInt(raw, 10);
+                  setForm({
+                    ...form,
+                    priceAmountXOF: Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
+                  });
+                }}
                 required
               />
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {[100, 200, 300, 500, 1000, 2000].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setForm({ ...form, priceAmountXOF: preset })}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      form.priceAmountXOF === preset
+                        ? 'bg-[#0B0B0E] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-[#FFF4EC] hover:text-[#B84F0F]'
+                    }`}
+                  >
+                    {preset.toLocaleString('fr-FR')} F
+                  </button>
+                ))}
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
                 Durée (Minutes) *
               </label>
               <Input
                 type="number"
-                min="1"
-                value={form.durationMinutes}
-                onChange={(e) => setForm({ ...form, durationMinutes: Number(e.target.value) })}
+                inputMode="numeric"
+                min={1}
+                step={1}
+                placeholder="Ex: 60, 600, 1440..."
+                value={form.durationMinutes > 0 ? form.durationMinutes : ''}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    setForm({ ...form, durationMinutes: 0 });
+                    return;
+                  }
+                  const parsed = parseInt(raw, 10);
+                  setForm({
+                    ...form,
+                    durationMinutes: Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
+                  });
+                }}
                 required
               />
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {[
+                  { label: '1h', min: 60 },
+                  { label: '5h', min: 300 },
+                  { label: '10h', min: 600 },
+                  { label: '24h', min: 1440 },
+                  { label: '7j', min: 10080 },
+                ].map((preset) => (
+                  <button
+                    key={preset.min}
+                    type="button"
+                    onClick={() => setForm({ ...form, durationMinutes: preset.min })}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      form.durationMinutes === preset.min
+                        ? 'bg-[#0B0B0E] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-[#FFF4EC] hover:text-[#B84F0F]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -519,7 +576,7 @@ export function PlansPage(): React.JSX.Element {
             <select
               value={form.timeAccountingMode}
               onChange={(e) => setForm({ ...form, timeAccountingMode: e.target.value as any })}
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
             >
               <option value="calendar_validity">Validité calendaire continue (dès première connexion)</option>
               <option value="accumulated_uptime">Temps cumulé / Uptime réel (pause lors de déconnexion)</option>

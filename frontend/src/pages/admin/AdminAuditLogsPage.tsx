@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { dashboardService, AuditLogItem } from '@/services/dashboardService';
 import { exportRowsToCsv } from '@/services/adminCommerceService';
 import {
@@ -13,7 +15,6 @@ import {
   Download,
   Eye,
   ShieldCheck,
-  AlertTriangle,
 } from 'lucide-react';
 
 const ENTITY_OPTIONS = [
@@ -116,7 +117,7 @@ export function AdminAuditLogsPage(): React.JSX.Element {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <Activity className="w-6 h-6 text-yellow-500" />
+            <Activity className="w-6 h-6 text-brand-cobalt" />
             Journal d&apos;Audit & Traçabilité
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -130,29 +131,22 @@ export function AdminAuditLogsPage(): React.JSX.Element {
             size="sm"
             onClick={handleExportCsv}
             disabled={logs.length === 0}
-            className="text-xs"
+            leftIcon={<Download className="w-3.5 h-3.5" />}
           >
-            <Download className="w-3.5 h-3.5 mr-1.5" />
             Export CSV
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={fetchLogs}
-            disabled={loading}
-            className="text-xs"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          <RefreshButton onClick={fetchLogs} loading={loading} />
         </div>
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={fetchLogs}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       {/* Filtres */}
@@ -222,7 +216,7 @@ export function AdminAuditLogsPage(): React.JSX.Element {
               {loading ? (
                 <tr>
                   <td colSpan={6} className="text-center py-10 text-slate-400">
-                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-yellow-500" />
+                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-brand-cobalt" />
                     Chargement du journal d&apos;audit Firestore...
                   </td>
                 </tr>

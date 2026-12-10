@@ -1,0 +1,165 @@
+{
+  "brand": {
+    "name": "MIKXALINK",
+    "tagline": "Plateforme d'automatisation et d'orchestration Wi-Fi & MikroTik",
+    "version": "1.0.0",
+    "symbolConcept": "Obsidian Frosted Glass Folder with 3 Fanned Structured Documents"
+  },
+  "colors": {
+    "primary": {
+      "obsidian": "#0B0B0E",
+      "carbon": "#16161A",
+      "graphite": "#27272E",
+      "pureWhite": "#FFFFFF",
+      "alabaster": "#F6F7F9",
+      "mistFrame": "#E4E7EC"
+    },
+    "accent": {
+      "copper": "#E86A1C",
+      "copperHover": "#CC5711",
+      "copperDeep": "#A84409",
+      "copperLight": "#FF8B42",
+      "copperSoft": "#FFF4EC",
+      "copperMuted": "#FFE2CE",
+      "copperBorder": "#F6C8A8",
+      "gold": "#F5B841",
+      "goldHover": "#E2A328",
+      "goldSoft": "#FFF9EA",
+      "goldBorder": "#F9DC96",
+      "goldInk": "#7A5200"
+    },
+    "light": {
+      "surface": {
+        "frame": "#E4E7EC",
+        "workspace": "#F7F8FA",
+        "card": "#FFFFFF",
+        "inner": "#F3F4F6",
+        "subtle": "#F8F9FB",
+        "elevated": "#FFFFFF"
+      },
+      "border": {
+        "subtle": "#ECEEF2",
+        "default": "#E4E7EC",
+        "strong": "#D0D5DD",
+        "focus": "#16161A"
+      },
+      "text": {
+        "primary": "#0B0B0E",
+        "secondary": "#525866",
+        "muted": "#8A92A0",
+        "onDark": "#FFFFFF",
+        "onAccent": "#FFFFFF"
+      },
+      "interactive": {
+        "primaryBg": "#E86A1C",
+        "primaryHover": "#CC5711",
+        "darkBg": "#16161A",
+        "darkHover": "#27272E",
+        "ghostHover": "#EEF0F4"
+      },
+      "semantic": {
+        "success": "#15803D",
+        "successBg": "#ECFDF3",
+        "successBorder": "#BBF7D0",
+        "warning": "#9A6700",
+        "warningBg": "#FFF9EA",
+        "warningBorder": "#F9DC96",
+        "error": "#DC2626",
+        "errorBg": "#FEF2F2",
+        "errorBorder": "#FECACA",
+        "info": "#E86A1C",
+        "infoBg": "#FFF4EC",
+        "infoBorder": "#F6C8A8"
+      }
+    },
+    "dark": {
+      "surface": {
+        "frame": "#09090B",
+        "workspace": "#111114",
+        "card": "#18181C",
+        "inner": "#202026",
+        "subtle": "#151519",
+        "elevated": "#23232A"
+      },
+      "border": {
+        "subtle": "rgba(255,255,255,0.06)",
+        "default": "rgba(255,255,255,0.10)",
+        "strong": "rgba(255,255,255,0.18)",
+        "focus": "#E86A1C"
+      },
+      "text": {
+        "primary": "#F7F8FA",
+        "secondary": "#A1A7B3",
+        "muted": "#6E7480",
+        "onDark": "#FFFFFF",
+        "onAccent": "#FFFFFF"
+      },
+      "interactive": {
+        "primaryBg": "#E86A1C",
+        "primaryHover": "#FF7F32",
+        "darkBg": "#FFFFFF",
+        "darkHover": "#E6E8EC",
+        "ghostHover": "rgba(255,255,255,0.07)"
+      },
+      "semantic": {
+        "success": "#4ADE80",
+        "successBg": "rgba(34,197,94,0.14)",
+        "successBorder": "rgba(74,222,128,0.28)",
+        "warning": "#F5B841",
+        "warningBg": "rgba(245,184,65,0.14)",
+        "warningBorder": "rgba(245,184,65,0.28)",
+        "error": "#F87171",
+        "errorBg": "rgba(248,113,113,0.14)",
+        "errorBorder": "rgba(248,113,113,0.28)",
+        "info": "#FF8B42",
+        "infoBg": "rgba(232,106,28,0.16)",
+        "infoBorder": "rgba(232,106,28,0.32)"
+      }
+    }
+  },
+  "typography": {
+    "brandWordmark": {
+      "family": "'Fraunces', Georgia, serif",
+      "license": "SIL Open Font License 1.1",
+      "weight": 800,
+      "variationSettings": "\"opsz\" 144, \"SOFT\" 0, \"WONK\" 0",
+      "letterSpacing": "-0.025em",
+      "usage": "Exclusivement réservée au logotype MIKXALINK et aux signatures éditoriales de marque."
+    },
+    "uiDisplay": {
+      "family": "'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif",
+      "license": "SIL Open Font License 1.1",
+      "weights": [500, 600, 700, 800],
+      "usage": "Titres d'écrans, titres de modales, montants financiers et indicateurs KPI."
+    },
+    "uiBody": {
+      "family": "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+      "license": "SIL Open Font License 1.1",
+      "weights": [400, 500, 600, 700],
+      "usage": "Navigation, textes courants, formulaires, boutons, tableaux et libellés."
+    },
+    "technicalMono": {
+      "family": "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+      "license": "SIL Open Font License 1.1",
+      "weights": [500, 600, 700],
+      "usage": "Codes vouchers, adresses IP, ports MikroTik, références de lots, logs et empreintes SHA-256."
+    },
+    "scale": {
+      "hero": { "size": "48px", "lineHeight": "1.08", "tracking": "-0.035em" },
+      "h1": { "size": "30px", "lineHeight": "1.16", "tracking": "-0.03em" },
+      "h2": { "size": "20px", "lineHeight": "1.25", "tracking": "-0.02em" },
+      "h3": { "size": "15.5px", "lineHeight": "1.35", "tracking": "-0.015em" },
+      "body": { "size": "13.5px", "lineHeight": "1.55", "tracking": "-0.005em" },
+      "caption": { "size": "11.5px", "lineHeight": "1.45", "tracking": "0.01em" },
+      "overline": { "size": "10.5px", "lineHeight": "1.3", "tracking": "0.09em", "transform": "uppercase" }
+    }
+  },
+  "radii": {
+    "workspace": "30px",
+    "modal": "26px",
+    "card": "22px",
+    "innerTile": "16px",
+    "control": "14px",
+    "pill": "9999px"
+  }
+}

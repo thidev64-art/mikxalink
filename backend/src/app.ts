@@ -5,6 +5,7 @@ import { configureSecurityMiddlewares } from './middlewares/security';
 import { v1Router } from './routes';
 import { notFoundHandler, errorHandler } from './middlewares/errorHandler';
 import { redactSensitiveText } from './domain/utils/security.utils';
+import { sharedReadCache } from './domain/utils/memory-ttl-cache';
 
 export const createApp = (): Express => {
   const app = express();
@@ -37,6 +38,23 @@ export const createApp = (): Express => {
       version: '1.0.0',
       healthEndpoint: `${env.API_PREFIX}/health`,
     });
+  });
+
+  // 4b. Invalidation immédiate du cache de lecture après toute mutation API réussie
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (
+      req.method === 'POST' ||
+      req.method === 'PUT' ||
+      req.method === 'PATCH' ||
+      req.method === 'DELETE'
+    ) {
+      res.on('finish', () => {
+        if (res.statusCode < 400) {
+          sharedReadCache.clear();
+        }
+      });
+    }
+    next();
   });
 
   // 5. Montage des routes API v1

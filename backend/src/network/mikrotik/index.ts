@@ -11,4 +11,5 @@ export * from './mikrotik-client-factory.provider';
 export * from './mtls-relay.types';
 export * from './mtls-relay.server';
 export * from './mtls-relay-routeros.transport';
+export * from './mtls-relay-control.client';
 

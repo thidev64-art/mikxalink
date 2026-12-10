@@ -3,14 +3,14 @@ import { Link } from 'react-router-dom';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import {
   PosIcon,
-  RefreshIcon,
   WifiZoneIcon,
   TicketIcon,
   BatchIcon,
   ArrowRightIcon,
-  WarningIcon,
 } from '@/components/icons';
 import { vendorService, VendorPointOfSaleData } from '@/services/vendorService';
 
@@ -42,7 +42,7 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <PosIcon className="w-6 h-6 text-yellow-500" />
+            <PosIcon className="w-6 h-6 text-brand-cobalt" />
             Mon Point de Vente
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -50,36 +50,25 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchPointsOfSale}
-          disabled={loading}
-          className="self-start sm:self-auto text-xs"
-        >
-          <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
+        <RefreshButton onClick={fetchPointsOfSale} loading={loading} className="self-start sm:self-auto" />
       </div>
 
       {/* Note d'information rôle */}
-      <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-2.5">
-        <WifiZoneIcon className="w-4 h-4 text-blue-600 shrink-0" />
+      <div className="p-3.5 rounded-xl bg-[#FFF4EB] border border-[#FBC9A2] text-[#171717] text-xs flex items-center gap-2.5">
+        <WifiZoneIcon className="w-4 h-4 text-[#F07824] shrink-0" />
         <span>
-          Les modifications structurelles (adresse, affectation de zone ou statut) sont gérées par votre administrateur TikWiFi.
+          Les modifications structurelles (adresse, affectation de zone ou statut) sont gérées par votre administrateur MIKXALINK.
         </span>
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <WarningIcon className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <Button size="sm" variant="outline" onClick={fetchPointsOfSale}>
-            Réessayer
-          </Button>
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={fetchPointsOfSale}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       {loading ? (
@@ -116,7 +105,7 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
 
                   <div className="flex items-center gap-3">
                     <Link to="/vendor/tickets">
-                      <Button size="sm" className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs">
+                      <Button size="sm" className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm text-xs">
                         <TicketIcon className="w-3.5 h-3.5 mr-1" />
                         Gérer les Tickets
                       </Button>
@@ -146,14 +135,14 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
                     <span className="text-[10px] text-emerald-600">prêts à la remise client</span>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-100 col-span-2 sm:col-span-1">
-                    <span className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider block">
+                  <div className="p-3.5 rounded-xl bg-[#FFF4EB] border border-[#FBC9A2] col-span-2 sm:col-span-1">
+                    <span className="text-[11px] font-semibold text-[#C2550E] uppercase tracking-wider block">
                       Tickets Consommés
                     </span>
-                    <span className="text-xl font-black text-blue-700 mt-1 block">
+                    <span className="text-xl font-black text-[#C2550E] mt-1 block">
                       {pos.ticketsSoldCount.toLocaleString('fr-FR')}
                     </span>
-                    <span className="text-[10px] text-blue-600">activés sur Hotspot</span>
+                    <span className="text-[10px] text-[#F07824]">activés sur Hotspot</span>
                   </div>
                 </div>
               </Card>
@@ -162,7 +151,7 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
               <Card className="p-5 bg-white border border-slate-200 shadow-sm">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
                   <div className="flex items-center gap-2">
-                    <BatchIcon className="w-4 h-4 text-yellow-600" />
+                    <BatchIcon className="w-4 h-4 text-brand-cobalt" />
                     <h3 className="text-sm font-bold text-slate-900">Lots de Tickets Attribués</h3>
                   </div>
                   <span className="text-xs text-slate-400 font-medium">{pos.batches.length} lot(s)</span>
@@ -193,7 +182,7 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
                             </td>
                             <td className="py-3 px-3 font-medium text-slate-700">{b.planName}</td>
                             <td className="py-3 px-3 font-semibold text-slate-900">{b.quantity} coupons</td>
-                            <td className="py-3 px-3 font-bold text-yellow-700">
+                            <td className="py-3 px-3 font-bold text-brand-cobalt">
                               {b.unitPriceXOF.toLocaleString('fr-FR')} FCFA
                             </td>
                             <td className="py-3 px-3">
@@ -213,7 +202,7 @@ export function VendorPointsOfSalePage(): React.JSX.Element {
                             <td className="py-3 px-3 text-right">
                               <Link
                                 to={`/vendor/tickets?batchId=${b.id}`}
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-yellow-600 hover:text-yellow-700"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-cobalt hover:text-brand-cobalt-hover"
                               >
                                 Voir tickets <ArrowRightIcon className="w-3 h-3" />
                               </Link>

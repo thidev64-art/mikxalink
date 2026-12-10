@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import { TikWiFiMtlsRelayServer } from './mtls-relay.server';
 import { loadRouterRegistryFile } from './registry';
+import { UnixSocketProvisionerClient } from './provisioner-client';
+import { RelayControlAction } from './mtls-relay.types';
 
 // ==============================================================================
 // Démon Relais TCP mTLS TikWiFi pour Passerelle SSTP VPS
@@ -13,6 +15,23 @@ const CA_CERT_PATH = process.env.MTLS_RELAY_CA_PATH || '/etc/tikwifi/certs/ca.cr
 const SERVER_CERT_PATH = process.env.MTLS_RELAY_CERT_PATH || '/etc/tikwifi/certs/relay-server.crt';
 const SERVER_KEY_PATH = process.env.MTLS_RELAY_KEY_PATH || '/etc/tikwifi/certs/relay-server.key';
 const ROUTERS_CONFIG_PATH = process.env.ROUTERS_REGISTRY_PATH || '/etc/tikwifi/routers.json';
+const PROVISIONER_SOCKET_PATH = (process.env.PROVISIONER_SOCKET_PATH || '').trim();
+const CONTROL_CERT_CNS = (process.env.MTLS_CONTROL_CERT_CNS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const CONTROL_CERT_FINGERPRINTS = (process.env.MTLS_CONTROL_CERT_FINGERPRINTS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const CONTROL_ACTION_MAP: Record<RelayControlAction, string> = {
+  'admin.health': 'health',
+  'admin.provision_router': 'provision_router',
+  'admin.rotate_ppp_secret': 'rotate_ppp_secret',
+  'admin.revoke_router': 'revoke_router',
+  'admin.session_status': 'session_status',
+};
 
 function loadRequiredFile(filePath: string, description: string): Buffer {
   if (!fs.existsSync(filePath)) {
@@ -44,7 +63,13 @@ async function main(): Promise<void> {
     );
   }
 
-  const server = new TikWiFiMtlsRelayServer({
+  const provisionerClient = PROVISIONER_SOCKET_PATH
+    ? new UnixSocketProvisionerClient({ socketPath: PROVISIONER_SOCKET_PATH })
+    : undefined;
+
+  let server!: TikWiFiMtlsRelayServer;
+
+  server = new TikWiFiMtlsRelayServer({
     host: HOST,
     port: PORT,
     ca: caCert,
@@ -52,12 +77,47 @@ async function main(): Promise<void> {
     key: serverKey,
     authorizedRouters: initialRegistry.routers,
     revokedCertificates: initialRegistry.revokedCertificates,
+    authorizedControlCertCNs: CONTROL_CERT_CNS,
+    authorizedControlCertFingerprints: CONTROL_CERT_FINGERPRINTS,
+    ...(provisionerClient
+      ? {
+          controlHandler: async (action, payload) => {
+            const mappedAction = CONTROL_ACTION_MAP[action];
+            const res = await provisionerClient.send({
+              ...payload,
+              action: mappedAction,
+            });
+            // Rechargement immédiat en mémoire après provisionnement ou révocation
+            if (
+              res.status === 'ok' &&
+              (action === 'admin.provision_router' || action === 'admin.revoke_router')
+            ) {
+              try {
+                const reloaded = loadRouterRegistryFile(ROUTERS_CONFIG_PATH);
+                server.reloadRegistry(reloaded.routers, reloaded.revokedCertificates);
+              } catch (reloadErr) {
+                console.error(
+                  '[ERR] Rechargement immédiat post-provisionnement échoué :',
+                  reloadErr instanceof Error ? reloadErr.message : String(reloadErr)
+                );
+              }
+            }
+            return res;
+          },
+        }
+      : {}),
     maxConcurrentConnections: 100,
     maxConnectionsPerRouter: 3,
     connectTimeoutMs: 10000,
     handshakeTimeoutMs: 10000,
     idleTimeoutMs: 300000, // 5 minutes
   });
+
+  if (provisionerClient) {
+    console.log(
+      `[INIT] Plan de contrôle VPS activé via socket locale ${PROVISIONER_SOCKET_PATH} (CNs autorisés : ${CONTROL_CERT_CNS.length})`
+    );
+  }
 
   await server.start();
   console.log(`[OK] Serveur relais mTLS à l'écoute sur ${HOST}:${PORT}`);

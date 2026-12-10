@@ -1,14 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  ChevronDown,
-  ArrowRight,
-  Wifi,
-  LayoutDashboard,
-  ShieldCheck,
-  Ticket,
-  Store,
-} from 'lucide-react';
+import { ChevronDown, ArrowRight } from 'lucide-react';
+import { LandingBrandMark } from '@/components/landing/LandingBrandMark';
+import { LANDING_BRAND } from '@/config/landingConfig';
+import { useRevealOnScroll } from '@/hooks/useRevealOnScroll';
 import { cn } from '@/lib/utils';
 
 interface FaqItem {
@@ -20,27 +15,27 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'Dois-je créer un compte pour acheter un pass Wi-Fi en ligne ?',
     answer:
-      'Non. Le parcours d’achat public sur /buy fonctionne sans création de compte. Vous choisissez votre zone Wi-Fi et votre forfait, réglez par paiement mobile, puis recevez immédiatement votre code d’accès une fois le paiement confirmé côté serveur.',
+      'Non. Le parcours d’achat public sur /buy fonctionne sans création de compte. Le client choisit sa zone Wi-Fi et son forfait en FCFA, règle par Mobile Money, puis reçoit immédiatement son code dès confirmation côté serveur.',
   },
   {
-    question: 'Quand mon temps de connexion commence-t-il réellement ?',
+    question: 'Quand le temps de connexion d’un ticket commence-t-il réellement ?',
     answer:
-      'L’achat en ligne génère et active votre ticket sur le Hotspot, mais la consommation du forfait est liée à son utilisation sur le réseau Wi-Fi selon les règles du forfait choisi. Vous pouvez donc conserver votre code pour vous connecter au moment souhaité.',
+      'Le paiement génère et active le ticket sur le Hotspot, mais la consommation du forfait est liée à son utilisation sur le réseau Wi-Fi selon les règles du profil choisi. Le client peut enregistrer son reçu et se connecter au moment souhaité.',
   },
   {
-    question: 'Que faire si ma connexion coupe pendant le paiement ou avant d’afficher le ticket ?',
+    question: 'Que se passe-t-il si la connexion coupe pendant le paiement ?',
     answer:
-      'TikWiFi protège chaque commande par une clé d’idempotence et mémorise votre référence en session. Vous pouvez reprendre votre commande en cours sans jamais être facturé deux fois et récupérer votre code dès sa validation.',
+      'Chaque commande est protégée par une clé d’idempotence et mémorisée en session. Il est possible de reprendre la commande en cours sans jamais être débité deux fois et de récupérer son ticket dès sa validation.',
   },
   {
-    question: 'Quels routeurs sont compatibles avec la plateforme TikWiFi Pro ?',
+    question: 'Faut-il une adresse IP publique pour relier un routeur MikroTik ?',
     answer:
-      'TikWiFi est conçu pour les équipements MikroTik sous RouterOS 6 et RouterOS 7. La communication passe par une couche réseau sécurisée (WireGuard / Gateway Agent) sans exposer l’administration de vos routeurs sur Internet.',
+      'Non. La plateforme fonctionne avec RouterOS 6 et RouterOS 7 via un relais sécurisé mTLS et tunnel chiffré, y compris derrière une connexion 4G, une box opérateur, Starlink ou un réseau CGNAT.',
   },
   {
     question: 'Comment un vendeur partenaire accède-t-il à son espace ?',
     answer:
-      'L’administrateur crée la fiche du vendeur et lui transmet un lien ou jeton d’invitation sécurisé. Une fois l’invitation activée sur /accept-invitation, le vendeur accède à son tableau de bord isolé pour suivre ses lots, ses stocks et ses commissions.',
+      'L’administrateur crée la fiche vendeur et transmet un lien d’invitation sécurisé. Une fois activé sur /accept-invitation, le vendeur accède uniquement à ses points de vente, ses lots attribués, son stock et ses commissions.',
   },
 ];
 
@@ -50,67 +45,55 @@ export interface LandingFaqAndFooterProps {
   onNavigateSection: (sectionId: string) => void;
 }
 
+/**
+ * SECTION 7 — QUESTIONS ESSENTIELLES, CONCLUSION CTA ET FOOTER MINIMALISTE
+ */
 export function LandingFaqAndFooter({
   isSignedIn,
   dashboardPath,
   onNavigateSection,
 }: LandingFaqAndFooterProps): React.JSX.Element {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const { ref: ctaRef, isVisible: ctaVisible } = useRevealOnScroll<HTMLElement>({ threshold: 0.1 });
 
   return (
     <>
-      {/* Section FAQ */}
-      <section id="faq" className="bg-white py-20 sm:py-24">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-          <div className="text-center space-y-3">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-neutral-100 text-neutral-800 border border-neutral-200">
+      {/* Questions essentielles — accordéon sobre sur filets 1px */}
+      <section id="faq" className="bg-[#08090A] py-20 sm:py-24 border-t border-white/[0.06]">
+        <div className="max-w-[820px] mx-auto px-5 sm:px-8 space-y-10">
+          <div className="space-y-3">
+            <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#E86A1C]">
               Questions fréquentes
-            </span>
-            <h2 className="font-display font-extrabold text-3xl sm:text-4xl tracking-tight text-tikwifi-black">
-              Tout savoir sur TikWiFi
-            </h2>
-            <p className="text-sm sm:text-base text-neutral-600 max-w-2xl mx-auto">
-              Les réponses essentielles pour les utilisateurs Wi-Fi, les vendeurs partenaires et les
-              opérateurs réseau.
             </p>
+            <h2 className="font-display font-semibold text-2xl sm:text-3xl tracking-[-0.03em] text-[#F7F8F8]">
+              Réponses directes pour opérateurs et clients.
+            </h2>
           </div>
 
-          <div className="space-y-3">
+          <div className="divide-y divide-white/[0.08] border-y border-white/[0.08]">
             {FAQ_ITEMS.map((item, idx) => {
               const isOpen = openIndex === idx;
               return (
-                <div
-                  key={item.question}
-                  className={cn(
-                    'rounded-2xl border transition-colors',
-                    isOpen
-                      ? 'border-tikwifi-black bg-[#FAFAFA]'
-                      : 'border-neutral-200 bg-white hover:border-neutral-300'
-                  )}
-                >
+                <div key={item.question}>
                   <button
                     type="button"
                     aria-expanded={isOpen}
                     onClick={() => setOpenIndex(isOpen ? null : idx)}
-                    className="w-full px-5 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-4 text-left cursor-pointer"
+                    className="w-full py-5 flex items-center justify-between gap-4 text-left cursor-pointer group"
                   >
-                    <span className="font-display font-bold text-sm sm:text-base text-tikwifi-black">
+                    <span className="font-display font-medium text-[15px] sm:text-base text-[#E5E7EB] group-hover:text-white transition-colors">
                       {item.question}
                     </span>
-                    <span
+                    <ChevronDown
                       className={cn(
-                        'w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all',
-                        isOpen
-                          ? 'bg-tikwifi-black text-tikwifi-yellow rotate-180'
-                          : 'bg-neutral-100 text-neutral-600'
+                        'w-4 h-4 text-[#6E7480] shrink-0 transition-transform duration-200',
+                        isOpen && 'rotate-180 text-[#E86A1C]'
                       )}
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </span>
+                    />
                   </button>
 
                   {isOpen && (
-                    <div className="px-5 sm:px-6 pb-5 pt-0 text-sm text-neutral-600 leading-relaxed">
+                    <div className="pb-5 pr-8 text-sm text-[#8A8F98] leading-relaxed animate-tab-enter">
                       {item.answer}
                     </div>
                   )}
@@ -121,203 +104,192 @@ export function LandingFaqAndFooter({
         </div>
       </section>
 
-      {/* Bannière CTA finale */}
-      <section className="bg-white pb-20 sm:pb-24">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="relative overflow-hidden rounded-3xl bg-[#0B0B0D] text-white px-6 py-12 sm:px-12 sm:py-16 border border-neutral-800 shadow-[0_24px_70px_rgba(0,0,0,0.22)]">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0"
-              style={{
-                backgroundImage:
-                  'radial-gradient(circle at 85% 20%, rgba(251, 191, 36, 0.22), transparent 45%), radial-gradient(circle at 10% 90%, rgba(16, 185, 129, 0.12), transparent 45%)',
-              }}
-            />
+      {/* SECTION 7 : Conclusion & CTA fort */}
+      <section
+        ref={ctaRef}
+        className="relative overflow-hidden bg-[#08090A] py-24 sm:py-32 border-t border-white/[0.07]"
+      >
+        {/* Horizon lumineux cuivre très discret */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[780px] h-[260px]"
+          style={{
+            background:
+              'radial-gradient(ellipse 60% 60% at 50% 0%, rgba(232, 106, 28, 0.14) 0%, transparent 75%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[320px] h-px bg-gradient-to-r from-transparent via-[#E86A1C]/70 to-transparent"
+        />
 
-            <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-              <div className="space-y-3 max-w-2xl">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-tikwifi-yellow/15 text-tikwifi-yellow border border-tikwifi-yellow/30">
-                  <Wifi className="w-3.5 h-3.5" />
-                  Démarrer avec TikWiFi
-                </span>
-                <h2 className="font-display font-extrabold text-3xl sm:text-4xl tracking-tight text-white">
-                  Passez à une connexion rapide et une gestion Wi-Fi sans friction
-                </h2>
-                <p className="text-sm sm:text-base text-neutral-300 leading-relaxed">
-                  Achetez votre pass Wi-Fi en ligne en quelques secondes ou connectez-vous à votre
-                  espace opérateur / vendeur pour piloter vos zones.
-                </p>
-              </div>
+        <div
+          className={cn(
+            'relative max-w-[820px] mx-auto px-5 sm:px-8 text-center space-y-7 landing-reveal',
+            ctaVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'
+          )}
+        >
+          <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#E86A1C]">
+            Prêt pour la production
+          </p>
 
-              <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-3 shrink-0">
-                <Link
-                  to="/buy"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-tikwifi-yellow hover:bg-amber-400 text-tikwifi-black font-bold text-sm shadow-[0_8px_28px_rgba(251,191,36,0.28)] transition-all"
-                >
-                  <Wifi className="w-4 h-4 stroke-[2.5]" />
-                  <span>Acheter un pass Wi-Fi</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  to={isSignedIn ? dashboardPath : '/login'}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 text-white border border-white/15 font-semibold text-sm transition-all"
-                >
-                  <LayoutDashboard className="w-4 h-4 text-tikwifi-yellow" />
-                  <span>{isSignedIn ? 'Accéder à mon espace' : 'Connexion Espace Pro'}</span>
-                </Link>
-              </div>
-            </div>
+          <h2 className="font-display font-semibold text-3xl sm:text-5xl lg:text-[54px] tracking-[-0.04em] leading-[1.05] text-[#F7F8F8]">
+            Professionnalisez chaque connexion{' '}
+            <span className="text-[#8A8F98]">sur votre réseau Wi-Fi.</span>
+          </h2>
+
+          <p className="text-[15px] sm:text-[17px] text-[#8A8F98] leading-[1.65] max-w-xl mx-auto">
+            Centralisez vos routeurs MikroTik, automatisez vos ventes Mobile Money et offrez à vos
+            utilisateurs un accès immédiat, clair et fiable.
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
+            <Link
+              to={isSignedIn ? dashboardPath : '/login'}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#E86A1C] hover:bg-[#F07B30] text-white font-semibold text-sm transition-all active:scale-[0.98]"
+            >
+              <span>{isSignedIn ? 'Ouvrir mon espace opérateur' : 'Accéder à la plateforme'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+
+            <Link
+              to="/buy"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.12] text-[#F7F8F8] font-medium text-sm transition-colors"
+            >
+              <span>Acheter un pass Wi-Fi</span>
+            </Link>
           </div>
         </div>
       </section>
 
-      {/* Footer Structuré */}
-      <footer className="bg-[#0B0B0D] text-neutral-400 border-t border-white/10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-10">
-            {/* Marque */}
-            <div className="lg:col-span-5 space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-tikwifi-yellow text-tikwifi-black flex items-center justify-center">
-                  <Wifi className="w-5 h-5 stroke-[2.5]" />
-                </div>
-                <div>
-                  <span className="font-display font-extrabold text-lg text-white block leading-none">
-                    TikWiFi
-                  </span>
-                  <span className="text-[11px] text-neutral-500">
-                    Gestion & Automatisation Wi-Fi Hotspot
-                  </span>
-                </div>
-              </div>
-              <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed max-w-sm">
-                Plateforme centralisée d&apos;achat de pass Wi-Fi en ligne et de pilotage d&apos;activité
-                Hotspot MikroTik : tickets à distance, lots vendeurs, portails captifs et suivi
-                financier vérifié.
+      {/* Footer minimaliste et professionnel */}
+      <footer className="bg-[#08090A] border-t border-white/[0.07] text-[#8A8F98]">
+        <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-14">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-10">
+            <div className="md:col-span-5 space-y-4">
+              <LandingBrandMark size="sm" />
+              <p className="text-xs sm:text-[13px] text-[#7C828E] leading-relaxed max-w-xs">
+                Plateforme de gestion centralisée et d&apos;automatisation des ventes d&apos;accès
+                Wi-Fi Hotspot sur infrastructure MikroTik.
               </p>
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/10 text-[11px] text-neutral-300">
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Paiements vérifiés serveur • Tarifs en FCFA</span>
-              </div>
             </div>
 
-            {/* Colonne Clients */}
-            <div className="lg:col-span-2 space-y-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white">Clients Wi-Fi</h3>
-              <ul className="space-y-2.5 text-sm">
-                <li>
-                  <Link
-                    to="/buy"
-                    className="hover:text-tikwifi-yellow transition-colors inline-flex items-center gap-1.5"
-                  >
-                    <Wifi className="w-3.5 h-3.5 text-neutral-500" />
-                    <span>Acheter un pass</span>
-                  </Link>
-                </li>
+            <div className="md:col-span-2 space-y-3">
+              <h3 className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#F7F8F8]">
+                Navigation
+              </h3>
+              <ul className="space-y-2 text-[13px]">
                 <li>
                   <button
                     type="button"
-                    onClick={() => onNavigateSection('forfaits')}
-                    className="hover:text-tikwifi-yellow transition-colors cursor-pointer"
+                    onClick={() => onNavigateSection('motion-showcase')}
+                    className="hover:text-white transition-colors cursor-pointer"
                   >
-                    Forfaits en direct
+                    Aperçu vidéo
                   </button>
                 </li>
                 <li>
-                  <Link
-                    to="/points-de-vente"
-                    className="hover:text-tikwifi-yellow transition-colors inline-flex items-center gap-1.5"
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection('solution')}
+                    className="hover:text-white transition-colors cursor-pointer"
                   >
-                    <Store className="w-3.5 h-3.5 text-neutral-500" />
-                    <span>Points de vente</span>
-                  </Link>
+                    La solution
+                  </button>
                 </li>
-              </ul>
-            </div>
-
-            {/* Colonne Espaces Pro */}
-            <div className="lg:col-span-3 space-y-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white">Espaces Pro</h3>
-              <ul className="space-y-2.5 text-sm">
-                <li>
-                  <Link
-                    to={isSignedIn ? dashboardPath : '/login'}
-                    className="hover:text-tikwifi-yellow transition-colors inline-flex items-center gap-1.5"
-                  >
-                    <LayoutDashboard className="w-3.5 h-3.5 text-neutral-500" />
-                    <span>{isSignedIn ? 'Mon tableau de bord' : 'Connexion Opérateur / Vendeur'}</span>
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/sign-up" className="hover:text-tikwifi-yellow transition-colors">
-                    Créer un compte
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    to="/accept-invitation"
-                    className="hover:text-tikwifi-yellow transition-colors inline-flex items-center gap-1.5"
-                  >
-                    <Ticket className="w-3.5 h-3.5 text-neutral-500" />
-                    <span>Activer une invitation vendeur</span>
-                  </Link>
-                </li>
-              </ul>
-            </div>
-
-            {/* Colonne Plateforme */}
-            <div className="lg:col-span-2 space-y-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white">Plateforme</h3>
-              <ul className="space-y-2.5 text-sm">
                 <li>
                   <button
                     type="button"
-                    onClick={() => onNavigateSection('fonctionnement')}
-                    className="hover:text-tikwifi-yellow transition-colors cursor-pointer"
+                    onClick={() => onNavigateSection('parcours')}
+                    className="hover:text-white transition-colors cursor-pointer"
                   >
-                    Comment ça marche
+                    Fonctionnement
                   </button>
                 </li>
                 <li>
                   <button
                     type="button"
                     onClick={() => onNavigateSection('plateforme')}
-                    className="hover:text-tikwifi-yellow transition-colors cursor-pointer"
+                    className="hover:text-white transition-colors cursor-pointer"
                   >
-                    Modules Pro
+                    Plateforme
                   </button>
+                </li>
+              </ul>
+            </div>
+
+            <div className="md:col-span-2 space-y-3">
+              <h3 className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#F7F8F8]">
+                Accès Wi-Fi
+              </h3>
+              <ul className="space-y-2 text-[13px]">
+                <li>
+                  <Link to="/buy" className="hover:text-white transition-colors">
+                    Acheter un pass
+                  </Link>
                 </li>
                 <li>
                   <button
                     type="button"
-                    onClick={() => onNavigateSection('securite')}
-                    className="hover:text-tikwifi-yellow transition-colors cursor-pointer"
+                    onClick={() => onNavigateSection('forfaits')}
+                    className="hover:text-white transition-colors cursor-pointer"
                   >
-                    Sécurité & RBAC
+                    Forfaits en FCFA
                   </button>
+                </li>
+                <li>
+                  <Link to="/points-de-vente" className="hover:text-white transition-colors">
+                    Points de vente
+                  </Link>
                 </li>
                 <li>
                   <button
                     type="button"
                     onClick={() => onNavigateSection('faq')}
-                    className="hover:text-tikwifi-yellow transition-colors cursor-pointer"
+                    className="hover:text-white transition-colors cursor-pointer"
                   >
-                    FAQ
+                    Questions fréquentes
                   </button>
+                </li>
+              </ul>
+            </div>
+
+            <div className="md:col-span-3 space-y-3">
+              <h3 className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#F7F8F8]">
+                Espaces Opérateurs
+              </h3>
+              <ul className="space-y-2 text-[13px]">
+                <li>
+                  <Link
+                    to={isSignedIn ? dashboardPath : '/login'}
+                    className="hover:text-white transition-colors"
+                  >
+                    {isSignedIn ? 'Mon tableau de bord' : 'Connexion Espace Pro'}
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/sign-up" className="hover:text-white transition-colors">
+                    Créer un compte
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/accept-invitation" className="hover:text-white transition-colors">
+                    Activer une invitation vendeur
+                  </Link>
                 </li>
               </ul>
             </div>
           </div>
 
-          <div className="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-500">
+          <div className="mt-12 pt-6 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11.5px] text-[#5C616C]">
             <p>
-              &copy; {new Date().getFullYear()} TikWiFi — Tous droits réservés.
+              &copy; {new Date().getFullYear()} {LANDING_BRAND.name} — Tous droits réservés.
             </p>
-            <p className="flex items-center gap-2">
-              <span>RouterOS 6 & 7</span>
-              <span className="text-neutral-700">•</span>
-              <span>Hotspot Wi-Fi</span>
-              <span className="text-neutral-700">•</span>
+            <p className="font-mono flex items-center gap-2">
+              <span>RouterOS 6 &amp; 7</span>
+              <span className="text-white/15">/</span>
+              <span>Mobile Money</span>
+              <span className="text-white/15">/</span>
               <span>FCFA (XOF)</span>
             </p>
           </div>
@@ -326,4 +298,3 @@ export function LandingFaqAndFooter({
     </>
   );
 }
-

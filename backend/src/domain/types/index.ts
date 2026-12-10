@@ -6,3 +6,4 @@ export * from './order.types';
 export * from './wireguard.types';
 export * from './withdrawal.types';
 export * from './gateway-agent.types';
+export * from './onboarding.types';

@@ -33,6 +33,9 @@ import {
   MikrotikActiveSession,
 } from '../network/mikrotik';
 import { RouterCryptoUtil } from '../domain/utils/router-crypto.utils';
+import { sharedReadCache, resolveReadCacheTtlMs } from '../domain/utils/memory-ttl-cache';
+
+const COMMERCE_READ_CACHE_TTL_MS = 30_000;
 import { redactSensitiveText } from '../domain/utils/security.utils';
 import { NotificationService } from './notification.service';
 
@@ -346,19 +349,24 @@ export class AdminCommerceService {
     this.requireAdmin(context);
 
     const [sales, payments, orders, tickets, batches, plans, routers, zones, posList, vendors, commissions] =
-      await Promise.all([
-        this.saleRepo.findAll(1000),
-        this.paymentRepo.findAll(1000),
-        this.orderRepo.findAll(1000),
-        this.ticketRepo.findAll(2000),
-        this.batchRepo.findAll(500),
-        this.planRepo.findAll(500),
-        this.routerRepo.findAll(500),
-        this.zoneRepo.findAll(500),
-        this.posRepo.findAll(500),
-        this.vendorRepo.findAll(500),
-        this.commissionRepo.findAll(500),
-      ]);
+      await sharedReadCache.getOrLoad(
+        'commerce:sales:raw',
+        resolveReadCacheTtlMs(COMMERCE_READ_CACHE_TTL_MS),
+        () =>
+          Promise.all([
+            this.saleRepo.findAll(1000),
+            this.paymentRepo.findAll(1000),
+            this.orderRepo.findAll(1000),
+            this.ticketRepo.findAll(2000),
+            this.batchRepo.findAll(500),
+            this.planRepo.findAll(500),
+            this.routerRepo.findAll(500),
+            this.zoneRepo.findAll(500),
+            this.posRepo.findAll(500),
+            this.vendorRepo.findAll(500),
+            this.commissionRepo.findAll(500),
+          ])
+      );
 
     const paymentMap = new Map(payments.map((p) => [p.id, p]));
     const orderBySaleId = new Map<string, PublicOrderEntity>();
@@ -647,14 +655,19 @@ export class AdminCommerceService {
   ): Promise<AdminTransactionsListResponse> {
     this.requireAdmin(context);
 
-    const [payments, orders, sales, tickets, routers, zones] = await Promise.all([
-      this.paymentRepo.findAll(1000),
-      this.orderRepo.findAll(1000),
-      this.saleRepo.findAll(1000),
-      this.ticketRepo.findAll(2000),
-      this.routerRepo.findAll(500),
-      this.zoneRepo.findAll(500),
-    ]);
+    const [payments, orders, sales, tickets, routers, zones] = await sharedReadCache.getOrLoad(
+      'commerce:transactions:raw',
+      resolveReadCacheTtlMs(COMMERCE_READ_CACHE_TTL_MS),
+      () =>
+        Promise.all([
+          this.paymentRepo.findAll(1000),
+          this.orderRepo.findAll(1000),
+          this.saleRepo.findAll(1000),
+          this.ticketRepo.findAll(2000),
+          this.routerRepo.findAll(500),
+          this.zoneRepo.findAll(500),
+        ])
+    );
 
     const orderMap = new Map(orders.map((o) => [o.id, o]));
     const saleByPaymentId = new Map<string, SaleEntity>();
@@ -991,11 +1004,16 @@ export class AdminCommerceService {
   ) {
     this.requireAdmin(context);
 
-    const [orders, sales, zones] = await Promise.all([
-      this.orderRepo.findAll(1500),
-      this.saleRepo.findAll(1500),
-      this.zoneRepo.findAll(200),
-    ]);
+    const [orders, sales, zones] = await sharedReadCache.getOrLoad(
+      'commerce:customers:raw',
+      resolveReadCacheTtlMs(COMMERCE_READ_CACHE_TTL_MS),
+      () =>
+        Promise.all([
+          this.orderRepo.findAll(1500),
+          this.saleRepo.findAll(1500),
+          this.zoneRepo.findAll(200),
+        ])
+    );
     const zoneMap = new Map(zones.map((z) => [z.id, z.name]));
 
     interface Acc {
@@ -1240,16 +1258,22 @@ export class AdminCommerceService {
   ) {
     this.requireAdmin(context);
 
-    const [tickets, batches, orders, plans, routers, zones, posList, vendors] = await Promise.all([
-      this.ticketRepo.findAll(2500),
-      this.batchRepo.findAll(500),
-      this.orderRepo.findAll(1500),
-      this.planRepo.findAll(500),
-      this.routerRepo.findAll(500),
-      this.zoneRepo.findAll(500),
-      this.posRepo.findAll(500),
-      this.vendorRepo.findAll(500),
-    ]);
+    const [tickets, batches, orders, plans, routers, zones, posList, vendors] =
+      await sharedReadCache.getOrLoad(
+        'commerce:tickets:raw',
+        resolveReadCacheTtlMs(COMMERCE_READ_CACHE_TTL_MS),
+        () =>
+          Promise.all([
+            this.ticketRepo.findAll(2500),
+            this.batchRepo.findAll(500),
+            this.orderRepo.findAll(1500),
+            this.planRepo.findAll(500),
+            this.routerRepo.findAll(500),
+            this.zoneRepo.findAll(500),
+            this.posRepo.findAll(500),
+            this.vendorRepo.findAll(500),
+          ])
+      );
 
     const batchMap = new Map(batches.map((b) => [b.id, b]));
     const orderMap = new Map(orders.map((o) => [o.id, o]));

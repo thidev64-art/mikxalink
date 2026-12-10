@@ -17,6 +17,7 @@ import {
   MikrotikSystemResources,
   MikrotikLiveMonitoringOverview,
   MikrotikHotspotDirectoryInfo,
+  MikrotikHotspotInspection,
   MikrotikHotspotFileEntry,
   MikrotikHotspotFileContent,
   MikrotikHotspotWriteResult,
@@ -1438,6 +1439,49 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
       throw new MikrotikCommandRejectedError(`failure: no such item (${id})`);
     }
     this.state.walledGardenIpRules.delete(id);
+  }
+
+  private simulatedSstpPassword: string | null = null;
+  private simulatedHotspotActive = true;
+  private simulatedHotspotAddress = '10.5.50.1';
+  private simulatedHotspotDnsName: string | null = null;
+
+  setHotspotActive(active: boolean, hotspotAddress = '10.5.50.1', dnsName: string | null = null): void {
+    this.simulatedHotspotActive = active;
+    this.simulatedHotspotAddress = hotspotAddress;
+    this.simulatedHotspotDnsName = dnsName;
+  }
+
+  getSimulatedSstpPassword(): string | null {
+    return this.simulatedSstpPassword;
+  }
+
+  async updateApiUserPassword(username: string, newPassword: string): Promise<void> {
+    this.guardOperation('updateApiUserPassword');
+    this.state.expectedUsername = username;
+    this.state.expectedPassword = newPassword;
+  }
+
+  async updateSstpClientPassword(_interfaceName: string, newPassword: string): Promise<void> {
+    this.guardOperation('updateSstpClientPassword');
+    this.simulatedSstpPassword = newPassword;
+  }
+
+  async inspectHotspotConfig(): Promise<MikrotikHotspotInspection> {
+    this.guardOperation('inspectHotspotConfig');
+    const host = this.simulatedHotspotDnsName || this.simulatedHotspotAddress;
+    return {
+      hasActiveHotspot: this.simulatedHotspotActive,
+      serversCount: this.simulatedHotspotActive ? 1 : 0,
+      serverName: this.simulatedHotspotActive ? this.hotspotServerName : null,
+      interfaceName: this.simulatedHotspotActive ? 'bridge-hotspot' : null,
+      serverProfileName: this.simulatedHotspotActive ? this.hotspotServerProfileName : null,
+      htmlDirectory: this.simulatedHotspotActive ? this.hotspotDirectory : null,
+      hotspotAddress: this.simulatedHotspotActive ? this.simulatedHotspotAddress : null,
+      dnsName: this.simulatedHotspotActive ? this.simulatedHotspotDnsName : null,
+      loginBy: this.simulatedHotspotActive ? 'http-chap,http-pap,cookie' : null,
+      recommendedLoginUrl: this.simulatedHotspotActive && host ? `http://${host}/login` : null,
+    };
   }
 }
 

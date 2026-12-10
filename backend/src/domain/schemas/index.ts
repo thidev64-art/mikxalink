@@ -13,3 +13,4 @@ export * from './withdrawal.schema';
 export * from './public.schema';
 export * from './order.schema';
 export * from './order-payment.schema';
+export * from './onboarding.schema';

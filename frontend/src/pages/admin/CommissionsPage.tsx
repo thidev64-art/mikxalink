@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { commissionService, CommissionItem } from '@/services/commissionService';
 import { vendorService, WithdrawalItem } from '@/services/vendorService';
 
@@ -223,43 +225,28 @@ export function CommissionsPage(): React.JSX.Element {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
-      {/* Toast Feedback */}
+      {/* Alerte flottante discrète */}
       {feedback && (
-        <div
-          className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-red-50 text-red-800 border border-red-200'
-            }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">
-            ×
-          </button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-[#E8EAED]">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <CommissionIcon className="w-6 h-6 text-yellow-500" />
-            Commissions & Retraits Vendeurs
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#171717] flex items-center gap-2">
+            <CommissionIcon className="w-6 h-6 text-[#F07824]" />
+            Commissions &amp; Retraits Vendeurs
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-[#6B7280] mt-1">
             Supervision des rémunérations, validation des demandes de retraits Mobile Money et suivi des soldes.
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchData}
-          disabled={loading}
-          className="text-xs self-start sm:self-auto"
-        >
-          <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
+        <RefreshButton onClick={fetchData} loading={loading} className="self-start sm:self-auto" />
       </div>
 
       {/* KPI Cards */}
@@ -289,7 +276,7 @@ export function CommissionsPage(): React.JSX.Element {
         </Card>
 
         <Card className="p-4 bg-white border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-yellow-50 text-yellow-600 flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-brand-cobalt-soft text-brand-cobalt flex items-center justify-center shrink-0">
             <FinanceIcon className="w-6 h-6" />
           </div>
           <div>
@@ -306,13 +293,13 @@ export function CommissionsPage(): React.JSX.Element {
         <button
           onClick={() => setPageTab('withdrawals')}
           className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 flex items-center gap-2 ${pageTab === 'withdrawals'
-              ? 'border-yellow-500 text-yellow-600'
+              ? 'border-brand-cobalt text-brand-cobalt'
               : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
         >
           <span>Demandes de Retraits Vendeurs</span>
           {pendingWithdrawalsCount > 0 && (
-            <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-500 text-white font-bold">
+            <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-brand-cobalt text-white font-bold">
               {pendingWithdrawalsCount}
             </span>
           )}
@@ -320,7 +307,7 @@ export function CommissionsPage(): React.JSX.Element {
         <button
           onClick={() => setPageTab('commissions')}
           className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 ${pageTab === 'commissions'
-              ? 'border-yellow-500 text-yellow-600'
+              ? 'border-brand-cobalt text-brand-cobalt'
               : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
         >
@@ -345,7 +332,7 @@ export function CommissionsPage(): React.JSX.Element {
                   key={tab.id}
                   onClick={() => setWithdrawalStatusFilter(tab.id)}
                   className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${withdrawalStatusFilter === tab.id
-                      ? 'bg-slate-900 text-white shadow-sm'
+                      ? 'bg-brand-navy text-white shadow-sm'
                       : 'text-slate-600 hover:bg-slate-200'
                     }`}
                 >
@@ -385,7 +372,7 @@ export function CommissionsPage(): React.JSX.Element {
                   {loading ? (
                     <tr>
                       <td colSpan={8} className="text-center py-10 text-slate-400">
-                        <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+                        <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                         Chargement des retraits...
                       </td>
                     </tr>
@@ -479,7 +466,7 @@ export function CommissionsPage(): React.JSX.Element {
                                   setIsConfirmPayoutModalOpen(true);
                                 }}
                                 disabled={actionLoading}
-                                className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-[11px] py-1 px-2 h-7"
+                                className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm text-[11px] py-1 px-2 h-7"
                               >
                                 Confirmer Paiement
                               </Button>
@@ -507,28 +494,28 @@ export function CommissionsPage(): React.JSX.Element {
             <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl text-xs">
               <button
                 onClick={() => setStatusFilter('all')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'all' ? 'bg-brand-navy text-white' : 'text-slate-600 hover:bg-slate-100'
                   }`}
               >
                 Toutes ({commissions.length})
               </button>
               <button
                 onClick={() => setStatusFilter('pending')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'pending' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'pending' ? 'bg-brand-navy text-white' : 'text-slate-600 hover:bg-slate-100'
                   }`}
               >
                 En attente ({commissions.filter((c) => c.status === 'pending' || c.paidAmountXOF === 0).length})
               </button>
               <button
                 onClick={() => setStatusFilter('partially_paid')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'partially_paid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'partially_paid' ? 'bg-brand-navy text-white' : 'text-slate-600 hover:bg-slate-100'
                   }`}
               >
                 Acompte versé ({commissions.filter((c) => c.status === 'partially_paid').length})
               </button>
               <button
                 onClick={() => setStatusFilter('paid_out')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'paid_out' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                className={`px-3 py-1.5 rounded-lg transition-all ${statusFilter === 'paid_out' ? 'bg-brand-navy text-white' : 'text-slate-600 hover:bg-slate-100'
                   }`}
               >
                 Soldées ({commissions.filter((c) => c.status === 'paid_out' || c.remainingAmountXOF === 0).length})
@@ -564,7 +551,7 @@ export function CommissionsPage(): React.JSX.Element {
                   {loading ? (
                     <tr>
                       <td colSpan={7} className="text-center py-10 text-slate-400">
-                        <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+                        <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                         Chargement des commissions...
                       </td>
                     </tr>
@@ -678,7 +665,7 @@ export function CommissionsPage(): React.JSX.Element {
             <Button type="button" variant="outline" size="sm" onClick={() => setIsPayoutModalOpen(false)}>
               Annuler
             </Button>
-            <Button type="submit" size="sm" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+            <Button type="submit" size="sm" disabled={actionLoading} className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm">
               {actionLoading ? 'Paiement...' : 'Confirmer le versement'}
             </Button>
           </div>
@@ -768,7 +755,7 @@ export function CommissionsPage(): React.JSX.Element {
               type="submit"
               size="sm"
               disabled={actionLoading || !confirmTransactionReference.trim()}
-              className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold"
+              className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm"
             >
               {actionLoading ? 'Validation...' : 'Valider le Règlement'}
             </Button>

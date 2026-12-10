@@ -1,11 +1,34 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 
-export function Card({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  variant?: 'default' | 'subtle' | 'inner' | 'orange' | 'black' | 'cobalt' | 'navy';
+  interactive?: boolean;
+}
+
+export function Card({
+  className,
+  variant = 'default',
+  interactive = false,
+  children,
+  ...props
+}: CardProps) {
+  const variantStyles: Record<NonNullable<CardProps['variant']>, string> = {
+    default: 'rounded-[22px] border border-[#E8EAED] bg-white text-[#171717] shadow-bento',
+    subtle: 'rounded-[22px] border border-[#E8EAED] bg-[#F7F8FA] text-[#171717]',
+    inner: 'rounded-[16px] bg-[#F5F6F8] text-[#171717]',
+    orange: 'hero-orange-card',
+    cobalt: 'hero-orange-card',
+    black: 'hero-black-card',
+    navy: 'hero-black-card',
+  };
+
   return (
     <div
       className={cn(
-        'rounded-xl border border-slate-200 bg-white text-slate-900 shadow-sm transition-shadow',
+        variantStyles[variant],
+        'transition-all duration-150',
+        interactive && 'hover:border-[#D5D9E0] hover:shadow-card-hover',
         className
       )}
       {...props}
@@ -17,7 +40,13 @@ export function Card({ className, children, ...props }: React.HTMLAttributes<HTM
 
 export function CardHeader({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('flex flex-col space-y-1.5 p-6 border-b border-slate-100', className)} {...props}>
+    <div
+      className={cn(
+        'flex flex-col space-y-1 px-5 py-4 border-b border-[#E8EAED]',
+        className
+      )}
+      {...props}
+    >
       {children}
     </div>
   );
@@ -25,7 +54,13 @@ export function CardHeader({ className, children, ...props }: React.HTMLAttribut
 
 export function CardTitle({ className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
-    <h3 className={cn('text-lg font-semibold leading-none tracking-tight text-slate-900', className)} {...props}>
+    <h3
+      className={cn(
+        'font-display text-[15px] font-semibold leading-snug tracking-[-0.015em] text-[#171717]',
+        className
+      )}
+      {...props}
+    >
       {children}
     </h3>
   );
@@ -33,7 +68,7 @@ export function CardTitle({ className, children, ...props }: React.HTMLAttribute
 
 export function CardDescription({ className, children, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
   return (
-    <p className={cn('text-sm text-slate-500', className)} {...props}>
+    <p className={cn('text-xs sm:text-[13px] text-[#6B7280] leading-relaxed', className)} {...props}>
       {children}
     </p>
   );
@@ -41,7 +76,7 @@ export function CardDescription({ className, children, ...props }: React.HTMLAtt
 
 export function CardContent({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('p-6', className)} {...props}>
+    <div className={cn('p-5', className)} {...props}>
       {children}
     </div>
   );
@@ -49,7 +84,13 @@ export function CardContent({ className, children, ...props }: React.HTMLAttribu
 
 export function CardFooter({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('flex items-center p-6 pt-0 border-t border-slate-100 mt-4', className)} {...props}>
+    <div
+      className={cn(
+        'flex items-center px-5 py-3.5 border-t border-[#E8EAED] bg-[#F7F8FA] rounded-b-[22px]',
+        className
+      )}
+      {...props}
+    >
       {children}
     </div>
   );

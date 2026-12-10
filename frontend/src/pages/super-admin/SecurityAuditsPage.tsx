@@ -59,7 +59,7 @@ export function SecurityAuditsPage(): React.JSX.Element {
         <Card className="rounded-2xl border-tikwifi-gray-border shadow-card">
           <CardHeader>
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-900 text-amber-400">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-navy text-[#FFC247]">
                 <Lock className="h-5 w-5" />
               </div>
               <div>
@@ -125,7 +125,7 @@ export function SecurityAuditsPage(): React.JSX.Element {
         <Card className="rounded-2xl border-tikwifi-gray-border shadow-card">
           <CardHeader>
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100 text-blue-900">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF4EB] text-[#171717]">
                 <ShieldCheck className="h-5 w-5" />
               </div>
               <div>

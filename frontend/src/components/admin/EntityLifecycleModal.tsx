@@ -142,23 +142,28 @@ export function EntityLifecycleModal({
       size="lg"
       title={`Gestion du cycle de vie — ${entityTypeLabel}`}
       description={`${entityTitle}${entitySubtitle ? ` • ${entitySubtitle}` : ''}`}
+      footer={
+        <Button type="button" variant="secondary" size="sm" pill onClick={onClose}>
+          Fermer
+        </Button>
+      }
     >
-      <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+      <div className="space-y-4">
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+          <div className="p-3.5 rounded-[16px] bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5">
             <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {/* Protection règle métier */}
-        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 flex items-start gap-2.5">
-          <Info className="w-4 h-4 shrink-0 mt-0.5 text-slate-500" />
+        <div className="p-3.5 rounded-[18px] bg-[#F5F6F8] border border-[#E8EAED] text-xs text-[#52525B] flex items-start gap-2.5">
+          <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#6B7280]" />
           <div>
-            <p className="font-semibold text-slate-900">
+            <p className="font-semibold text-[#171717]">
               Protection intégrée des données commerciales et financières
             </p>
-            <p className="text-slate-600 mt-0.5">
+            <p className="text-[#6B7280] mt-0.5 leading-relaxed">
               Aucune suppression en cascade aveugle n’est effectuée. Les ventes, paiements,
               commissions, retraits, lots, tickets et journaux d’audit historiques restent toujours
               préservés.
@@ -167,10 +172,10 @@ export function EntityLifecycleModal({
         </div>
 
         {/* Analyse des dépendances */}
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800">
-              Dépendances & traces historiques détectées
+        <div className="rounded-[18px] border border-[#E8EAED] bg-white overflow-hidden">
+          <div className="px-4 py-3 bg-[#F7F8FA] border-b border-[#ECEEF2] flex items-center justify-between gap-2">
+            <span className="font-display text-[13px] font-semibold text-[#171717]">
+              Dépendances &amp; traces historiques détectées
             </span>
             {report && (
               <Badge
@@ -194,16 +199,16 @@ export function EntityLifecycleModal({
 
           <div className="p-4">
             {loadingReport ? (
-              <div className="flex items-center justify-center py-6 text-xs text-slate-500 gap-2">
-                <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+              <div className="flex items-center justify-center py-6 text-xs text-[#6B7280] gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#F07824]" />
                 Analyse des relations et historiques en cours...
               </div>
             ) : !report ? (
-              <p className="text-xs text-slate-400 italic">
+              <p className="text-xs text-[#9CA3AF] italic">
                 Rapport de dépendances indisponible.
               </p>
             ) : nonZeroDeps.length === 0 ? (
-              <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+              <div className="flex items-center gap-2.5 text-xs text-[#15803D] bg-[#ECFDF3] border border-emerald-200/80 rounded-[14px] p-3">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>
                   Aucune dépendance active ou historique rattachée à cet élément. Vous pouvez le
@@ -215,21 +220,21 @@ export function EntityLifecycleModal({
                 {nonZeroDeps.map((dep) => (
                   <div
                     key={dep.type}
-                    className={`p-2.5 rounded-lg border text-xs ${
+                    className={`p-3 rounded-[14px] border text-xs ${
                       dep.blockingForArchive
                         ? 'bg-rose-50/70 border-rose-200'
-                        : 'bg-amber-50/60 border-amber-200'
+                        : 'bg-[#FFF9E8] border-[#FDE097]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900">{dep.label}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#171717]">{dep.label}</span>
                       <div className="flex items-center gap-1.5">
                         <Badge variant="outline" size="sm">
                           {dep.count} élément(s)
                         </Badge>
                         {dep.blockingForArchive ? (
                           <Badge variant="error" size="sm">
-                            Bloque archivage & suppression
+                            Bloque archivage &amp; suppression
                           </Badge>
                         ) : (
                           <Badge variant="warning" size="sm">
@@ -239,15 +244,15 @@ export function EntityLifecycleModal({
                       </div>
                     </div>
                     {dep.items && dep.items.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
+                      <div className="mt-2 flex flex-wrap gap-1.5">
                         {dep.items.map((item) => (
                           <span
                             key={item.id}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] text-slate-700"
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#E8EAED] text-[11px] text-[#52525B]"
                           >
                             <span>{item.name || item.id}</span>
                             {item.status && (
-                              <span className="text-[10px] text-slate-400">({item.status})</span>
+                              <span className="text-[10px] text-[#9CA3AF]">({item.status})</span>
                             )}
                           </span>
                         ))}
@@ -262,21 +267,21 @@ export function EntityLifecycleModal({
 
         {/* Historique des affectations si présent */}
         {assignmentHistory.length > 0 && (
-          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
-              <History className="w-3.5 h-3.5 text-slate-500" />
-              <span className="text-xs font-bold text-slate-800">
+          <div className="rounded-[18px] border border-[#E8EAED] bg-white overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#F7F8FA] border-b border-[#ECEEF2] flex items-center gap-2">
+              <History className="w-3.5 h-3.5 text-[#6B7280]" />
+              <span className="font-display text-[13px] font-semibold text-[#171717]">
                 Historique récent des affectations ({assignmentHistory.length})
               </span>
             </div>
-            <div className="p-3 space-y-1.5 max-h-36 overflow-y-auto">
+            <div className="p-3.5 space-y-1.5 max-h-36 overflow-y-auto no-scrollbar">
               {[...assignmentHistory].reverse().slice(0, 6).map((h, idx) => (
                 <div
                   key={`${h.changedAt}-${idx}`}
-                  className="text-[11px] text-slate-600 flex items-center justify-between gap-2 border-b border-slate-100 last:border-0 pb-1 last:pb-0"
+                  className="text-[11.5px] text-[#6B7280] flex items-center justify-between gap-2 border-b border-[#F1F2F4] last:border-0 pb-1.5 last:pb-0"
                 >
                   <span>
-                    <span className="font-semibold text-slate-800">
+                    <span className="font-semibold text-[#171717]">
                       {h.action === 'assigned'
                         ? 'Affectation'
                         : h.action === 'replaced'
@@ -286,7 +291,7 @@ export function EntityLifecycleModal({
                     — {h.vendorName || h.vendorId || 'Aucun'} sur {h.pointOfSaleName || h.pointOfSaleId}
                     {h.previousVendorName ? ` (remplace ${h.previousVendorName})` : ''}
                   </span>
-                  <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                  <span className="text-[10.5px] text-[#9CA3AF] whitespace-nowrap tabular-nums">
                     {new Date(h.changedAt).toLocaleDateString('fr-FR')}
                   </span>
                 </div>
@@ -297,21 +302,22 @@ export function EntityLifecycleModal({
 
         {/* Option 1 : Désactiver / Suspendre */}
         {onDisable && !isCurrentlyArchived && !isCurrentlyDisabled && (
-          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-[18px] border border-[#E8EAED] bg-[#F5F6F8] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <AlertCircle className="w-4 h-4 text-slate-600" />
+              <div className="font-display text-[13px] font-semibold text-[#171717] flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 text-[#52525B]" />
                 {disableLabel}
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">{disableDescription}</p>
+              <p className="text-[11.5px] text-[#6B7280] mt-0.5 leading-relaxed">{disableDescription}</p>
             </div>
             <Button
               type="button"
               size="sm"
               variant="outline"
+              pill
               onClick={handleDisable}
               disabled={actionLoading !== null}
-              className="shrink-0 text-xs"
+              className="shrink-0"
             >
               {actionLoading === 'disable' ? 'Traitement...' : disableLabel}
             </Button>
@@ -320,19 +326,19 @@ export function EntityLifecycleModal({
 
         {/* Option 2 : Archiver */}
         <div
-          className={`p-3.5 rounded-xl border ${
+          className={`p-4 rounded-[18px] border ${
             report?.canArchive
-              ? 'border-amber-300 bg-amber-50/50'
-              : 'border-slate-200 bg-slate-50/40'
-          } space-y-2.5`}
+              ? 'border-[#FBC9A2] bg-[#FFF4EB]/65'
+              : 'border-[#E8EAED] bg-[#F5F6F8]/60'
+          } space-y-3`}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-amber-600" />
+              <div className="font-display text-[13px] font-semibold text-[#171717] flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-[#F07824]" />
                 Archiver (retrait logique recommandé)
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
+              <p className="text-[11.5px] text-[#6B7280] mt-0.5 leading-relaxed">
                 Retire l’élément des opérations actives tout en conservant intégralement son
                 historique commercial, financier et ses journaux d’audit.
               </p>
@@ -340,6 +346,8 @@ export function EntityLifecycleModal({
             <Button
               type="button"
               size="sm"
+              variant="primary"
+              pill
               disabled={
                 loadingReport ||
                 isCurrentlyArchived ||
@@ -347,7 +355,7 @@ export function EntityLifecycleModal({
                 actionLoading !== null
               }
               onClick={handleArchive}
-              className="shrink-0 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs disabled:opacity-50"
+              className="shrink-0"
             >
               {actionLoading === 'archive'
                 ? 'Archivage...'
@@ -363,12 +371,12 @@ export function EntityLifecycleModal({
               value={archiveReason}
               onChange={(e) => setArchiveReason(e.target.value)}
               placeholder="Raison de l’archivage (optionnel, ex: fermeture kiosque, renouvellement)..."
-              className="w-full px-3 py-1.5 text-xs rounded-lg border border-amber-200 bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+              className="w-full px-3.5 py-2 text-xs rounded-[12px] border border-[#FBC9A2] bg-white text-[#171717] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#171717]/10"
             />
           )}
 
           {report && !isCurrentlyArchived && report.archiveBlockReasons.length > 0 && (
-            <p className="text-[11px] text-rose-700 flex items-start gap-1.5">
+            <p className="text-[11.5px] text-rose-700 flex items-start gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span>
                 Action préalable requise avant archivage : {report.archiveBlockReasons.join(', ')}.
@@ -379,19 +387,19 @@ export function EntityLifecycleModal({
 
         {/* Option 3 : Supprimer définitivement */}
         <div
-          className={`p-3.5 rounded-xl border ${
+          className={`p-4 rounded-[18px] border ${
             report?.canDelete
-              ? 'border-rose-300 bg-rose-50/50'
-              : 'border-slate-200 bg-slate-50/40'
-          } space-y-2`}
+              ? 'border-rose-200 bg-rose-50/55'
+              : 'border-[#E8EAED] bg-[#F5F6F8]/60'
+          } space-y-2.5`}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
+              <div className="font-display text-[13px] font-semibold text-rose-900 flex items-center gap-1.5">
                 <Trash2 className="w-4 h-4 text-rose-600" />
                 Supprimer définitivement
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
+              <p className="text-[11.5px] text-[#6B7280] mt-0.5 leading-relaxed">
                 Suppression physique irréversible. Autorisée uniquement si aucune donnée ou
                 dépendance historique n’existe.
               </p>
@@ -399,7 +407,8 @@ export function EntityLifecycleModal({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="danger"
+              pill
               disabled={
                 loadingReport ||
                 !report?.canDelete ||
@@ -407,19 +416,19 @@ export function EntityLifecycleModal({
                 actionLoading !== null
               }
               onClick={handleDelete}
-              className="shrink-0 text-xs border-rose-300 text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+              className="shrink-0"
             >
               {actionLoading === 'delete' ? 'Suppression...' : 'Supprimer'}
             </Button>
           </div>
 
           {report?.canDelete ? (
-            <label className="flex items-center gap-2 text-[11px] text-rose-800 cursor-pointer select-none">
+            <label className="flex items-center gap-2 text-[11.5px] text-rose-800 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={confirmDeleteChecked}
                 onChange={(e) => setConfirmDeleteChecked(e.target.checked)}
-                className="rounded border-rose-300 text-rose-600 focus:ring-rose-500"
+                className="rounded accent-rose-600 h-3.5 w-3.5"
               />
               <span>
                 Je confirme vouloir supprimer définitivement cet élément sans dépendance.
@@ -427,7 +436,7 @@ export function EntityLifecycleModal({
             </label>
           ) : (
             report && (
-              <p className="text-[11px] text-slate-600 flex items-start gap-1.5">
+              <p className="text-[11.5px] text-[#6B7280] flex items-start gap-1.5">
                 <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
                 <span>
                   Suppression physique verrouillée : {report.deleteBlockReasons.join(', ')}.
@@ -438,12 +447,6 @@ export function EntityLifecycleModal({
               </p>
             )
           )}
-        </div>
-
-        <div className="pt-2 flex justify-end border-t border-slate-100">
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>
-            Fermer
-          </Button>
         </div>
       </div>
     </Modal>

@@ -24,7 +24,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[TikWiFi ErrorBoundary caught error]:', error, errorInfo);
+    console.error('[MIKXALINK ErrorBoundary caught error]:', error, errorInfo);
   }
 
   private handleReset = () => {
@@ -36,23 +36,23 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return (
         <div className="min-h-[300px] flex items-center justify-center p-6">
-          <div className="max-w-md w-full p-6 rounded-2xl bg-white border border-amber-200 shadow-md text-center space-y-4">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+          <div className="max-w-md w-full p-6 sm:p-7 rounded-[24px] bg-white border border-surface-border shadow-floating text-center space-y-4">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 text-amber-700 border border-amber-200/70 flex items-center justify-center">
               <WarningIcon className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="font-display text-base font-extrabold text-ink-primary">
                 {this.props.fallbackTitle || 'Un incident d\'affichage est survenu'}
               </h2>
-              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+              <p className="text-xs text-ink-secondary mt-1 leading-relaxed">
                 {this.props.fallbackDescription ||
                   'Une erreur inattendue est survenue dans cette vue. L\'application reste sécurisée.'}
               </p>
             </div>
             {this.state.error?.message && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-left">
-                <span className="text-[10px] font-mono text-slate-400 block mb-0.5">Détail technique :</span>
-                <p className="text-xs font-mono text-amber-900 break-words line-clamp-3">
+              <div className="p-3 bg-surface-canvas border border-surface-border rounded-xl text-left">
+                <span className="text-[10px] font-mono text-ink-muted block mb-0.5">Détail technique :</span>
+                <p className="text-xs font-mono text-rose-700 break-words line-clamp-3">
                   {this.state.error.message}
                 </p>
               </div>
@@ -62,14 +62,15 @@ export class ErrorBoundary extends Component<Props, State> {
                 variant="outline"
                 size="sm"
                 onClick={() => (window.location.href = '/')}
-                className="text-xs"
+                className="text-xs rounded-full"
               >
-                Retour à l'accueil
+                Retour à l&apos;accueil
               </Button>
               <Button
+                variant="primary"
                 size="sm"
                 onClick={this.handleReset}
-                className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+                className="font-bold text-xs rounded-full"
               >
                 <RefreshIcon className="w-3.5 h-3.5 mr-1" />
                 Actualiser la page

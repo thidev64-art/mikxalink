@@ -4,6 +4,7 @@ import { DelegatingMikrotikClientFactory } from './delegating-mikrotik-client.fa
 import { InMemoryMikrotikClientFactory } from './in-memory-mikrotik.simulator';
 import { IMikrotikClientFactory } from './mikrotik-client.interface';
 import { MtlsRelayClientOptions } from './mtls-relay-routeros.transport';
+import { IVpsProvisioningClient, MtlsRelayControlClient } from './mtls-relay-control.client';
 import { RouterOSBinaryClientFactory } from './routeros-binary.adapter';
 
 let registeredGatewayConnectionManager: GatewayConnectionManager | undefined;
@@ -126,4 +127,12 @@ export function getDefaultMikrotikClientFactory(): IMikrotikClientFactory {
       mtlsRelayOptionsResolver: () => resolveMtlsRelayClientOptionsFromEnv(process.env),
     }
   );
+}
+
+/**
+ * Client de provisionnement VPS officiel s'appuyant sur le même relais mTLS (port 8443)
+ * et les mêmes certificats clients Fly.io. Fail-closed si mTLS non configuré.
+ */
+export function getDefaultVpsProvisioningClient(): IVpsProvisioningClient {
+  return new MtlsRelayControlClient(() => resolveMtlsRelayClientOptionsFromEnv(process.env));
 }

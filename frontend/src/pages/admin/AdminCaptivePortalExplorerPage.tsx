@@ -6,7 +6,6 @@ import {
   FileText,
   Image as ImageIcon,
   File,
-  RefreshCw,
   Download,
   History,
   CheckCircle2,
@@ -28,6 +27,7 @@ import {
   type HotspotPortalBackupItem,
   type HotspotTreeNode,
 } from '@/services/captivePortalService';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -55,12 +55,12 @@ function getCategoryBadge(category: HotspotFileCategory): {
     case 'css':
       return {
         label: 'CSS',
-        className: 'bg-blue-50 text-blue-800 border-blue-200',
+        className: 'bg-[#FFF4EB] text-[#C2550E] border-[#FBC9A2]',
       };
     case 'javascript':
       return {
         label: 'JavaScript',
-        className: 'bg-yellow-50 text-yellow-900 border-yellow-300',
+        className: 'bg-brand-cobalt-soft text-brand-navy border-brand-cobalt-border',
       };
     case 'image':
       return {
@@ -70,7 +70,7 @@ function getCategoryBadge(category: HotspotFileCategory): {
     case 'font':
       return {
         label: 'Police',
-        className: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+        className: 'bg-[#F5F6F8] text-[#171717] border-[#E8EAED]',
       };
     case 'text':
       return {
@@ -102,7 +102,7 @@ function FileCategoryIcon({
     case 'html':
     case 'css':
     case 'javascript':
-      return <FileCode className="w-4 h-4 text-blue-600 shrink-0" />;
+      return <FileCode className="w-4 h-4 text-[#F07824] shrink-0" />;
     case 'image':
       return <ImageIcon className="w-4 h-4 text-purple-600 shrink-0" />;
     case 'text':
@@ -190,7 +190,7 @@ function TreeNodeItem({
       style={{ paddingLeft: `${depth * 14 + 22}px` }}
       className={`w-full flex items-center gap-2 py-1.5 pr-2 rounded-lg text-xs text-left transition-colors cursor-pointer ${
         isFileActive
-          ? 'bg-neutral-900 text-amber-400 font-bold'
+          ? 'bg-brand-navy text-[#FFC247] font-bold'
           : 'text-neutral-600 hover:bg-neutral-100'
       }`}
     >
@@ -423,27 +423,23 @@ export function AdminCaptivePortalExplorerPage(): React.JSX.Element {
             Portails captifs — Explorateur de fichiers Hotspot
           </h1>
           <p className="text-sm text-neutral-500 mt-1">
-            Explorez le répertoire Hotspot actif d’un routeur MikroTik, prévisualisez ses ressources et récupérez une sauvegarde versionnée dans TikWiFi.
+            Explorez le répertoire Hotspot actif d’un routeur MikroTik, prévisualisez ses ressources et récupérez une sauvegarde versionnée dans MIKXALINK.
           </p>
         </div>
 
         {selectedRouterId && exploration && (
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
+            <RefreshButton
               onClick={() => void loadRouterFilesAndBackups(selectedRouterId)}
+              loading={exploring}
               disabled={exploring || retrieving}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-neutral-200 bg-white text-xs font-bold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${exploring ? 'animate-spin' : ''}`} />
-              Actualiser
-            </button>
+            />
 
             <button
               type="button"
               onClick={() => void handleRetrievePortal()}
               disabled={retrieving || exploring || !exploration.hotspot.exists}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-900 text-amber-400 text-xs font-bold hover:bg-neutral-800 disabled:opacity-50 shadow-xs cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-navy text-[#FFC247] text-xs font-bold hover:bg-neutral-800 disabled:opacity-50 shadow-xs cursor-pointer"
             >
               <Download className={`w-4 h-4 ${retrieving ? 'animate-bounce' : ''}`} />
               {retrieving ? 'Récupération en cours...' : 'Récupérer le portail'}
@@ -763,7 +759,7 @@ export function AdminCaptivePortalExplorerPage(): React.JSX.Element {
                             type="button"
                             onClick={() => void handleDownloadLiveFile(entry.relativePath, entry.baseName)}
                             disabled={downloadingPath === entry.relativePath}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-50 text-[11px] font-bold cursor-pointer transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-navy text-white hover:bg-brand-navy-elevated disabled:opacity-50 text-[11px] font-bold cursor-pointer transition-colors"
                             title="Télécharger le fichier réel depuis le MikroTik sur votre PC"
                           >
                             <Download className="w-3.5 h-3.5" />
@@ -788,7 +784,7 @@ export function AdminCaptivePortalExplorerPage(): React.JSX.Element {
           <div className="lg:col-span-4 bg-neutral-950 text-neutral-100 rounded-2xl border border-neutral-800 p-4 shadow-2xs flex flex-col max-h-[600px]">
             <div className="flex items-center justify-between pb-3 mb-3 border-b border-neutral-800">
               <div>
-                <h2 className="text-xs font-black uppercase tracking-wider text-amber-400">
+                <h2 className="text-xs font-black uppercase tracking-wider text-[#FFC247]">
                   Aperçu sécurisé (Lecture seule)
                 </h2>
                 <p className="text-[11px] text-neutral-400">
@@ -804,7 +800,7 @@ export function AdminCaptivePortalExplorerPage(): React.JSX.Element {
                       type="button"
                       onClick={() => void handleDownloadLiveFile(preview.relativePath, preview.name.split('/').pop())}
                       disabled={downloadingPath === preview.relativePath}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-500 text-neutral-950 hover:bg-amber-400 text-[10px] font-bold cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-brand-cobalt text-white hover:bg-brand-cobalt-hover text-[10px] font-bold cursor-pointer transition-colors"
                       title="Télécharger ce fichier sur votre ordinateur"
                     >
                       <Download className="w-3 h-3" />
@@ -872,7 +868,7 @@ export function AdminCaptivePortalExplorerPage(): React.JSX.Element {
               <History className="w-5 h-5 text-amber-600" />
               <div>
                 <h2 className="text-sm font-black text-neutral-900 uppercase tracking-wider">
-                  Historique des récupérations dans TikWiFi ({backups.length})
+                  Historique des récupérations dans MIKXALINK ({backups.length})
                 </h2>
                 <p className="text-xs text-neutral-500">
                   Chaque récupération crée une nouvelle version horodatée sans écraser les versions précédentes.
@@ -900,13 +896,13 @@ export function AdminCaptivePortalExplorerPage(): React.JSX.Element {
                       onClick={() => setSelectedBackup(b)}
                       className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
                         isSelected
-                          ? 'border-amber-400 bg-amber-50/50 shadow-2xs'
+                          ? 'border-brand-cobalt bg-brand-cobalt-soft/60 shadow-2xs'
                           : 'border-neutral-200 hover:bg-neutral-50'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-md bg-neutral-900 text-amber-400 text-xs font-black">
+                          <span className="px-2 py-0.5 rounded-md bg-brand-navy text-[#FFC247] text-xs font-black">
                             v{b.version}
                           </span>
                           <span className="text-xs font-bold text-neutral-900">

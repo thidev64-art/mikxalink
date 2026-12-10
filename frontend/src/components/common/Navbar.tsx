@@ -10,8 +10,8 @@ import {
   CloseIcon,
   SearchIcon,
   NotificationIcon,
-  NetworkOnlineIcon,
 } from '@/components/icons';
+import { MikxaLinkLogo } from '@/components/brand/MikxaLinkLogo';
 import { LogOut } from 'lucide-react';
 
 export interface NavbarProps {
@@ -48,16 +48,11 @@ export function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps): React.J
           </button>
         )}
 
-        {/* Logo mobile uniquement */}
-        <div className="flex items-center gap-2 lg:hidden">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400 text-neutral-950 font-bold">
-            <NetworkOnlineIcon className="h-4 w-4" />
-          </div>
-          <span className="font-bold text-neutral-900">TikWiFi</span>
+        <div className="flex items-center lg:hidden">
+          <MikxaLinkLogo size="xs" theme="light" />
         </div>
 
-        {/* Barre de recherche (desktop) style Pinterest NexaVerse / NeuroDash */}
-        <div className="hidden md:flex items-center gap-2 rounded-xl bg-neutral-100/80 px-3 py-1.5 border border-transparent focus-within:border-amber-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-amber-400/20 transition-all w-72">
+        <div className="hidden md:flex items-center gap-2 rounded-full bg-surface-canvas px-3.5 py-1.5 border border-surface-border focus-within:border-brand-cobalt focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-cobalt/20 transition-all w-72">
           <SearchIcon className="h-4 w-4 text-neutral-400" />
           <input
             type="text"
@@ -86,7 +81,7 @@ export function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps): React.J
             ariaLabel="Notifications"
             className="text-neutral-500 hover:text-neutral-900"
           />
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-white" />
+          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-brand-cobalt ring-2 ring-white" />
         </div>
 
         {/* Profil utilisateur ou état de session */}

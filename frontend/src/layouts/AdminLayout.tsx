@@ -2,37 +2,60 @@ import React, { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { AppNavbar } from '@/components/common/AppNavbar';
 import { AppSidebar } from '@/components/common/AppSidebar';
+import { WorkspaceCanvas } from '@/components/common/WorkspaceCanvas';
+import { MobileBottomNav } from '@/components/common/MobileBottomNav';
 import { ClerkMissingBanner } from '@/components/common/ClerkMissingBanner';
 import { ToastProvider } from '@/components/ui/Toast';
 
 export function AdminLayout(): React.JSX.Element {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  // Par défaut en mode rail flottant Finexy (`collapsed = true`), dépliable en 1 clic
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('tikwifi_sidebar_mode');
+      return saved ? saved === 'rail' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleCollapse = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('tikwifi_sidebar_mode', next ? 'rail' : 'expanded');
+      } catch {
+        // Ignorer
+      }
+      return next;
+    });
+  };
 
   return (
     <ToastProvider>
-      <div className="h-screen w-screen overflow-hidden flex flex-row bg-tikwifi-gray-bg font-sans text-neutral-900 antialiased">
-        {/* Sidebar Admin Opérationnel 100vh fixe */}
-        <AppSidebar
+      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#E4E7EC] font-sans text-[#171717] antialiased">
+        <ClerkMissingBanner />
+        <AppNavbar
           role="admin"
-          isOpen={isSidebarOpen}
-          onClose={() => setIsSidebarOpen(false)}
+          onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+          isSidebarOpen={isSidebarOpen}
         />
 
-        {/* Colonne droite : Navbar fixe + Contenu scrollable */}
-        <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
-          <ClerkMissingBanner />
-          <AppNavbar
-            onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
-            isSidebarOpen={isSidebarOpen}
-            title="Espace Gestion & Opérations Commerciales"
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          <AppSidebar
+            role="admin"
+            isOpen={isSidebarOpen}
+            onClose={() => setIsSidebarOpen(false)}
+            collapsed={isCollapsed}
+            onToggleCollapse={handleToggleCollapse}
           />
 
-          <main className="flex-1 overflow-y-auto min-h-0 p-4 sm:p-6 lg:p-8 bg-tikwifi-gray-bg">
-            <div className="max-w-7xl mx-auto space-y-6">
-              <Outlet />
-            </div>
-          </main>
+          <WorkspaceCanvas maxWidthClass="max-w-[1440px]">
+            <Outlet />
+          </WorkspaceCanvas>
         </div>
+
+        <MobileBottomNav role="admin" onOpenMenu={() => setIsSidebarOpen(true)} />
       </div>
     </ToastProvider>
   );

@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { EntityLifecycleModal } from '@/components/admin/EntityLifecycleModal';
 import {
   infrastructureService,
@@ -265,40 +267,30 @@ export function PointsOfSalePage(): React.JSX.Element {
 
   return (
     <div className="space-y-6">
-      {/* Toast Feedback */}
+      {/* Alerte flottante discrète */}
       {feedback && (
-        <div
-          className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-red-50 text-red-800 border border-red-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">
-            ×
-          </button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-[#E8EAED]">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <PosIcon className="w-6 h-6 text-yellow-500" />
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#171717] flex items-center gap-2">
+            <PosIcon className="w-6 h-6 text-[#F07824]" />
             Points de Vente Physiques
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Boutiques partenaires, kiosques rattachés à une zone Wi-Fi et affectation exclusive 1-à-1 d'un vendeur responsable.
+          <p className="text-sm text-[#6B7280] mt-1">
+            Boutiques partenaires, kiosques rattachés à une zone Wi-Fi et affectation exclusive 1-à-1 d&apos;un vendeur responsable.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchData} disabled={loading}>
-            <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          <RefreshButton onClick={fetchData} loading={loading} />
           <Button size="sm" onClick={() => setIsCreateModalOpen(true)}>
-            <AddIcon className="w-4 h-4 mr-1.5" />
+            <AddIcon className="w-4 h-4" />
             Nouveau Point de Vente
           </Button>
         </div>
@@ -318,7 +310,7 @@ export function PointsOfSalePage(): React.JSX.Element {
               key={key}
               onClick={() => setStatusFilter(key)}
               className={`px-3 py-1.5 rounded-lg transition-all ${
-                statusFilter === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                statusFilter === key ? 'bg-brand-navy text-white' : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               {label}
@@ -355,7 +347,7 @@ export function PointsOfSalePage(): React.JSX.Element {
               {loading ? (
                 <tr>
                   <td colSpan={6} className="text-center py-10 text-slate-400">
-                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                     Chargement des points de vente...
                   </td>
                 </tr>
@@ -379,7 +371,7 @@ export function PointsOfSalePage(): React.JSX.Element {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5 text-slate-800 font-medium">
-                          <NetworkOnlineIcon className="w-3.5 h-3.5 text-yellow-500" />
+                          <NetworkOnlineIcon className="w-3.5 h-3.5 text-brand-cobalt" />
                           {zone?.name || pos.zoneId}
                         </div>
                       </td>
@@ -502,7 +494,7 @@ export function PointsOfSalePage(): React.JSX.Element {
             <select
               value={form.zoneId}
               onChange={(e) => setForm({ ...form, zoneId: e.target.value })}
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
               required
             >
               <option value="">Sélectionnez la zone active...</option>
@@ -556,7 +548,7 @@ export function PointsOfSalePage(): React.JSX.Element {
             <select
               value={form.assignedVendorId}
               onChange={(e) => setForm({ ...form, assignedVendorId: e.target.value })}
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
             >
               <option value="">Aucun vendeur assigné pour l'instant</option>
               {vendors.map((v) => {
@@ -604,7 +596,7 @@ export function PointsOfSalePage(): React.JSX.Element {
               <select
                 value={editForm.zoneId}
                 onChange={(e) => setEditForm({ ...editForm, zoneId: e.target.value })}
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
                 required
               >
                 {activeZones.map((z) => (
@@ -621,7 +613,7 @@ export function PointsOfSalePage(): React.JSX.Element {
                 onChange={(e) =>
                   setEditForm({ ...editForm, status: e.target.value as 'active' | 'suspended' | 'closed' })
                 }
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
               >
                 <option value="active">Actif</option>
                 <option value="suspended">Suspendu</option>
@@ -717,7 +709,7 @@ export function PointsOfSalePage(): React.JSX.Element {
                 <select
                   value={assignmentVendorId}
                   onChange={(e) => setAssignmentVendorId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
                   required
                 >
                   <option value="">Choisir un vendeur actif non affecté...</option>

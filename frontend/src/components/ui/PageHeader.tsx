@@ -22,38 +22,37 @@ export function PageHeader({
   return (
     <div
       className={cn(
-        'flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-tikwifi-gray-border pb-5 text-left',
+        'flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-2 text-left',
         className
       )}
       {...props}
     >
-      <div className="space-y-1">
+      <div className="space-y-1.5 min-w-0">
         {breadcrumbs && breadcrumbs.length > 0 && (
-          <div className="mb-2">
+          <div className="mb-1">
             <Breadcrumb items={breadcrumbs} />
           </div>
         )}
 
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight text-tikwifi-black sm:text-3xl font-sans">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-display text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] text-[#171717] leading-tight">
             {title}
           </h1>
           {badge}
         </div>
 
         {description && (
-          <p className="text-sm text-tikwifi-gray-text max-w-3xl leading-relaxed">
+          <p className="text-sm text-ink-secondary max-w-3xl leading-relaxed">
             {description}
           </p>
         )}
       </div>
 
       {actions && (
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto flex-shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-end shrink-0">
           {actions}
         </div>
       )}
     </div>
   );
 }
-

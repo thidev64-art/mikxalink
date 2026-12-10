@@ -3,9 +3,20 @@ import net from 'node:net';
 import {
   AuthorizedRouterConfig,
   MtlsRelayServerOptions,
+  RelayControlAction,
+  RelayControlHandler,
+  RelayControlResponse,
   RelayHandshakeResponse,
   RelayRegistryReloadReport,
 } from './mtls-relay.types';
+
+const ALLOWED_CONTROL_ACTIONS = new Set<RelayControlAction>([
+  'admin.health',
+  'admin.provision_router',
+  'admin.rotate_ppp_secret',
+  'admin.revoke_router',
+  'admin.session_status',
+]);
 
 interface ActiveRelaySession {
   sessionId: string;
@@ -128,6 +139,9 @@ export class TikWiFiMtlsRelayServer {
   private readonly handshakeTimeoutMs: number;
   private readonly connectTimeoutMs: number;
   private readonly idleTimeoutMs: number;
+  private readonly authorizedControlCertCNs: string[];
+  private readonly authorizedControlCertFingerprints: string[];
+  private readonly controlHandler?: RelayControlHandler;
 
   constructor(private readonly options: MtlsRelayServerOptions) {
     this.maxConcurrentConnections = options.maxConcurrentConnections ?? 100;
@@ -135,6 +149,13 @@ export class TikWiFiMtlsRelayServer {
     this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? 3000;
     this.connectTimeoutMs = options.connectTimeoutMs ?? 3000;
     this.idleTimeoutMs = options.idleTimeoutMs ?? 30000;
+    this.authorizedControlCertCNs = (options.authorizedControlCertCNs || [])
+      .map((cn) => cn.trim())
+      .filter(Boolean);
+    this.authorizedControlCertFingerprints = (options.authorizedControlCertFingerprints || [])
+      .map((fp) => normalizeFingerprint(fp))
+      .filter(Boolean);
+    this.controlHandler = options.controlHandler;
 
     if (options.authorizedRouters && options.authorizedRouters.length > 0) {
       for (const router of options.authorizedRouters) {
@@ -623,6 +644,92 @@ export class TikWiFiMtlsRelayServer {
     });
   }
 
+  private isCertificateAuthorizedForControl(certInfo: {
+    clientCN: string;
+    clientFingerprint: string;
+  }): boolean {
+    if (this.isCertificateRevoked(certInfo.clientCN, certInfo.clientFingerprint)) {
+      return false;
+    }
+    const hasCNs = this.authorizedControlCertCNs.length > 0;
+    const hasFps = this.authorizedControlCertFingerprints.length > 0;
+    if (!hasCNs && !hasFps) {
+      return false;
+    }
+    const cnMatch = hasCNs && this.authorizedControlCertCNs.includes(certInfo.clientCN);
+    const normFp = normalizeFingerprint(certInfo.clientFingerprint || '');
+    const fpMatch =
+      hasFps && normFp.length > 0 && this.authorizedControlCertFingerprints.includes(normFp);
+    if (hasCNs && hasFps) {
+      return cnMatch && fpMatch;
+    }
+    return cnMatch || fpMatch;
+  }
+
+  private sendControlResponseAndClose(
+    clientSocket: tls.TLSSocket,
+    payload: RelayControlResponse
+  ): void {
+    if (clientSocket.destroyed) return;
+    try {
+      clientSocket.write(JSON.stringify(payload) + '\n', () => {
+        if (!clientSocket.destroyed) {
+          clientSocket.end();
+        }
+      });
+    } catch {
+      if (!clientSocket.destroyed) {
+        clientSocket.destroy();
+      }
+    }
+  }
+
+  private processControlRequest(
+    clientSocket: tls.TLSSocket,
+    request: Record<string, unknown>,
+    certInfo: { clientCN: string; clientFingerprint: string }
+  ): void {
+    if (!this.controlHandler) {
+      this.sendControlResponseAndClose(clientSocket, {
+        status: 'error',
+        code: 'CONTROL_PLANE_DISABLED',
+        message: 'Le plan de contrôle automatique VPS n’est pas activé sur ce relais mTLS',
+      });
+      return;
+    }
+
+    if (!this.isCertificateAuthorizedForControl(certInfo)) {
+      this.sendControlResponseAndClose(clientSocket, {
+        status: 'error',
+        code: 'CERTIFICATE_UNAUTHORIZED_FOR_CONTROL',
+        message: `Certificat client "${certInfo.clientCN}" non autorisé pour le plan de contrôle`,
+      });
+      return;
+    }
+
+    const action = request.action as RelayControlAction;
+    if (!ALLOWED_CONTROL_ACTIONS.has(action)) {
+      this.sendControlResponseAndClose(clientSocket, {
+        status: 'error',
+        code: 'INVALID_HANDSHAKE',
+        message: `Action de contrôle non autorisée : "${String(request.action || '')}"`,
+      });
+      return;
+    }
+
+    void this.controlHandler(action, request, certInfo)
+      .then((res) => {
+        this.sendControlResponseAndClose(clientSocket, res);
+      })
+      .catch((err) => {
+        this.sendControlResponseAndClose(clientSocket, {
+          status: 'error',
+          code: 'INTERNAL_ERROR',
+          message: err instanceof Error ? err.message : 'Erreur interne du plan de contrôle',
+        });
+      });
+  }
+
   private processHandshake(
     clientSocket: tls.TLSSocket,
     line: string,
@@ -642,6 +749,12 @@ export class TikWiFiMtlsRelayServer {
         code: 'INVALID_HANDSHAKE',
         message: 'JSON de négociation malformé',
       });
+      return;
+    }
+
+    // 0. Plan de contrôle authentifié (admin.*) sur le même canal mTLS (zéro nouveau port)
+    if (typeof request.action === 'string' && request.action.startsWith('admin.')) {
+      this.processControlRequest(clientSocket, request, certInfo);
       return;
     }
 

@@ -15,12 +15,12 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import {
   TicketIcon,
-  RefreshIcon,
   SearchIcon,
   ViewIcon,
-  WarningIcon,
 } from '@/components/icons';
 import {
   vendorService,
@@ -193,7 +193,7 @@ export function VendorTicketsPage(): React.JSX.Element {
       ticket.password !== ticket.code;
     const text = isAccountMode
       ? `Identifiant Wi-Fi : ${ticket.code} | Mot de passe : ${ticket.password} (${ticket.planName} - ${ticket.priceAmountXOF} FCFA)`
-      : `Code Wi-Fi TikWiFi : ${ticket.code} (${ticket.planName} - ${ticket.priceAmountXOF} FCFA)`;
+      : `Code Wi-Fi MIKXALINK : ${ticket.code} (${ticket.planName} - ${ticket.priceAmountXOF} FCFA)`;
     navigator.clipboard?.writeText(text);
     setCopiedId(ticket.id);
     setTimeout(() => setCopiedId((curr) => (curr === ticket.id ? null : curr)), 2000);
@@ -219,7 +219,7 @@ export function VendorTicketsPage(): React.JSX.Element {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <TicketIcon className="w-6 h-6 text-yellow-500" />
+            <TicketIcon className="w-6 h-6 text-brand-cobalt" />
             Mon Stock de Tickets Wi-Fi
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -228,16 +228,12 @@ export function VendorTicketsPage(): React.JSX.Element {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
+          <RefreshButton
             onClick={handleManualSync}
-            disabled={loading || syncing}
-            className="text-xs"
-          >
-            <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading || syncing ? 'animate-spin' : ''}`} />
-            {syncing ? 'Synchronisation...' : 'Actualiser & Synchroniser'}
-          </Button>
+            loading={loading || syncing}
+            label="Actualiser & Synchroniser"
+            loadingLabel="Synchronisation..."
+          />
         </div>
       </div>
 
@@ -249,7 +245,7 @@ export function VendorTicketsPage(): React.JSX.Element {
             Distribution libre sans manipulation obligatoire à chaque vente
           </p>
           <p className="text-[11px] text-emerald-800 leading-relaxed">
-            Communiquez directement vos codes disponibles aux clients. Dès qu&apos;un client se connecte sur le portail captif Wi-Fi, TikWiFi détecte automatiquement l&apos;utilisation, actualise votre stock et vous notifie.
+            Communiquez directement vos codes disponibles aux clients. Dès qu&apos;un client se connecte sur le portail captif Wi-Fi, MIKXALINK détecte automatiquement l&apos;utilisation, actualise votre stock et vous notifie.
             {lastUsageSyncAt && (
               <span className="ml-1.5 font-mono text-emerald-700">
                 (Dernière vérif. : {new Date(lastUsageSyncAt).toLocaleTimeString('fr-FR')})
@@ -260,24 +256,22 @@ export function VendorTicketsPage(): React.JSX.Element {
       </div>
 
       {syncNotice && (
-        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center justify-between">
-          <span>{syncNotice}</span>
-          <button onClick={() => setSyncNotice(null)} className="font-bold underline ml-3">
-            Fermer
-          </button>
-        </div>
+        <PageAlert
+          variant="info"
+          title="Synchronisation MikroTik"
+          message={syncNotice}
+          onClose={() => setSyncNotice(null)}
+        />
       )}
 
       {error && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <WarningIcon className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <Button size="sm" variant="outline" onClick={() => fetchTickets()}>
-            Réessayer
-          </Button>
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={() => fetchTickets()}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       {/* Cartes KPI Stock Réel */}
@@ -295,7 +289,7 @@ export function VendorTicketsPage(): React.JSX.Element {
         </Card>
 
         <Card className="p-4 bg-white border border-slate-200 shadow-sm">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-blue-700 flex items-center justify-between">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#C2550E] flex items-center justify-between">
             <span>Utilisés / Consommés</span>
             {summary.onlineNowCount > 0 && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full">
@@ -424,7 +418,7 @@ export function VendorTicketsPage(): React.JSX.Element {
                           <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold">
                             {attr.availableCount} dispo.
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-semibold">
+                          <span className="px-2 py-0.5 rounded bg-[#FFF4EB] text-[#C2550E] font-semibold">
                             {attr.usedCount} utilisé(s)
                           </span>
                           {attr.expiredCount > 0 && (
@@ -570,7 +564,7 @@ export function VendorTicketsPage(): React.JSX.Element {
                           </td>
                           <td className="py-3 px-4">
                             <div className="font-semibold text-slate-800">{t.planName}</div>
-                            <div className="text-[11px] text-yellow-700 font-bold">
+                            <div className="text-[11px] text-brand-cobalt font-bold">
                               {t.priceAmountXOF.toLocaleString('fr-FR')} FCFA •{' '}
                               <span className="font-normal text-slate-500">
                                 {formatDurationMinutes(t.durationMinutes)}
@@ -699,7 +693,7 @@ export function VendorTicketsPage(): React.JSX.Element {
               </div>
               <div className="text-right">
                 <span className="text-slate-400 text-[11px] block">Prix unitaire</span>
-                <span className="font-extrabold text-yellow-700">
+                <span className="font-extrabold text-brand-cobalt">
                   {detailTicket.priceAmountXOF.toLocaleString('fr-FR')} FCFA
                 </span>
               </div>
@@ -761,7 +755,7 @@ export function VendorTicketsPage(): React.JSX.Element {
                   <Button
                     size="sm"
                     onClick={() => handleCopyTicketCode(detailTicket)}
-                    className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold"
+                    className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm"
                   >
                     {copiedId === detailTicket.id ? 'Code copié !' : 'Copier le code'}
                   </Button>

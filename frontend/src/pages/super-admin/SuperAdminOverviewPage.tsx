@@ -1,11 +1,15 @@
 import React from 'react';
 import { useApiHealth } from '@/hooks/useApiHealth';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { StatCard } from '@/components/ui/StatCard';
-import { Gauge } from '@/components/ui/Gauge';
-import { StatusIndicator } from '@/components/ui/StatusIndicator';
-import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
+import {
+  PageHeader,
+  StatCard,
+  Gauge,
+  StatusIndicator,
+  Button,
+  Badge,
+  Card,
+  PageAlert,
+} from '@/components/ui';
 import { RefreshIcon } from '@/components/icons';
 import { Link } from 'react-router-dom';
 import {
@@ -17,130 +21,148 @@ import {
   Layers,
   ArrowRight,
   CheckCircle2,
+  Wifi,
 } from 'lucide-react';
 import { apiClient } from '@/services/apiClient';
 
 export function SuperAdminOverviewPage(): React.JSX.Element {
   const { status, data: healthData, error: healthError, lastCheckedAt, checkNow } = useApiHealth();
 
+  const dbStatus = healthData?.services?.database?.status || healthData?.services?.firebase?.status;
+  const dbProjectId =
+    healthData?.services?.database?.projectId ||
+    healthData?.services?.firebase?.projectId ||
+    'tikwifi-8c838';
+  const authStatus = healthData?.services?.auth?.status || healthData?.services?.clerk?.status;
+  const authMessage =
+    healthData?.services?.auth?.message || healthData?.services?.clerk?.message || 'JWT Vérifié';
+  const uptimeVal = healthData?.uptimeSeconds ?? healthData?.uptime ?? 0;
+
   return (
     <div className="space-y-6">
-      {/* En-tête de page technique */}
       <PageHeader
         title="Supervision Technique & Infrastructure"
-        description="Monitoring en temps réel de la plateforme TikWiFi, de l'API REST v2.16 et des dépendances"
+        description="Monitoring en temps réel de l'API REST MIKXALINK, de la base Firestore, du relais mTLS et de la sécurité."
         breadcrumbs={[
-          { label: 'Accueil', href: '/super-admin/dashboard' },
-          { label: 'Plateforme' },
+          { label: 'Console Tech', href: '/super-admin/dashboard' },
           { label: 'Santé & Diagnostic' },
         ]}
         actions={
           <Button
             variant="primary"
             size="md"
+            pill
             onClick={checkNow}
             leftIcon={<RefreshIcon className="h-4 w-4" />}
           >
-            Tester l'Infrastructure
+            Tester l&apos;Infrastructure
           </Button>
         }
       />
 
-      {/* Cartes KPI Techniques */}
+      {/* Cartes KPI Techniques (1 Hero Cobalt + 3 Blanches) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
+          highlight
           title="Serveur REST Express"
-          value={status === 'online' ? 'Opérationnel' : 'Hors Ligne'}
-          subtitle={lastCheckedAt ? `Ping : ${lastCheckedAt.toLocaleTimeString('fr-FR')}` : 'En cours...'}
-          trend="Port 5000 • Node.js"
-          trendDirection="up"
+          value={status === 'online' ? 'Opérationnel' : status === 'offline' ? 'Hors Ligne' : 'Vérification...'}
+          subtitle={lastCheckedAt ? `Ping : ${lastCheckedAt.toLocaleTimeString('fr-FR')}` : 'Sonde active'}
+          trend="Node.js • Express"
+          trendDirection={status === 'online' ? 'up' : 'down'}
           icon={Server}
-          iconVariant="yellow"
         />
 
         <StatCard
-          title="Base de Données Firestore"
-          value={healthData?.services?.firebase?.status === 'connected' ? 'Connectée' : 'Configurée'}
-          subtitle={`Projet : ${healthData?.services?.firebase?.projectId || 'tikwifi-8c838'}`}
-          trend="Mode Admin SDK"
+          title="Base Firestore"
+          value={dbStatus === 'connected' ? 'Connectée' : 'Configurée'}
+          subtitle={`Projet : ${dbProjectId}`}
+          trend="Admin SDK"
           trendDirection="up"
           icon={Database}
-          iconVariant="black"
+          iconVariant="navy"
         />
 
         <StatCard
-          title="Sécurité & Authentification"
-          value="Clerk RBAC"
-          subtitle="Contrôle des jetons JWT actif"
-          trend="Super Admin / Vendeurs"
+          title="Authentification RBAC"
+          value="Clerk JWT"
+          subtitle="Contrôle des rôles strict"
+          trend={authStatus === 'ready' ? 'Actif' : 'Configuré'}
           trendDirection="up"
           icon={Lock}
-          iconVariant="yellow"
+          iconVariant="cobalt"
         />
 
         <StatCard
-          title="Contrats API Câblés"
-          value="41 Routes"
-          subtitle="28 suites de tests validées"
-          trend="409 tests réussis"
+          title="Relais mTLS & VPN"
+          value={healthData?.services?.mtlsRelay?.enabled ? 'Actif' : 'Transport API'}
+          subtitle={
+            healthData?.services?.mtlsRelay?.host
+              ? `${healthData.services.mtlsRelay.host}:${healthData.services.mtlsRelay.port || 8443}`
+              : 'RouterOS v6 / v7'
+          }
+          trend="Chiffré AES-256"
           trendDirection="up"
-          icon={Layers}
-          iconVariant="black"
+          icon={Wifi}
+          iconVariant="cyan"
         />
       </div>
 
-      {/* Section Intermédiaire : Jauge de Disponibilité & Sonde API en Direct */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Jauge de Disponibilité Système */}
-        <div className="rounded-2xl border border-tikwifi-gray-border bg-white p-6 shadow-card flex flex-col justify-between">
+      {/* Section Intermédiaire : Jauge de Disponibilité (da4bd1) + Sonde Backend */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <Card className="lg:col-span-4 p-6 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-neutral-900">Disponibilité Globale</h3>
-            <Badge variant="yellow" size="sm">Temps Réel</Badge>
+            <h3 className="font-display text-sm font-bold text-ink-primary">Disponibilité Globale</h3>
+            <Badge variant="cobalt" dot size="sm">
+              Temps Réel
+            </Badge>
           </div>
 
-          <div className="my-4 py-2 flex justify-center">
+          <div className="my-5 py-2 flex justify-center">
             <Gauge
               value={status === 'online' ? 99 : 0}
               variant="semicircle"
               size="md"
               label="Disponibilité"
-              sublabel={status === 'online' ? 'Tous les services critiques répondent' : 'Vérifiez la connexion réseau'}
-              color="yellow"
+              sublabel={
+                status === 'online'
+                  ? 'Tous les services critiques répondent'
+                  : 'Vérifiez la connectivité backend'
+              }
+              color="orange"
             />
           </div>
 
-          <div className="space-y-2 pt-3 border-t border-tikwifi-gray-border text-xs text-neutral-600">
+          <div className="space-y-2.5 pt-4 border-t border-surface-border text-xs text-ink-secondary">
             <div className="flex justify-between items-center">
               <span>Connecteur RouterOS v6 / v7</span>
               <span className="font-bold text-emerald-600">Actif (AES-256)</span>
             </div>
             <div className="flex justify-between items-center">
               <span>Verrou Concurrence (P-03)</span>
-              <span className="font-bold text-neutral-900">Actif (UniqueLock)</span>
+              <span className="font-bold text-brand-navy">UniqueLock Actif</span>
             </div>
           </div>
-        </div>
+        </Card>
 
-        {/* Détails de la Connectivité Backend (/api/v1/health) */}
-        <div className="lg:col-span-2 rounded-2xl border border-tikwifi-gray-border bg-white p-6 shadow-card flex flex-col justify-between">
+        <Card className="lg:col-span-8 p-6 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between pb-4 border-b border-tikwifi-gray-border">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-900 text-amber-400">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-surface-border">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#171717] text-[#FFC247]">
                   <Activity className="h-5 w-5" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-neutral-900">
+                <div className="min-w-0">
+                  <h3 className="font-display text-sm font-bold text-ink-primary">
                     Sonde de Santé Backend (GET /api/v1/health)
                   </h3>
-                  <p className="text-xs text-tikwifi-gray-text font-mono">
+                  <p className="text-xs text-ink-secondary font-mono truncate">
                     {apiClient.getBaseUrl()}/health
                   </p>
                 </div>
               </div>
 
               {status === 'online' ? (
-                <StatusIndicator status="online" label="Connecté (v2.16)" ping />
+                <StatusIndicator status="online" label="Connecté" ping />
               ) : status === 'offline' ? (
                 <StatusIndicator status="offline" label="Hors Ligne" />
               ) : (
@@ -149,139 +171,158 @@ export function SuperAdminOverviewPage(): React.JSX.Element {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mt-5">
-              <div className="rounded-xl border border-neutral-100 bg-neutral-50/70 p-3.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
+              <div className="rounded-2xl border border-surface-border bg-surface-subtle p-4">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
                   Serveur REST
                 </span>
-                <span className="mt-1 text-sm font-bold text-neutral-900 block">
+                <span className="mt-1.5 font-display text-sm font-bold text-ink-primary block">
                   Express TypeScript
                 </span>
-                <span className="mt-0.5 text-[11px] text-tikwifi-gray-text block">
-                  Port 5000 (CORS actif)
+                <span className="mt-0.5 text-[11px] text-ink-secondary block">
+                  Env : {healthData?.environment || 'staging'}
                 </span>
               </div>
 
-              <div className="rounded-xl border border-neutral-100 bg-neutral-50/70 p-3.5">
+              <div className="rounded-2xl border border-surface-border bg-surface-subtle p-4">
                 <div className="flex items-center gap-1.5">
-                  <Database className="h-3.5 w-3.5 text-neutral-500" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                  <Database className="h-3.5 w-3.5 text-brand-cobalt" />
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                     Firebase Firestore
                   </span>
                 </div>
-                <span className="mt-1 text-sm font-bold text-neutral-900 block">
-                  {healthData?.services?.firebase?.status === 'connected' ? 'Connecté' : 'Mode Local'}
+                <span className="mt-1.5 font-display text-sm font-bold text-ink-primary block">
+                  {dbStatus === 'connected' ? 'Connecté' : 'Initialisé'}
                 </span>
-                <span className="mt-0.5 text-[11px] text-tikwifi-gray-text block truncate">
-                  {healthData?.services?.firebase?.projectId || 'tikwifi-8c838'}
+                <span className="mt-0.5 text-[11px] text-ink-secondary font-mono block truncate">
+                  {dbProjectId}
                 </span>
               </div>
 
-              <div className="rounded-xl border border-neutral-100 bg-neutral-50/70 p-3.5">
+              <div className="rounded-2xl border border-surface-border bg-surface-subtle p-4">
                 <div className="flex items-center gap-1.5">
-                  <Lock className="h-3.5 w-3.5 text-neutral-500" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                  <Lock className="h-3.5 w-3.5 text-brand-cyan" />
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                     Clerk Auth
                   </span>
                 </div>
-                <span className="mt-1 text-sm font-bold text-neutral-900 block">
-                  {healthData?.services?.clerk?.status === 'ready' ? 'Opérationnel' : 'Configuré'}
+                <span className="mt-1.5 font-display text-sm font-bold text-ink-primary block">
+                  {authStatus === 'ready' ? 'Opérationnel' : 'Configuré'}
                 </span>
-                <span className="mt-0.5 text-[11px] text-tikwifi-gray-text block truncate">
-                  {healthData?.services?.clerk?.message || 'JWT Vérifié'}
+                <span className="mt-0.5 text-[11px] text-ink-secondary block truncate">
+                  {authMessage}
                 </span>
               </div>
             </div>
           </div>
 
           {healthError ? (
-            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-              <strong>Erreur API :</strong> {healthError}
-            </div>
+            <PageAlert
+              variant="error"
+              title="Erreur API Backend"
+              message={healthError}
+              onRetry={checkNow}
+            />
           ) : (
-            <div className="mt-4 flex items-center justify-between text-xs text-neutral-500 pt-3 border-t border-neutral-100">
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+            <div className="mt-5 flex items-center justify-between text-xs text-ink-secondary pt-3.5 border-t border-surface-border/75">
+              <span className="flex items-center gap-1.5 font-medium text-emerald-700">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 API REST vérifiée et opérationnelle
               </span>
-              <span className="font-mono text-[11px]">Uptime : {Math.round(healthData?.uptime || 0)}s</span>
+              <span className="font-mono text-[11px] tabular-nums">
+                Uptime : {Math.round(uptimeVal)} s
+              </span>
             </div>
           )}
-        </div>
+        </Card>
       </div>
 
-      {/* Cartes d'Accès aux Sous-Modules Techniques */}
+      {/* Sous-Modules Techniques */}
       <div>
-        <h3 className="text-sm font-bold text-neutral-900 mb-3 uppercase tracking-wider">
+        <h3 className="font-display text-xs font-bold text-ink-secondary mb-3 uppercase tracking-wider">
           Outils & Diagnostics Techniques
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Link
-            to="/super-admin/api-endpoints"
-            className="rounded-2xl border border-tikwifi-gray-border bg-white p-5 shadow-card hover:border-amber-400 hover:shadow-card-hover transition-all flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-900">
-                  <Server className="h-5 w-5" />
+          {[
+            {
+              to: '/super-admin/api-endpoints',
+              icon: Server,
+              badge: 'API REST',
+              badgeVariant: 'cobalt' as const,
+              iconTone: 'bg-brand-cobalt-soft text-brand-cobalt',
+              title: 'Inventaire API & Endpoints',
+              desc: 'Cartographie complète des routes REST, méthodes HTTP et autorisations RBAC.',
+              cta: "Consulter l'inventaire",
+            },
+            {
+              to: '/super-admin/security',
+              icon: ShieldCheck,
+              badge: 'Sécurisé',
+              badgeVariant: 'black' as const,
+              iconTone: 'bg-[#171717] text-[#FFC247]',
+              title: 'Sécurité & Événements',
+              desc: "Chiffrement AES-256-GCM des routeurs, journal d'audit et politiques d'accès.",
+              cta: 'Voir la sécurité',
+            },
+            {
+              to: '/super-admin/logs',
+              icon: Activity,
+              badge: 'Journal',
+              badgeVariant: 'yellow' as const,
+              iconTone: 'bg-[#FFF9E8] text-[#8A5B00]',
+              title: 'Logs & Diagnostic',
+              desc: "Journal réel d'audit système, corrélation des erreurs et incidents.",
+              cta: 'Inspecter les logs',
+            },
+          ].map((tile) => {
+            const Icon = tile.icon;
+            return (
+              <Link
+                key={tile.to}
+                to={tile.to}
+                className="bento-card-interactive p-5 flex flex-col justify-between group"
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-3.5">
+                    <div className={`flex h-10 w-10 items-center justify-center rounded-2xl ${tile.iconTone}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <Badge variant={tile.badgeVariant} size="sm">
+                      {tile.badge}
+                    </Badge>
+                  </div>
+                  <h4 className="font-display font-bold text-ink-primary text-sm group-hover:text-brand-cobalt transition-colors">
+                    {tile.title}
+                  </h4>
+                  <p className="mt-1 text-xs text-ink-secondary leading-relaxed">{tile.desc}</p>
                 </div>
-                <Badge variant="yellow" size="sm">41 Routes</Badge>
-              </div>
-              <h4 className="font-bold text-neutral-900 text-sm">Inventaire API & Endpoints</h4>
-              <p className="mt-1 text-xs text-tikwifi-gray-text leading-relaxed">
-                Cartographie complète des 41 routes REST, méthodes, rôles autorisés et statuts de validation.
-              </p>
-            </div>
-            <div className="mt-4 flex items-center gap-1 text-xs font-bold text-neutral-900">
-              <span>Consulter l'inventaire</span>
-              <ArrowRight className="h-3.5 w-3.5 text-amber-500" />
-            </div>
-          </Link>
-
-          <Link
-            to="/super-admin/security"
-            className="rounded-2xl border border-tikwifi-gray-border bg-white p-5 shadow-card hover:border-amber-400 hover:shadow-card-hover transition-all flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-900 text-amber-400">
-                  <ShieldCheck className="h-5 w-5" />
+                <div className="mt-4 flex items-center gap-1 text-xs font-bold text-brand-cobalt">
+                  <span>{tile.cta}</span>
+                  <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
                 </div>
-                <Badge variant="black" size="sm">Sécurisé</Badge>
-              </div>
-              <h4 className="font-bold text-neutral-900 text-sm">Sécurité & Événements</h4>
-              <p className="mt-1 text-xs text-tikwifi-gray-text leading-relaxed">
-                Chiffrement AES-256-GCM des mots de passe routeurs, journal d'audit et contrôles RBAC.
-              </p>
-            </div>
-            <div className="mt-4 flex items-center gap-1 text-xs font-bold text-neutral-900">
-              <span>Voir la politique de sécurité</span>
-              <ArrowRight className="h-3.5 w-3.5 text-amber-500" />
-            </div>
-          </Link>
-
-          <Link
-            to="/super-admin/logs"
-            className="rounded-2xl border border-tikwifi-gray-border bg-white p-5 shadow-card hover:border-amber-400 hover:shadow-card-hover transition-all flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 text-neutral-800">
-                  <Activity className="h-5 w-5" />
-                </div>
-                <Badge variant="outline" size="sm">Journal</Badge>
-              </div>
-              <h4 className="font-bold text-neutral-900 text-sm">Logs & Diagnostic</h4>
-              <p className="mt-1 text-xs text-tikwifi-gray-text leading-relaxed">
-                Journal des requêtes HTTP Express, corrélation des erreurs et historique des incidents.
-              </p>
-            </div>
-            <div className="mt-4 flex items-center gap-1 text-xs font-bold text-neutral-900">
-              <span>Inspecter les logs</span>
-              <ArrowRight className="h-3.5 w-3.5 text-amber-500" />
-            </div>
-          </Link>
+              </Link>
+            );
+          })}
         </div>
+      </div>
+
+      {/* Lien rapide WireGuard / Services */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Link to="/super-admin/services">
+          <Button variant="outline" size="sm" pill leftIcon={Layers}>
+            Services & Dépendances
+          </Button>
+        </Link>
+        <Link to="/super-admin/incidents">
+          <Button variant="outline" size="sm" pill leftIcon={Activity}>
+            Alertes & Incidents
+          </Button>
+        </Link>
+        <Link to="/super-admin/settings">
+          <Button variant="outline" size="sm" pill>
+            Paramètres Plateforme
+          </Button>
+        </Link>
       </div>
     </div>
   );

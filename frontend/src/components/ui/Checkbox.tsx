@@ -12,7 +12,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
     const generatedId = id || (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined);
 
     return (
-      <label htmlFor={generatedId} className="flex items-start gap-2.5 cursor-pointer select-none text-left">
+      <label htmlFor={generatedId} className="flex items-start gap-2.5 cursor-pointer select-none text-left group">
         <div className="relative flex items-center justify-center mt-0.5">
           <input
             type="checkbox"
@@ -24,10 +24,10 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
           />
           <div
             className={cn(
-              'h-4 w-4 rounded-md border transition-all flex items-center justify-center',
-              'border-tikwifi-gray-border bg-white',
-              'peer-checked:bg-tikwifi-yellow peer-checked:border-amber-400 peer-checked:text-tikwifi-black',
-              'peer-focus:ring-2 peer-focus:ring-tikwifi-yellow peer-focus:ring-offset-1',
+              'h-[18px] w-[18px] rounded-[6px] border transition-all flex items-center justify-center',
+              'border-[#D5D9E0] bg-white group-hover:border-[#171717]',
+              'peer-checked:bg-[#171717] peer-checked:border-[#171717] peer-checked:text-white',
+              'peer-focus:ring-2 peer-focus:ring-[#171717]/20 peer-focus:ring-offset-1',
               className
             )}
           >
@@ -36,9 +36,9 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
         </div>
 
         {(label || description) && (
-          <div className="text-xs">
-            {label && <span className="font-semibold text-tikwifi-black block">{label}</span>}
-            {description && <span className="text-tikwifi-gray-text block mt-0.5">{description}</span>}
+          <div className="text-xs leading-snug">
+            {label && <span className="font-semibold text-ink-primary block">{label}</span>}
+            {description && <span className="text-ink-secondary block mt-0.5">{description}</span>}
           </div>
         )}
       </label>
@@ -47,4 +47,3 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
 );
 
 Checkbox.displayName = 'Checkbox';
-

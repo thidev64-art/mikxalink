@@ -30,20 +30,20 @@ export function ConfirmationDialog({
     switch (intent) {
       case 'danger':
         return (
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-red-100 text-red-600">
-            <AlertCircle className="h-6 w-6" />
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-rose-50 border border-rose-200/80 text-rose-600">
+            <AlertCircle className="h-5 w-5" />
           </div>
         );
       case 'warning':
         return (
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
-            <AlertTriangle className="h-6 w-6" />
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#FFF9E8] border border-[#FDE097] text-[#8A5B00]">
+            <AlertTriangle className="h-5 w-5" />
           </div>
         );
       default:
         return (
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-100 text-blue-600">
-            <Info className="h-6 w-6" />
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#FFF4EB] border border-[#FBC9A2] text-[#F07824]">
+            <Info className="h-5 w-5" />
           </div>
         );
     }
@@ -54,9 +54,9 @@ export function ConfirmationDialog({
       case 'danger':
         return 'danger';
       case 'warning':
-        return 'primary'; // TikWiFi amber/yellow button
+        return 'primary';
       default:
-        return 'black';
+        return 'navy';
     }
   };
 
@@ -68,15 +68,12 @@ export function ConfirmationDialog({
       size="sm"
       footer={
         <>
-          <Button
-            variant="outline"
-            onClick={onClose}
-            disabled={loading}
-          >
+          <Button variant="secondary" pill onClick={onClose} disabled={loading}>
             {cancelLabel}
           </Button>
           <Button
             variant={getConfirmVariant()}
+            pill
             onClick={onConfirm}
             loading={loading}
           >
@@ -85,11 +82,13 @@ export function ConfirmationDialog({
         </>
       }
     >
-      <div className="flex items-start gap-4">
+      <div className="flex items-start gap-4 pr-8 pt-1">
         {getIcon()}
-        <div>
-          <h3 className="text-base font-bold text-neutral-900">{title}</h3>
-          <p className="mt-1.5 text-sm text-tikwifi-gray-text leading-relaxed">
+        <div className="min-w-0">
+          <h3 className="font-display text-[17px] font-semibold tracking-[-0.02em] text-[#171717] leading-snug">
+            {title}
+          </h3>
+          <p className="mt-1.5 text-[13.5px] text-[#6B7280] leading-relaxed">
             {message}
           </p>
         </div>
@@ -97,4 +96,3 @@ export function ConfirmationDialog({
     </Modal>
   );
 }
-

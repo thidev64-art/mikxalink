@@ -13,6 +13,9 @@ import {
   PublicHotspotInfoQueryInput,
 } from '../domain/schemas/public.schema';
 import { NotFoundError, BadRequestError, ServiceUnavailableError } from '../errors/AppError';
+import { sharedReadCache, resolveReadCacheTtlMs } from '../domain/utils/memory-ttl-cache';
+
+const PUBLIC_CATALOG_CACHE_TTL_MS = 60_000;
 
 export class PublicCatalogService {
   constructor(
@@ -90,8 +93,12 @@ export class PublicCatalogService {
       }
     }
 
-    // 3. Récupération des forfaits actifs éligibles à la vente en ligne (hors données de test)
-    const allActive = await this.planRepo.findActive();
+    // 3. Récupération des forfaits actifs éligibles à la vente en ligne (avec cache TTL court)
+    const allActive = await sharedReadCache.getOrLoad(
+      'public:plans:active',
+      resolveReadCacheTtlMs(PUBLIC_CATALOG_CACHE_TTL_MS),
+      () => this.planRepo.findActive()
+    );
     const publicPlans = allActive.filter((p) => {
       if (p.status !== 'active' || !p.availableOnline || (p as any).isTest) {
         return false;
@@ -135,17 +142,24 @@ export class PublicCatalogService {
     if (!this.wifiZoneRepo) {
       throw new ServiceUnavailableError('Gestionnaire de zones Wi-Fi non configuré');
     }
-    const activeZones = await this.wifiZoneRepo.findActive();
-    const publicZones = activeZones
-      .filter((z) => z.status === 'active' && !(z as any).isTest)
-      .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    const repo = this.wifiZoneRepo;
+    return sharedReadCache.getOrLoad(
+      'public:zones:active',
+      resolveReadCacheTtlMs(PUBLIC_CATALOG_CACHE_TTL_MS),
+      async () => {
+        const activeZones = await repo.findActive();
+        const publicZones = activeZones
+          .filter((z) => z.status === 'active' && !(z as any).isTest)
+          .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 
-    return publicZones.map((zone) => ({
-      id: zone.id,
-      name: zone.name,
-      description: zone.description ?? null,
-      status: 'active',
-    }));
+        return publicZones.map((zone) => ({
+          id: zone.id,
+          name: zone.name,
+          description: zone.description ?? null,
+          status: 'active' as const,
+        }));
+      }
+    );
   }
 
   /**

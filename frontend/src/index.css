@@ -3,8 +3,57 @@
 @tailwind utilities;
 
 :root {
-  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  --mx-obsidian: #0B0B0E;
+  --mx-carbon: #16161A;
+  --mx-accent: #E86A1C;
+  --mx-accent-hover: #CC5711;
+  --mx-gold: #F5B841;
+  --mx-surface-frame: #E4E7EC;
+  --mx-surface-workspace: #F7F8FA;
+  --mx-surface-card: #FFFFFF;
+  --mx-surface-inner: #F3F4F6;
+  --tw-orange: #E86A1C;
+  --tw-orange-hover: #CC5711;
+  --tw-yellow: #F5B841;
+  --tw-black: #0B0B0E;
+  --tw-white: #FFFFFF;
+  --tw-canvas: #E4E7EC;
+  --tw-secondary: #E4E7EC;
+  --tw-inner: #F5F6F8;
+  --tw-border: #E4E7EC;
+  --tw-ink: #0B0B0E;
+  --tw-ink-secondary: #525866;
+  --tw-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --tw-ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   color-scheme: light;
+}
+
+.dark,
+[data-theme='dark'] {
+  --mx-surface-frame: #09090B;
+  --mx-surface-workspace: #111114;
+  --mx-surface-card: #18181C;
+  --mx-surface-inner: #202026;
+  --tw-canvas: #09090B;
+  --tw-border: rgba(255, 255, 255, 0.10);
+  --tw-ink: #F7F8FA;
+  --tw-ink-secondary: #A1A7B3;
+  color-scheme: dark;
+}
+
+/* Typographie logotype officielle MIKXALINK (Fraunces Sharp Display — réservée à la marque) */
+.font-brand {
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-weight: 800;
+  font-variation-settings: 'opsz' 144, 'SOFT' 0, 'WONK' 0;
+  letter-spacing: -0.025em;
+}
+
+/* Typographie titres UI dédiée MIKXALINK (Outfit) */
+h1, h2, h3, .font-display {
+  font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
 }
 
 html,
@@ -14,26 +63,319 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: #F5F5F5;
-  color: #171717;
+  background-color: var(--tw-canvas);
+  color: var(--tw-ink);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Scrollbar discrète et élégante (style THIBSHOP / Chariow) */
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+/* Barres de scroll 100% invisibles partout (défilement molette/trackpad/tactile conservé) */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
-::-webkit-scrollbar-thumb {
-  background: #E5E5E5;
-  border-radius: 4px;
+
+/* Masquage total des barres de scroll (sidebar, carrousels, onglets horizontaux) */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: #D4D4D4;
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Scrollbar discrète (alias conservé mais masqué sur la sidebar) */
+.sidebar-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.sidebar-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@layer components {
+  /* Surface Bento maître (Finexy) : blanc pur, bordure fine #E6E8EC, relief doux dans le conteneur parent */
+  .bento-card {
+    background-color: #FFFFFF;
+    border: 1px solid #E6E8EC;
+    border-radius: 22px;
+    box-shadow: 0 1px 2px rgba(23, 23, 23, 0.035), 0 4px 14px -10px rgba(23, 23, 23, 0.06);
+    transition: border-color 240ms var(--tw-ease-spring), box-shadow 260ms var(--tw-ease-spring), transform 260ms var(--tw-ease-spring), background-color 220ms var(--tw-ease-soft);
+  }
+
+  .bento-card-interactive {
+    background-color: #FFFFFF;
+    border: 1px solid #E6E8EC;
+    border-radius: 22px;
+    box-shadow: 0 1px 2px rgba(23, 23, 23, 0.035), 0 4px 14px -10px rgba(23, 23, 23, 0.06);
+    transition: border-color 240ms var(--tw-ease-spring), box-shadow 260ms var(--tw-ease-spring), transform 260ms var(--tw-ease-spring);
+  }
+
+  .bento-card-interactive:hover {
+    border-color: #D5D9E0;
+    transform: translateY(-1.5px);
+    box-shadow: 0 10px 26px -14px rgba(23, 23, 23, 0.14);
+  }
+
+  /* Tuile interne gris doux (Finexy inner KPI cards & chart well) */
+  .bento-inner {
+    background-color: #F5F6F8;
+    border-radius: 16px;
+    transition: background-color 220ms var(--tw-ease-soft), transform 240ms var(--tw-ease-spring), border-color 220ms var(--tw-ease-soft);
+  }
+
+  /* Carte KPI vedette Cuivre Signal MIKXALINK (#E86A1C) */
+  .hero-orange-card,
+  .hero-cobalt-card {
+    background: linear-gradient(145deg, #F07B30 0%, #E86A1C 55%, #CC5711 100%);
+    color: #FFFFFF;
+    border-radius: 16px;
+    box-shadow: 0 12px 26px -12px rgba(232, 106, 28, 0.52);
+  }
+
+  /* Carte noire structurante Obsidienne MIKXALINK (#0B0B0E -> #16161A) */
+  .hero-black-card,
+  .hero-navy-card {
+    background: linear-gradient(145deg, #1E1E24 0%, #141418 58%, #0B0B0E 100%);
+    color: #FFFFFF;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  /* Texture diagonale hachurée gris clair (piste barre de progression & barres vides Finexy) */
+  .bg-hatched-gray,
+  .bg-hatched-slate {
+    background-color: #ECEEF2;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(23, 23, 23, 0.065),
+      rgba(23, 23, 23, 0.065) 4px,
+      transparent 4px,
+      transparent 9px
+    );
+  }
+
+  /* Texture diagonale hachurée Orange Finexy (segment supérieur des barres Profit & Loss) */
+  .bg-hatched-orange,
+  .bg-hatched-cobalt {
+    background-color: #F07824;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.24),
+      rgba(255, 255, 255, 0.24) 3.5px,
+      transparent 3.5px,
+      transparent 7.5px
+    );
+  }
+}
+
+/* Chiffres tabulaires propres sur tous les montants et compteurs */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================================
+   SYSTÈME DE MOTION FLUIDE TIKWIFI (courbes spring Apple / Linear)
+   ========================================================================= */
+button,
+a,
+input,
+select,
+textarea {
+  transition-timing-function: var(--tw-ease-spring);
+}
+
+main {
+  scroll-behavior: smooth;
+}
+
+/* Transition fluide entre les pages (zéro coupure brute) */
+@keyframes pageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.996);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-page-enter {
+  animation: pageEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Fine barre de progression orange en haut de l'espace de travail au changement de route */
+@keyframes routeProgressSweep {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.95;
+  }
+  65% {
+    transform: scaleX(0.86);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+.animate-route-bar {
+  transform-origin: left center;
+  animation: routeProgressSweep 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Transition douce lors d'un changement d'onglet ou de filtre */
+@keyframes tabContentEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-tab-enter {
+  animation: tabContentEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Transition discrète */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-modal-pop {
+  animation: modalPopIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-drawer-in {
+  animation: drawerSlideIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-backdrop-in {
+  animation: backdropFadeIn 200ms ease-out both;
+}
+
+/* Respect des préférences système d'accessibilité */
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter,
+  .animate-route-bar,
+  .animate-tab-enter,
+  .animate-fade-up,
+  .animate-modal-pop,
+  .animate-drawer-in,
+  .animate-backdrop-in,
+  .landing-reveal {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* =========================================================================
+   SURFACES ARCHITECTURALES LANDING SAAS (Obsidian Precision)
+   ========================================================================= */
+.landing-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+.landing-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.landing-hairline-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.038) 0%, rgba(255, 255, 255, 0.014) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.landing-reveal {
+  transition: opacity 640ms cubic-bezier(0.22, 1, 0.36, 1), transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+/* Harmonisation Finexy globale pour tous les champs natifs dans les modales et tiroirs */
+[role="dialog"] select {
+  border-radius: 14px;
+  border-color: #E8EAED;
+  background-color: #F7F8FA;
+  color: #171717;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+[role="dialog"] select:hover:not(:disabled) {
+  background-color: #F3F4F6;
+  border-color: #D5D9E0;
+}
+[role="dialog"] select:focus {
+  background-color: #FFFFFF;
+  border-color: #171717;
+  box-shadow: 0 0 0 2px rgba(23, 23, 23, 0.10);
+  outline: none;
+}
+[role="dialog"] select:disabled {
+  background-color: #ECEEF2;
+  color: #9CA3AF;
+  cursor: not-allowed;
+}
+[role="dialog"] input[type="checkbox"] {
+  accent-color: #F07824;
 }
 
 /* =========================================================================
@@ -46,7 +388,6 @@ body,
     background-color: #FFFFFF !important;
   }
 
-  /* Masquer les barres de navigation et éléments non imprimables */
   .no-print,
   aside,
   header,
@@ -64,4 +405,3 @@ body,
     page-break-after: always;
   }
 }
-

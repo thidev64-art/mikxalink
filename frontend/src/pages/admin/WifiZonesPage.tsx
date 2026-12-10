@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { EntityLifecycleModal } from '@/components/admin/EntityLifecycleModal';
 import {
   infrastructureService,
@@ -127,40 +129,30 @@ export function WifiZonesPage(): React.JSX.Element {
 
   return (
     <div className="space-y-6">
-      {/* Toast Feedback */}
+      {/* Alerte flottante discrète */}
       {feedback && (
-        <div
-          className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-red-50 text-red-800 border border-red-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">
-            ×
-          </button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-[#E8EAED]">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <WifiZoneIcon className="w-6 h-6 text-yellow-500" />
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#171717] flex items-center gap-2">
+            <WifiZoneIcon className="w-6 h-6 text-[#F07824]" />
             Zones de Couverture Wi-Fi
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-[#6B7280] mt-1">
             Découpage territorial, secteurs Hotspot, regroupement des points de vente et routeurs MikroTik.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchZones} disabled={loading}>
-            <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          <RefreshButton onClick={fetchZones} loading={loading} />
           <Button size="sm" onClick={() => setIsCreateModalOpen(true)}>
-            <AddIcon className="w-4 h-4 mr-1.5" />
+            <AddIcon className="w-4 h-4" />
             Nouvelle Zone
           </Button>
         </div>
@@ -179,7 +171,7 @@ export function WifiZonesPage(): React.JSX.Element {
               key={key}
               onClick={() => setStatusFilter(key)}
               className={`px-3 py-1.5 rounded-lg transition-all ${
-                statusFilter === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                statusFilter === key ? 'bg-brand-navy text-white' : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               {label}
@@ -201,7 +193,7 @@ export function WifiZonesPage(): React.JSX.Element {
       {/* Zones Grid */}
       {loading ? (
         <div className="text-center py-16 text-slate-400">
-          <RefreshIcon className="w-8 h-8 animate-spin mx-auto mb-2 text-yellow-500" />
+          <RefreshIcon className="w-8 h-8 animate-spin mx-auto mb-2 text-brand-cobalt" />
           Chargement des zones...
         </div>
       ) : filteredZones.length === 0 ? (
@@ -226,7 +218,7 @@ export function WifiZonesPage(): React.JSX.Element {
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <div className="w-9 h-9 rounded-lg bg-yellow-100 flex items-center justify-center text-yellow-600">
+                      <div className="w-9 h-9 rounded-lg bg-brand-cobalt-soft flex items-center justify-center text-brand-cobalt">
                         <NetworkOnlineIcon className="w-5 h-5" />
                       </div>
                       <div>
@@ -383,7 +375,7 @@ export function WifiZonesPage(): React.JSX.Element {
             <select
               value={editForm.status}
               onChange={(e) => setEditForm({ ...editForm, status: e.target.value as 'active' | 'inactive' })}
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
             >
               <option value="active">Active</option>
               <option value="inactive">Inactive (désactivée)</option>

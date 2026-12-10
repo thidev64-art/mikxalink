@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import type { TicketCodeCharset } from '@/types/ticketFormat';
 
 export interface BatchDiscrepancyRecord {
   declarationId: string;
@@ -50,6 +51,12 @@ export interface TicketBatchItem {
   totalNominalValueXOF: number;
   status: 'draft' | 'generated' | 'assigned' | 'in_circulation' | 'in_reconciliation' | 'closed' | 'settled' | 'cancelled';
   targetRouterId?: string | null;
+  batchGenerationOptions?: {
+    codeLength?: number;
+    codeCharset?: TicketCodeCharset;
+    ticketPrefix?: string | null;
+    voucherMode?: 'vc' | 'up';
+  };
   syncedTicketsCount?: number;
   pendingTicketsCount?: number;
   errorTicketsCount?: number;
@@ -83,6 +90,7 @@ export interface CreateBatchPayload {
   quantity: number;
   assignedVendorId?: string | null;
   codeLength?: number;
+  codeCharset?: TicketCodeCharset;
   ticketPrefix?: string | null;
   voucherMode?: 'vc' | 'up';
   commissionRule: {
@@ -126,6 +134,7 @@ export interface TicketItem {
 
 export interface GenerateBatchTicketsOptions {
   codeLength?: number;
+  codeCharset?: TicketCodeCharset;
   ticketPrefix?: string;
   voucherMode?: 'vc' | 'up';
   targetRouterId?: string;
@@ -140,6 +149,7 @@ export interface GenerateBatchTicketsOptions {
 export function buildGenerateTicketsOptions(params: {
   autoSync?: boolean;
   codeLength?: number;
+  codeCharset?: TicketCodeCharset;
   ticketPrefix?: string;
   voucherMode?: 'vc' | 'up';
   targetRouterId?: string;
@@ -149,6 +159,9 @@ export function buildGenerateTicketsOptions(params: {
   };
   if (params.codeLength !== undefined) {
     payload.codeLength = params.codeLength;
+  }
+  if (params.codeCharset !== undefined) {
+    payload.codeCharset = params.codeCharset;
   }
   if (params.ticketPrefix !== undefined) {
     payload.ticketPrefix = params.ticketPrefix;

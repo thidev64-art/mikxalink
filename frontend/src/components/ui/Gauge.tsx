@@ -6,36 +6,43 @@ export interface GaugeProps {
   sublabel?: string;
   size?: 'sm' | 'md' | 'lg';
   variant?: 'semicircle' | 'circle';
-  color?: 'yellow' | 'black' | 'success' | 'danger';
+  color?: 'orange' | 'yellow' | 'black' | 'cobalt' | 'navy' | 'cyan' | 'success' | 'danger';
   className?: string;
 }
 
+/**
+ * Jauge semi-circulaire & circulaire de précision (harmonisées da4bd12f + Finexy Orange/Noir/Jaune).
+ */
 export function Gauge({
   value,
   label,
   sublabel,
   size = 'md',
   variant = 'semicircle',
-  color = 'yellow',
+  color = 'orange',
   className = '',
 }: GaugeProps): React.JSX.Element {
   const clampedValue = Math.min(Math.max(value, 0), 100);
 
-  const colorHex = {
-    yellow: '#FBBF24',
+  const colorHex: Record<NonNullable<GaugeProps['color']>, string> = {
+    orange: '#F07824',
+    cobalt: '#F07824',
+    yellow: '#FFC247',
+    cyan: '#FFC247',
     black: '#171717',
-    success: '#10B981',
-    danger: '#EF4444',
-  }[color];
+    navy: '#171717',
+    success: '#16A34A',
+    danger: '#DC2626',
+  };
+  const strokeColor = colorHex[color];
 
   const dimensions = {
-    sm: { width: 140, height: variant === 'semicircle' ? 80 : 140, strokeWidth: 10, radius: 45 },
-    md: { width: 190, height: variant === 'semicircle' ? 110 : 190, strokeWidth: 12, radius: 65 },
-    lg: { width: 240, height: variant === 'semicircle' ? 140 : 240, strokeWidth: 14, radius: 85 },
+    sm: { width: 140, height: variant === 'semicircle' ? 82 : 140, strokeWidth: 11, radius: 46 },
+    md: { width: 196, height: variant === 'semicircle' ? 114 : 196, strokeWidth: 13, radius: 68 },
+    lg: { width: 244, height: variant === 'semicircle' ? 142 : 244, strokeWidth: 15, radius: 86 },
   }[size];
 
   if (variant === 'semicircle') {
-    // Semicircle arc: 180 degrees
     const { width, height, strokeWidth, radius } = dimensions;
     const cx = width / 2;
     const cy = height;
@@ -46,19 +53,17 @@ export function Gauge({
       <div className={`flex flex-col items-center justify-center ${className}`}>
         <div className="relative" style={{ width, height }}>
           <svg width={width} height={height} className="overflow-visible">
-            {/* Background track */}
             <path
               d={`M ${cx - radius} ${cy} A ${radius} ${radius} 0 0 1 ${cx + radius} ${cy}`}
               fill="none"
-              stroke="#F3F4F6"
+              stroke="#ECEEF2"
               strokeWidth={strokeWidth}
               strokeLinecap="round"
             />
-            {/* Value fill */}
             <path
               d={`M ${cx - radius} ${cy} A ${radius} ${radius} 0 0 1 ${cx + radius} ${cy}`}
               fill="none"
-              stroke={colorHex}
+              stroke={strokeColor}
               strokeWidth={strokeWidth}
               strokeDasharray={circumference}
               strokeDashoffset={strokeDashoffset}
@@ -66,25 +71,22 @@ export function Gauge({
               className="transition-all duration-700 ease-out"
             />
           </svg>
-          <div className="absolute inset-x-0 bottom-1 flex flex-col items-center text-center">
-            <span className="text-2xl font-black tracking-tight text-neutral-900">
+          <div className="absolute inset-x-0 bottom-0.5 flex flex-col items-center text-center">
+            <span className="font-display text-2xl font-bold tracking-tight text-[#171717] tabular-nums">
               {clampedValue}%
             </span>
             {label && (
-              <span className="text-xs font-semibold uppercase tracking-wider text-tikwifi-gray-text">
+              <span className="text-[11px] font-medium text-[#6B7280]">
                 {label}
               </span>
             )}
           </div>
         </div>
-        {sublabel && (
-          <span className="mt-2 text-xs text-tikwifi-gray-text">{sublabel}</span>
-        )}
+        {sublabel && <span className="mt-2 text-xs text-[#6B7280]">{sublabel}</span>}
       </div>
     );
   }
 
-  // Circular variant (360 degrees)
   const { width, height, strokeWidth, radius } = dimensions;
   const cx = width / 2;
   const cy = height / 2;
@@ -95,22 +97,20 @@ export function Gauge({
     <div className={`flex flex-col items-center justify-center ${className}`}>
       <div className="relative flex items-center justify-center" style={{ width, height }}>
         <svg width={width} height={height} className="-rotate-90 transform overflow-visible">
-          {/* Background track */}
           <circle
             cx={cx}
             cy={cy}
             r={radius}
             fill="none"
-            stroke="#F3F4F6"
+            stroke="#ECEEF2"
             strokeWidth={strokeWidth}
           />
-          {/* Value fill */}
           <circle
             cx={cx}
             cy={cy}
             r={radius}
             fill="none"
-            stroke={colorHex}
+            stroke={strokeColor}
             strokeWidth={strokeWidth}
             strokeDasharray={circumference}
             strokeDashoffset={strokeDashoffset}
@@ -119,18 +119,13 @@ export function Gauge({
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-2xl font-black tracking-tight text-neutral-900">
+          <span className="font-display text-2xl font-bold tracking-tight text-[#171717] tabular-nums">
             {clampedValue}%
           </span>
-          {label && (
-            <span className="text-xs font-medium text-tikwifi-gray-text">{label}</span>
-          )}
+          {label && <span className="text-xs font-medium text-[#6B7280]">{label}</span>}
         </div>
       </div>
-      {sublabel && (
-        <span className="mt-2 text-xs text-tikwifi-gray-text">{sublabel}</span>
-      )}
+      {sublabel && <span className="mt-2 text-xs text-[#6B7280]">{sublabel}</span>}
     </div>
   );
 }
-

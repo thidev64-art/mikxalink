@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import {
   BatchIcon,
   TicketIcon,
@@ -130,39 +132,27 @@ export function VendorBatchesPage(): React.JSX.Element {
 
   return (
     <div className="space-y-5">
-      {/* Toast Feedback */}
+      {/* Alerte flottante discrète */}
       {feedback && (
-        <div
-          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between ${
-            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-red-50 text-red-900 border border-red-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600">×</button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[#E8EAED]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <BatchIcon className="w-5 h-5 sm:w-6 sm:h-6 text-yellow-500" />
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#171717] flex items-center gap-2">
+            <BatchIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#F07824]" />
             Mes Lots de Tickets
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Suivi des carnets de tickets physiques remis pour distribution, ventes et retours d'invendus.
+          <p className="text-xs text-[#6B7280] mt-0.5">
+            Suivi des carnets de tickets physiques remis pour distribution, ventes et retours d&apos;invendus.
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchBatches}
-          disabled={loading}
-          className="text-xs self-start sm:self-auto"
-        >
-          <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
+        <RefreshButton onClick={fetchBatches} loading={loading} className="self-start sm:self-auto" />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3 rounded-xl border border-slate-200">
@@ -173,7 +163,7 @@ export function VendorBatchesPage(): React.JSX.Element {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Rechercher lot, forfait, point de vente..."
-            className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400"
+            className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30"
           />
         </div>
 
@@ -181,7 +171,7 @@ export function VendorBatchesPage(): React.JSX.Element {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
           >
             <option value="all">Tous les statuts ({batches.length})</option>
             <option value="in_circulation">En circulation</option>
@@ -196,7 +186,7 @@ export function VendorBatchesPage(): React.JSX.Element {
       {/* Batches List */}
       {loading ? (
         <div className="text-center py-12 text-slate-400 text-xs">
-          <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+          <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
           Chargement de vos lots...
         </div>
       ) : filteredBatches.length === 0 ? (
@@ -219,7 +209,7 @@ export function VendorBatchesPage(): React.JSX.Element {
               <Card key={batch.id} className="p-4 sm:p-5 bg-white border border-slate-200 shadow-sm hover:border-slate-300 transition-all">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-yellow-100 text-yellow-800 flex items-center justify-center font-bold shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-brand-cobalt-soft text-brand-navy flex items-center justify-center font-bold shrink-0">
                       <BatchIcon className="w-5 h-5" />
                     </div>
                     <div>
@@ -276,8 +266,8 @@ export function VendorBatchesPage(): React.JSX.Element {
                     <span className="text-emerald-600 block text-[11px]">Vendus (Actifs)</span>
                     <span className="font-bold">{sold} tickets</span>
                   </div>
-                  <div className="p-2.5 bg-yellow-50 rounded-lg text-yellow-900">
-                    <span className="text-yellow-700 block text-[11px]">Stock Restant</span>
+                  <div className="p-2.5 bg-brand-cobalt-soft rounded-lg text-yellow-900">
+                    <span className="text-brand-cobalt block text-[11px]">Stock Restant</span>
                     <span className="font-bold">{remaining} tickets</span>
                   </div>
                   <div className="p-2.5 bg-slate-50 rounded-lg">
@@ -293,7 +283,7 @@ export function VendorBatchesPage(): React.JSX.Element {
                   </div>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                     <div
-                      className="bg-yellow-400 h-full rounded-full transition-all"
+                      className="bg-brand-cobalt h-full rounded-full transition-all"
                       style={{ width: `${percent}%` }}
                     ></div>
                   </div>
@@ -315,7 +305,7 @@ export function VendorBatchesPage(): React.JSX.Element {
         <div className="pt-2 text-xs">
           {loadingTickets ? (
             <div className="text-center py-8 text-slate-400">
-              <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+              <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
               Chargement des tickets...
             </div>
           ) : batchTickets.length === 0 ? (
@@ -376,7 +366,7 @@ export function VendorBatchesPage(): React.JSX.Element {
             </label>
             {returnLoading ? (
               <div className="text-center py-6 text-slate-400">
-                <RefreshIcon className="w-5 h-5 animate-spin mx-auto mb-1 text-yellow-500" />
+                <RefreshIcon className="w-5 h-5 animate-spin mx-auto mb-1 text-brand-cobalt" />
                 Chargement des tickets disponibles...
               </div>
             ) : returnTickets.length === 0 ? (
@@ -389,7 +379,7 @@ export function VendorBatchesPage(): React.JSX.Element {
                   <button
                     type="button"
                     onClick={() => setSelectedTicketIds(returnTickets.map((t) => t.id))}
-                    className="text-yellow-700 font-bold hover:underline"
+                    className="text-brand-cobalt font-bold hover:underline"
                   >
                     Tout sélectionner ({returnTickets.length})
                   </button>
@@ -415,7 +405,7 @@ export function VendorBatchesPage(): React.JSX.Element {
                             setSelectedTicketIds(selectedTicketIds.filter((id) => id !== t.id));
                           }
                         }}
-                        className="rounded text-yellow-500 focus:ring-yellow-400"
+                        className="rounded text-brand-cobalt focus:ring-brand-cobalt/30"
                       />
                       <span className="font-mono font-bold text-slate-800">{t.code}</span>
                       <span className="text-slate-400 text-[11px]">({t.priceAmountXOF} FCFA)</span>
@@ -445,7 +435,7 @@ export function VendorBatchesPage(): React.JSX.Element {
             <Button
               type="submit"
               disabled={returnLoading || selectedTicketIds.length === 0}
-              className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold"
+              className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm"
             >
               {returnLoading ? 'Traitement...' : `Confirmer le retour (${selectedTicketIds.length})`}
             </Button>

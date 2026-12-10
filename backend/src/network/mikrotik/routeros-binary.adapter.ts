@@ -17,6 +17,7 @@ import {
   MikrotikSystemResources,
   MikrotikLiveMonitoringOverview,
   MikrotikHotspotDirectoryInfo,
+  MikrotikHotspotInspection,
   MikrotikHotspotFileEntry,
   MikrotikHotspotFileContent,
   MikrotikHotspotWriteResult,
@@ -1553,6 +1554,108 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         numbers: id,
       });
       this.extractRecords(sentences);
+    });
+  }
+
+  /**
+   * Remplace le mot de passe d'un utilisateur API RouterOS (ex: miksalink-ops) lors de la rotation post-enrôlement.
+   */
+  async updateApiUserPassword(username: string, newPassword: string): Promise<void> {
+    const cleanUser = username.trim();
+    if (!cleanUser || !newPassword) {
+      throw new BadRequestError('Nom d’utilisateur et nouveau mot de passe API requis');
+    }
+
+    return this.runWithSession(async (transport) => {
+      const listSentences = await transport.executeCommand('/user/print');
+      const users = this.extractRecords(listSentences);
+      const target = users.find((u) => (u.name || '').trim() === cleanUser);
+      if (!target || !target['.id']) {
+        throw new NotFoundError(
+          `Compte API RouterOS "${cleanUser}" introuvable sur le MikroTik lors de la rotation`
+        );
+      }
+
+      const setSentences = await transport.executeCommand('/user/set', {
+        numbers: target['.id'],
+        password: newPassword,
+      });
+      this.extractRecords(setSentences);
+    });
+  }
+
+  /**
+   * Met à jour le mot de passe PPP de l'interface SSTP cliente (ex: miksalink-sstp) lors de la rotation.
+   */
+  async updateSstpClientPassword(interfaceName: string, newPassword: string): Promise<void> {
+    const cleanName = interfaceName.trim();
+    if (!cleanName || !newPassword) {
+      throw new BadRequestError('Nom d’interface SSTP et nouveau secret PPP requis');
+    }
+
+    return this.runWithSession(async (transport) => {
+      const listSentences = await transport.executeCommand('/interface/sstp-client/print');
+      const ifaces = this.extractRecords(listSentences);
+      const target =
+        ifaces.find((i) => (i.name || '').trim() === cleanName) ||
+        ifaces.find((i) => (i.comment || '').includes('miksalink:managed'));
+      if (!target || !target['.id']) {
+        throw new NotFoundError(
+          `Interface SSTP "${cleanName}" introuvable sur le MikroTik lors de la rotation`
+        );
+      }
+
+      const setSentences = await transport.executeCommand('/interface/sstp-client/set', {
+        numbers: target['.id'],
+        password: newPassword,
+      });
+      this.extractRecords(setSentences);
+    });
+  }
+
+  /**
+   * Audit strictement en lecture seule du serveur Hotspot et de son profil serveur.
+   * Ne modifie jamais les bridges, interfaces LAN, pools DHCP ou paramètres réseau existants.
+   */
+  async inspectHotspotConfig(): Promise<MikrotikHotspotInspection> {
+    return this.runWithSession(async (transport) => {
+      const serversSentences = await transport.executeCommand('/ip/hotspot/print');
+      const servers = this.extractRecords(serversSentences);
+      const activeServers = servers.filter((s) => s.disabled !== 'true' && s.invalid !== 'true');
+      const primaryServer = activeServers[0] || servers[0] || null;
+
+      const profilesSentences = await transport.executeCommand('/ip/hotspot/profile/print');
+      const profiles = this.extractRecords(profilesSentences);
+
+      const serverProfileName = primaryServer?.profile || null;
+      const matchedProfile =
+        (serverProfileName ? profiles.find((p) => p.name === serverProfileName) : null) ||
+        profiles.find((p) => p.name !== 'default') ||
+        profiles[0] ||
+        null;
+
+      const htmlDirectory = matchedProfile?.['html-directory'] || null;
+      const hotspotAddress = matchedProfile?.['hotspot-address'] || null;
+      const dnsName = matchedProfile?.['dns-name'] || null;
+      const loginBy = matchedProfile?.['login-by'] || null;
+
+      const hostForLogin =
+        (dnsName && dnsName.trim()) ||
+        (hotspotAddress && hotspotAddress !== '0.0.0.0' ? hotspotAddress.trim() : null);
+      const recommendedLoginUrl = hostForLogin ? `http://${hostForLogin}/login` : null;
+
+      return {
+        hasActiveHotspot: activeServers.length > 0,
+        serversCount: servers.length,
+        serverName: primaryServer?.name || null,
+        interfaceName: primaryServer?.interface || null,
+        serverProfileName: matchedProfile?.name || serverProfileName,
+        htmlDirectory,
+        hotspotAddress: hotspotAddress && hotspotAddress !== '0.0.0.0' ? hotspotAddress : null,
+        dnsName: dnsName || null,
+        loginBy,
+        recommendedLoginUrl,
+      };
     });
   }
 }

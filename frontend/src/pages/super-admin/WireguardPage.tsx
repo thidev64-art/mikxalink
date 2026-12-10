@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import {
   RouterIcon,
   RefreshIcon,
@@ -174,30 +176,24 @@ export function WireguardPage(): React.JSX.Element {
           ]}
         />
         <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Button variant="outline" size="sm" onClick={fetchData} disabled={loading} className="text-xs">
-            <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          <RefreshButton onClick={fetchData} loading={loading} />
           <Button
+            variant="primary"
             size="sm"
             onClick={() => setIsAddPeerModalOpen(true)}
-            className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
           >
-            <AddIcon className="w-3.5 h-3.5 mr-1" />
+            <AddIcon className="w-4 h-4" />
             Nouveau Pair VPN
           </Button>
         </div>
       </div>
 
       {feedback && (
-        <div
-          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between ${
-            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-red-50 text-red-900 border border-red-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600">×</button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* État réel du service WireGuard (Transparence technique exigée) */}
@@ -303,7 +299,7 @@ export function WireguardPage(): React.JSX.Element {
               {loading ? (
                 <tr>
                   <td colSpan={6} className="text-center py-8 text-slate-400">
-                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                     Chargement des pairs VPN...
                   </td>
                 </tr>
@@ -416,7 +412,7 @@ export function WireguardPage(): React.JSX.Element {
                 readOnly
                 rows={10}
                 value={newPeerConfig.configText}
-                className="w-full p-3 font-mono text-[11px] bg-slate-900 text-yellow-300 rounded-xl border border-slate-800"
+                className="w-full p-3 font-mono text-[11px] bg-brand-navy-deep text-[#FFC247] rounded-xl border border-slate-800"
               />
             </div>
 
@@ -424,7 +420,7 @@ export function WireguardPage(): React.JSX.Element {
               <Button
                 size="sm"
                 onClick={() => copyToClipboard(newPeerConfig.configText)}
-                className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+                className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm text-xs"
               >
                 {copied ? 'Copié dans le presse-papier !' : 'Copier la configuration'}
               </Button>
@@ -470,7 +466,7 @@ export function WireguardPage(): React.JSX.Element {
               <Button type="button" variant="outline" onClick={() => setIsAddPeerModalOpen(false)}>
                 Annuler
               </Button>
-              <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+              <Button type="submit" disabled={actionLoading} className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm">
                 {actionLoading ? 'Génération...' : 'Générer la paire de clés & le pair'}
               </Button>
             </div>
@@ -563,7 +559,7 @@ export function WireguardPage(): React.JSX.Element {
             <Button type="button" variant="outline" onClick={() => setIsConfigModalOpen(false)}>
               Annuler
             </Button>
-            <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+            <Button type="submit" disabled={actionLoading} className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm">
               {actionLoading ? 'Enregistrement...' : 'Sauvegarder la configuration'}
             </Button>
           </div>

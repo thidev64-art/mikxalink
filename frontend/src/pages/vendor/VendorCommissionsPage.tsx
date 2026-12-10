@@ -5,11 +5,9 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
-import {
-  CommissionIcon,
-  RefreshIcon,
-  WarningIcon,
-} from '@/components/icons';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
+import { CommissionIcon } from '@/components/icons';
 import {
   vendorService,
   WithdrawalItem,
@@ -141,7 +139,7 @@ export function VendorCommissionsPage(): React.JSX.Element {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <CommissionIcon className="w-6 h-6 text-yellow-500" />
+            <CommissionIcon className="w-6 h-6 text-brand-cobalt" />
             Mes Commissions & Retraits
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -150,22 +148,13 @@ export function VendorCommissionsPage(): React.JSX.Element {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={fetchData}
-            disabled={loading}
-            className="text-xs"
-          >
-            <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          <RefreshButton onClick={fetchData} loading={loading} />
 
           <Button
+            variant="primary"
             size="sm"
             onClick={() => setIsWithdrawModalOpen(true)}
             disabled={!balance || balance.availableToWithdrawXOF <= 0}
-            className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
           >
             Demander un Retrait
           </Button>
@@ -173,21 +162,19 @@ export function VendorCommissionsPage(): React.JSX.Element {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <WarningIcon className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <Button size="sm" variant="outline" onClick={fetchData}>
-            Réessayer
-          </Button>
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={fetchData}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       {/* RANGÉE INDICATEURS FINANCIERS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* CARTE 1 : Solde disponible (Grande carte noire) */}
-        <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-950 to-slate-900 text-white shadow-sm flex flex-col justify-between">
+        <div className="p-5 rounded-2xl hero-navy-card shadow-sm flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Disponible pour Retrait
@@ -195,7 +182,7 @@ export function VendorCommissionsPage(): React.JSX.Element {
             <Badge variant="yellow" size="sm">Disponible</Badge>
           </div>
           <div className="my-3">
-            <div className="text-2xl sm:text-3xl font-black text-yellow-400">
+            <div className="text-2xl sm:text-3xl font-black text-[#FFC247]">
               {loading ? '...' : `${(balance?.availableToWithdrawXOF || 0).toLocaleString('fr-FR')} FCFA`}
             </div>
             <p className="text-[11px] text-slate-400 mt-1">
@@ -206,7 +193,7 @@ export function VendorCommissionsPage(): React.JSX.Element {
             size="sm"
             onClick={() => setIsWithdrawModalOpen(true)}
             disabled={!balance || balance.availableToWithdrawXOF <= 0}
-            className="w-full bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
+            className="w-full bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm text-xs"
           >
             Retirer maintenant
           </Button>
@@ -258,7 +245,7 @@ export function VendorCommissionsPage(): React.JSX.Element {
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Total Commissions Cumulées
             </span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-[#FFF4EB] text-[#F07824] flex items-center justify-center">
               <CommissionIcon className="w-4 h-4" />
             </div>
           </div>
@@ -279,7 +266,7 @@ export function VendorCommissionsPage(): React.JSX.Element {
           onClick={() => setActiveTab('withdrawals')}
           className={`pb-3 px-3 text-xs font-bold transition-all border-b-2 ${
             activeTab === 'withdrawals'
-              ? 'border-yellow-500 text-yellow-600'
+              ? 'border-yellow-500 text-brand-cobalt'
               : 'border-transparent text-slate-500 hover:text-slate-900'
           }`}
         >
@@ -289,7 +276,7 @@ export function VendorCommissionsPage(): React.JSX.Element {
           onClick={() => setActiveTab('commissions')}
           className={`pb-3 px-3 text-xs font-bold transition-all border-b-2 ${
             activeTab === 'commissions'
-              ? 'border-yellow-500 text-yellow-600'
+              ? 'border-yellow-500 text-brand-cobalt'
               : 'border-transparent text-slate-500 hover:text-slate-900'
           }`}
         >
@@ -468,7 +455,7 @@ export function VendorCommissionsPage(): React.JSX.Element {
                   setWithdrawForm({ ...withdrawForm, amountXOF: String(balance.availableToWithdrawXOF) });
                 }
               }}
-              className="text-[11px] text-yellow-600 font-bold hover:underline"
+              className="text-[11px] text-brand-cobalt font-bold hover:underline"
             >
               Tout retirer
             </button>
@@ -492,7 +479,7 @@ export function VendorCommissionsPage(): React.JSX.Element {
             <select
               value={withdrawForm.operator}
               onChange={(e) => setWithdrawForm({ ...withdrawForm, operator: e.target.value as any })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30"
               required
             >
               <option value="mtn_momo">MTN Mobile Money (Bénin)</option>
@@ -548,7 +535,7 @@ export function VendorCommissionsPage(): React.JSX.Element {
               type="submit"
               size="sm"
               disabled={withdrawLoading || !balance || balance.availableToWithdrawXOF <= 0}
-              className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold"
+              className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm"
             >
               {withdrawLoading ? 'Traitement...' : 'Confirmer la Demande'}
             </Button>

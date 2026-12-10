@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Wifi, CheckCircle2, AlertTriangle, Ban, Clock } from 'lucide-react';
 import {
   TicketIcon,
   RefreshIcon,
@@ -11,6 +12,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { batchService, TicketBatchItem, TicketItem } from '@/services/batchService';
 import { infrastructureService, PointOfSaleItem } from '@/services/infrastructureService';
 import { PrintableTicketsSheet } from '@/components/common/PrintableTicketsSheet';
@@ -137,7 +140,7 @@ export function TicketsPage(): React.JSX.Element {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <TicketIcon className="w-6 h-6 text-yellow-500" />
+            <TicketIcon className="w-6 h-6 text-brand-cobalt" />
             Inventaire des Tickets Hotspot
           </h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -147,18 +150,16 @@ export function TicketsPage(): React.JSX.Element {
         <div className="flex items-center gap-2">
           {viewMode === 'batch' && activeBatch && tickets.length > 0 && (
             <Button
+              variant="primary"
               size="sm"
+              pill
               onClick={() => setIsPrintSheetOpen(true)}
-              className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
             >
-              <span>🖨️ Imprimer la Planche</span>
+              Imprimer la Planche
             </Button>
           )}
           {viewMode === 'batch' && (
-            <Button variant="outline" size="sm" onClick={fetchBatchesAndTickets} disabled={loading}>
-              <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-              Actualiser
-            </Button>
+            <RefreshButton onClick={fetchBatchesAndTickets} loading={loading} />
           )}
         </div>
       </div>
@@ -168,10 +169,10 @@ export function TicketsPage(): React.JSX.Element {
         <button
           type="button"
           onClick={() => setViewMode('global')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+          className={`px-4 py-2 rounded-full text-xs font-bold cursor-pointer transition-all ${
             viewMode === 'global'
-              ? 'bg-neutral-950 text-white shadow-xs'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-brand-navy text-white shadow-navy'
+              : 'bg-white text-ink-secondary border border-surface-border hover:bg-surface-subtle'
           }`}
         >
           Tous les tickets (En ligne + Physiques)
@@ -179,16 +180,17 @@ export function TicketsPage(): React.JSX.Element {
         <button
           type="button"
           onClick={() => setViewMode('batch')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+          className={`px-4 py-2 rounded-full text-xs font-bold cursor-pointer transition-all ${
             viewMode === 'batch'
-              ? 'bg-neutral-950 text-white shadow-xs'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-brand-navy text-white shadow-navy'
+              : 'bg-white text-ink-secondary border border-surface-border hover:bg-surface-subtle'
           }`}
         >
           Par lot &amp; Planche imprimable
         </button>
       </div>
 
+      <div key={viewMode} className="animate-tab-enter space-y-5">
       {viewMode === 'global' ? (
         <GlobalTicketsTab />
       ) : (
@@ -203,7 +205,7 @@ export function TicketsPage(): React.JSX.Element {
           <select
             value={selectedPosFilter}
             onChange={(e) => setSelectedPosFilter(e.target.value)}
-            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
           >
             <option value="all">Tous les points de vente</option>
             {pointsOfSale.map((p) => (
@@ -221,7 +223,7 @@ export function TicketsPage(): React.JSX.Element {
           <select
             value={selectedBatchId}
             onChange={(e) => handleSelectBatch(e.target.value)}
-            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
           >
             {visibleBatches.map((b) => (
               <option key={b.id} value={b.id}>
@@ -238,7 +240,7 @@ export function TicketsPage(): React.JSX.Element {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
           >
             <option value="all">Tous les statuts ({tickets.length})</option>
             <option value="available">Disponible (available)</option>
@@ -266,7 +268,7 @@ export function TicketsPage(): React.JSX.Element {
 
       {/* Synthèse du lot sélectionné */}
       {activeBatch && (
-        <div className="p-3.5 bg-yellow-50/60 border border-yellow-200/80 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="p-3.5 bg-brand-cobalt-soft/60 border border-brand-cobalt-border/80 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-bold text-slate-900">
               Lot {activeBatch.batchNumber}
@@ -291,17 +293,17 @@ export function TicketsPage(): React.JSX.Element {
               variant="outline"
               onClick={handleSyncBatch}
               disabled={syncing || tickets.length === 0}
-              className="border-yellow-500 text-yellow-900 bg-yellow-200/50 hover:bg-yellow-200 font-bold text-xs shadow-xs"
+              className="border-brand-cobalt text-brand-navy bg-brand-cobalt-soft hover:bg-brand-cobalt-muted font-bold text-xs shadow-xs"
             >
               {syncing ? (
                 <>
-                  <RefreshIcon className="w-3.5 h-3.5 animate-spin mr-1 text-yellow-700" />
+                  <RefreshIcon className="w-3.5 h-3.5 animate-spin mr-1 text-brand-cobalt" />
                   Synchronisation MikroTik...
                 </>
               ) : (
                 <>
-                  <span className="mr-1">📶</span>
-                  Synchroniser avec MikroTik
+                  <Wifi className="w-3.5 h-3.5" />
+                  <span>Synchroniser avec MikroTik</span>
                 </>
               )}
             </Button>
@@ -309,26 +311,13 @@ export function TicketsPage(): React.JSX.Element {
         </div>
       )}
 
-      {/* Bannière de notification synchro */}
+      {/* Alerte flottante de synchronisation */}
       {syncFeedback && (
-        <div
-          className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
-            syncFeedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <span>{syncFeedback.type === 'success' ? '✅' : '⚠️'}</span>
-            <span>{syncFeedback.message}</span>
-          </div>
-          <button
-            onClick={() => setSyncFeedback(null)}
-            className="text-slate-400 hover:text-slate-600 font-bold ml-2"
-          >
-            ✕
-          </button>
-        </div>
+        <PageAlert
+          variant={syncFeedback.type === 'success' ? 'success' : 'error'}
+          message={syncFeedback.message}
+          onClose={() => setSyncFeedback(null)}
+        />
       )}
 
       {/* Tickets Table */}
@@ -351,7 +340,7 @@ export function TicketsPage(): React.JSX.Element {
               {loading ? (
                 <tr>
                   <td colSpan={8} className="text-center py-10 font-sans text-slate-400">
-                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                     Chargement des tickets du lot...
                   </td>
                 </tr>
@@ -397,19 +386,23 @@ export function TicketsPage(): React.JSX.Element {
                     <td className="px-4 py-3 font-sans">
                       {t.syncStatus === 'synced' ? (
                         <Badge variant="success" size="sm" title={`Provisionné sur ${t.provisionedRouterId || t.targetRouterId || 'MikroTik'}`}>
-                          ✅ Synchro
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Synchro</span>
                         </Badge>
                       ) : t.syncStatus === 'sync_error' ? (
                         <Badge variant="error" size="sm" title={t.lastSyncError || 'Erreur lors du push MikroTik'}>
-                          ⚠️ Erreur
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>Erreur</span>
                         </Badge>
                       ) : t.syncStatus === 'disabled_on_router' || t.syncStatus === 'pending_disable' ? (
                         <Badge variant="outline" size="sm" title="Révoqué ou désactivé sur le routeur">
-                          🚫 Révoqué
+                          <Ban className="w-3 h-3" />
+                          <span>Révoqué</span>
                         </Badge>
                       ) : (
                         <Badge variant="yellow" size="sm" title="En attente de transmission au routeur">
-                          ⏳ En attente
+                          <Clock className="w-3 h-3" />
+                          <span>En attente</span>
                         </Badge>
                       )}
                     </td>
@@ -424,7 +417,7 @@ export function TicketsPage(): React.JSX.Element {
                         size="sm"
                         variant="ghost"
                         onClick={() => handleOpenDetail(t)}
-                        className="text-xs text-yellow-600 hover:text-yellow-700"
+                        className="text-xs text-brand-cobalt hover:text-brand-cobalt-hover"
                       >
                         <ViewIcon className="w-3.5 h-3.5 mr-1" />
                         Fiche
@@ -508,13 +501,25 @@ export function TicketsPage(): React.JSX.Element {
                 <span className="text-slate-600">Statut de synchronisation</span>
                 <div>
                   {selectedTicket.syncStatus === 'synced' ? (
-                    <Badge variant="success" size="sm">✅ Actif sur routeur (synced)</Badge>
+                    <Badge variant="success" size="sm">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Actif sur routeur (synced)</span>
+                    </Badge>
                   ) : selectedTicket.syncStatus === 'sync_error' ? (
-                    <Badge variant="error" size="sm">⚠️ En échec (sync_error)</Badge>
+                    <Badge variant="error" size="sm">
+                      <AlertTriangle className="w-3 h-3" />
+                      <span>En échec (sync_error)</span>
+                    </Badge>
                   ) : selectedTicket.syncStatus === 'disabled_on_router' || selectedTicket.syncStatus === 'pending_disable' ? (
-                    <Badge variant="outline" size="sm">🚫 Désactivé sur routeur</Badge>
+                    <Badge variant="outline" size="sm">
+                      <Ban className="w-3 h-3" />
+                      <span>Désactivé sur routeur</span>
+                    </Badge>
                   ) : (
-                    <Badge variant="yellow" size="sm">⏳ En attente (pending_create)</Badge>
+                    <Badge variant="yellow" size="sm">
+                      <Clock className="w-3 h-3" />
+                      <span>En attente (pending_create)</span>
+                    </Badge>
                   )}
                 </div>
               </div>
@@ -568,6 +573,7 @@ export function TicketsPage(): React.JSX.Element {
       )}
         </>
       )}
+      </div>
     </div>
   );
 }

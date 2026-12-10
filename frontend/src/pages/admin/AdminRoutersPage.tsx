@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { Activity, Layers, ShoppingCart, CheckCircle2, AlertTriangle, XCircle, ShieldCheck, RefreshCw, Info, Ticket } from 'lucide-react';
 import {
   RouterIcon,
@@ -16,6 +18,7 @@ import {
 } from '@/components/icons';
 import { EntityLifecycleModal } from '@/components/admin/EntityLifecycleModal';
 import { WalledGardenSyncModal } from '@/components/admin/WalledGardenSyncModal';
+import { RouterOnboardingWizardModal } from '@/components/admin/RouterOnboardingWizardModal';
 import { routerService, RouterItem, RouterPurchaseJourneyReadiness } from '@/services/routerService';
 import { infrastructureService, WifiZoneItem } from '@/services/infrastructureService';
 import { useAuthUser } from '@/hooks/useAuthUser';
@@ -33,6 +36,8 @@ export function AdminRoutersPage(): React.JSX.Element {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Modals state
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [onboardingResumeRouter, setOnboardingResumeRouter] = useState<RouterItem | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [selectedRouter, setSelectedRouter] = useState<RouterItem | null>(null);
@@ -271,51 +276,49 @@ export function AdminRoutersPage(): React.JSX.Element {
 
   return (
     <div className="space-y-6">
-      {/* Toast Feedback */}
+      {/* Alerte flottante discrète */}
       {feedback && (
-        <div
-          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-900 border border-emerald-200'
-              : 'bg-red-50 text-red-900 border border-red-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600">
-            ×
-          </button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-2">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <RouterIcon className="w-6 h-6 text-yellow-500" />
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#F07824] mb-1">
+            <RouterIcon className="w-3.5 h-3.5" />
+            <span>Infrastructure MikroTik &amp; Relais mTLS</span>
+          </div>
+          <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-[#171717]">
             Parc des Routeurs MikroTik
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-[#6B7280] mt-1">
             Supervision opérationnelle des équipements Hotspot, état de liaison et couverture des zones Wi-Fi.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link to="/admin/walled-garden">
-            <Button variant="outline" size="sm" className="border-amber-300 text-amber-800 hover:bg-amber-50">
-              <ShieldCheck className="w-4 h-4 mr-1.5" />
+            <Button variant="outline" size="sm" pill>
+              <ShieldCheck className="w-4 h-4 text-[#F07824]" />
               Wallet Garden
             </Button>
           </Link>
-          <Button variant="outline" size="sm" onClick={fetchRoutersAndZones} disabled={loading}>
-            <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          <RefreshButton onClick={fetchRoutersAndZones} loading={loading} />
           <Button
+            variant="primary"
             size="sm"
-            onClick={() => setIsCreateModalOpen(true)}
-            className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold"
+            pill
+            data-testid="open-router-onboarding-btn"
+            onClick={() => {
+              setOnboardingResumeRouter(null);
+              setIsOnboardingOpen(true);
+            }}
           >
-            <AddIcon className="w-4 h-4 mr-1.5" />
-            Nouveau Routeur
+            <AddIcon className="w-4 h-4" />
+            Ajouter un routeur
           </Button>
         </div>
       </div>
@@ -337,8 +340,8 @@ export function AdminRoutersPage(): React.JSX.Element {
       ) : (
         <div className="space-y-4">
           {/* Search bar & status tabs */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
-            <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-semibold">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-[20px] border border-surface-border shadow-bento">
+            <div className="inline-flex items-center gap-1 rounded-full border border-surface-border bg-surface-subtle p-1 overflow-x-auto text-xs font-semibold">
               {([
                 ['all', `Tous (${routers.length})`],
                 ['active_park', `Parc actif (${routers.filter((r) => r.status !== 'archived').length})`],
@@ -347,150 +350,208 @@ export function AdminRoutersPage(): React.JSX.Element {
                 <button
                   key={key}
                   onClick={() => setStatusFilter(key)}
-                  className={`px-3 py-1.5 rounded-lg transition-all ${
-                    statusFilter === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  className={`px-3.5 py-1.5 rounded-full transition-all cursor-pointer whitespace-nowrap ${
+                    statusFilter === key
+                      ? 'bg-brand-navy text-white shadow-navy'
+                      : 'text-ink-secondary hover:text-ink-primary'
                   }`}
                 >
                   {label}
                 </button>
               ))}
             </div>
-            <div className="relative w-full sm:w-72">
-              <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <Input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Rechercher nom, IP, modèle..."
-                className="pl-9 text-xs h-9"
-              />
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <SearchIcon className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Rechercher nom, IP, modèle..."
+                  className="pl-10 text-xs h-10 rounded-full bg-surface-subtle focus:bg-white"
+                />
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                pill
+                data-testid="toolbar-router-onboarding-btn"
+                onClick={() => {
+                  setOnboardingResumeRouter(null);
+                  setIsOnboardingOpen(true);
+                }}
+                className="shrink-0 whitespace-nowrap"
+              >
+                <AddIcon className="w-3.5 h-3.5" />
+                Assistant MikroTik
+              </Button>
             </div>
           </div>
 
           {/* Routers Grid */}
           {loading ? (
-            <div className="text-center py-12 text-slate-400">
-              <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
-              Chargement des routeurs...
+            <div className="text-center py-14 rounded-[20px] border border-surface-border bg-white shadow-bento text-ink-secondary">
+              <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2.5 text-brand-cobalt" />
+              <span className="text-xs font-semibold">Chargement des routeurs MikroTik...</span>
             </div>
           ) : filteredRouters.length === 0 ? (
-            <div className="text-center py-12 bg-white border border-slate-200 rounded-xl">
-              <RouterIcon className="w-10 h-10 mx-auto mb-2 text-slate-300" />
-              <p className="text-sm font-semibold text-slate-700">Aucun routeur MikroTik configuré</p>
-              <p className="text-xs text-slate-400 mt-1">
+            <div className="text-center py-14 bg-white border border-surface-border rounded-[20px] shadow-bento">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-brand-cobalt-soft text-brand-cobalt flex items-center justify-center mb-3">
+                <RouterIcon className="w-7 h-7" />
+              </div>
+              <p className="font-display text-base font-bold text-ink-primary">Aucun routeur MikroTik configuré</p>
+              <p className="text-xs text-ink-secondary mt-1 max-w-sm mx-auto">
                 Ajoutez un premier équipement MikroTik pour démarrer la synchronisation de vos coupons Hotspot.
               </p>
-              <div className="mt-4">
-                <Button size="sm" onClick={() => setIsCreateModalOpen(true)} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+              <div className="mt-5">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  pill
+                  onClick={() => {
+                    setOnboardingResumeRouter(null);
+                    setIsOnboardingOpen(true);
+                  }}
+                >
                   <AddIcon className="w-3.5 h-3.5 mr-1" />
                   Ajouter un routeur
                 </Button>
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
               {filteredRouters.map((router) => {
                 const isOnline = router.status === 'online';
                 const assignedZoneNames = (router.zoneIds || []).map((zid) => zoneMap.get(zid) || zid);
 
                 return (
-                  <Card key={router.id} className="p-5 bg-white border border-slate-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+                  <Card
+                    key={router.id}
+                    interactive
+                    className="p-5 flex flex-col justify-between"
+                  >
                     <div>
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold ${
-                            isOnline ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                          }`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
+                              isOnline
+                                ? 'bg-brand-cobalt-soft text-brand-cobalt border-brand-cobalt-border/60'
+                                : 'bg-surface-muted text-ink-secondary border-surface-border'
+                            }`}
+                          >
                             <RouterIcon className="w-5 h-5" />
                           </div>
-                          <div>
-                            <h3 className="text-sm font-bold text-slate-900">{router.name}</h3>
-                            <span className="text-[11px] font-mono text-slate-400">
-                              {router.ipAddress} {router.apiPort ? `:${router.apiPort}` : ''}
+                          <div className="min-w-0">
+                            <h3 className="font-display text-sm font-extrabold text-ink-primary truncate">
+                              {router.name}
+                            </h3>
+                            <span className="inline-flex items-center mt-0.5 rounded-md bg-surface-subtle border border-surface-border px-1.5 py-0.5 text-[11px] font-mono text-ink-secondary">
+                              {router.ipAddress}
+                              {router.apiPort ? `:${router.apiPort}` : ''}
                             </span>
                           </div>
                         </div>
                         <Badge
+                          dot
                           variant={
                             isOnline
                               ? 'success'
                               : router.status === 'archived'
-                              ? 'warning'
-                              : router.status === 'offline'
-                              ? 'outline'
-                              : 'error'
+                                ? 'warning'
+                                : router.status === 'offline'
+                                  ? 'outline'
+                                  : 'error'
                           }
                         >
                           {router.status === 'archived' ? 'Archivé' : router.status}
                         </Badge>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
+                      <div className="mt-4 pt-3.5 border-t border-surface-border/75 space-y-2 text-xs text-ink-secondary">
                         <div className="flex justify-between">
-                          <span className="text-slate-400">RouterOS :</span>
-                          <span className="font-semibold text-slate-800">{router.rosVersion.toUpperCase()}</span>
+                          <span className="text-ink-muted">RouterOS</span>
+                          <span className="font-semibold text-ink-primary">{router.rosVersion.toUpperCase()}</span>
                         </div>
                         {router.model && (
                           <div className="flex justify-between">
-                            <span className="text-slate-400">Modèle :</span>
-                            <span className="font-semibold text-slate-800">{router.model}</span>
+                            <span className="text-ink-muted">Modèle</span>
+                            <span className="font-semibold text-ink-primary">{router.model}</span>
                           </div>
                         )}
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Zones rattachées :</span>
-                          <span className="font-semibold text-slate-800">
+                        <div className="flex justify-between gap-2">
+                          <span className="text-ink-muted shrink-0">Zones rattachées</span>
+                          <span className="font-semibold text-ink-primary text-right truncate">
                             {assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : 'Aucune'}
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Dernier contact :</span>
-                          <span className="font-mono text-[11px] text-slate-500">
+                          <span className="text-ink-muted">Dernier contact</span>
+                          <span className="font-mono text-[11px] text-ink-secondary">
                             {router.lastSeenAt ? new Date(router.lastSeenAt).toLocaleString('fr-FR') : 'Inconnu'}
                           </span>
                         </div>
 
                         {/* Section Parcours d'achat (Mission 05.20-D) */}
-                        <div className="mt-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <ShoppingCart className="w-4 h-4 text-amber-500" />
-                            <div>
-                              <span className="text-[11px] font-bold text-slate-800 block">Parcours d'achat</span>
-                              <span className="text-[10px] text-slate-500">
+                        <div className="mt-3 p-3 rounded-2xl bg-surface-subtle border border-surface-border flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-cobalt-soft text-brand-cobalt">
+                              <ShoppingCart className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <span className="text-[11px] font-bold text-ink-primary block">Parcours d&apos;achat</span>
+                              <span className="text-[10px] text-ink-secondary block truncate">
                                 {readinessMap[router.id]
                                   ? `${readinessMap[router.id].summary.presentCount} / ${readinessMap[router.id].summary.totalRequired} règles autorisées`
                                   : 'Non vérifié'}
                               </span>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 shrink-0">
                             {readinessMap[router.id] && (
                               <Badge
                                 variant={
                                   readinessMap[router.id].status === 'ready'
                                     ? 'success'
                                     : readinessMap[router.id].status === 'incomplete'
-                                    ? 'warning'
-                                    : 'error'
+                                      ? 'warning'
+                                      : 'error'
                                 }
                                 size="sm"
                               >
                                 {readinessMap[router.id].statusLabel}
                               </Badge>
                             )}
-                            <Button
-                              size="sm"
-                              variant="ghost"
+                            <button
+                              type="button"
                               disabled={router.status === 'archived'}
                               onClick={() => openPurchaseJourneyModal(router)}
-                              className="text-[11px] h-7 px-2 font-bold text-amber-600 hover:text-amber-700 hover:bg-amber-100/60"
+                              className="text-[11px] px-2.5 py-1 rounded-full font-bold text-brand-cobalt bg-white border border-brand-cobalt-border/70 hover:bg-brand-cobalt hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
                             >
                               Contrôler
-                            </Button>
+                            </button>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col gap-2">
+                    <div className="mt-4 pt-3.5 border-t border-surface-border/75 flex flex-col gap-2">
+                      {router.status !== 'archived' &&
+                        router.onboardingStatus &&
+                        router.onboardingStatus !== 'operational' && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => {
+                              setOnboardingResumeRouter(router);
+                              setIsOnboardingOpen(true);
+                            }}
+                            data-testid={`resume-onboarding-btn-${router.id}`}
+                            className="w-full justify-center text-xs"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />
+                            Reprendre l&apos;installation
+                          </Button>
+                        )}
                       <div className="flex items-center gap-2">
                         <Button
                           size="sm"
@@ -504,10 +565,10 @@ export function AdminRoutersPage(): React.JSX.Element {
                         </Button>
                         <Button
                           size="sm"
-                          variant="outline"
+                          variant="secondary"
                           onClick={() => handleTestConnection(router.id)}
                           disabled={testingRouterId === router.id || router.status === 'archived'}
-                          className="text-xs flex-1 justify-center border-yellow-300 hover:bg-yellow-50"
+                          className="text-xs flex-1 justify-center"
                         >
                           <RefreshIcon className={`w-3.5 h-3.5 mr-1 ${testingRouterId === router.id ? 'animate-spin' : ''}`} />
                           {testingRouterId === router.id ? 'Test...' : 'Tester liaison'}
@@ -517,9 +578,9 @@ export function AdminRoutersPage(): React.JSX.Element {
                       <div className="flex items-center gap-2">
                         <Link
                           to={`/admin/routers/${router.id}/monitor`}
-                          className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors flex-1"
+                          className="inline-flex items-center justify-center px-3.5 py-2 text-xs font-semibold rounded-xl bg-brand-navy hover:bg-brand-navy-elevated text-white shadow-sm transition-colors flex-1"
                         >
-                          <Activity className="w-3.5 h-3.5 mr-1.5" />
+                          <Activity className="w-3.5 h-3.5 mr-1.5 text-[#FFC247]" />
                           Tableau de bord
                         </Link>
                         {isSuperAdmin && (
@@ -527,7 +588,7 @@ export function AdminRoutersPage(): React.JSX.Element {
                             size="sm"
                             variant="outline"
                             onClick={() => setLifecycleRouter(router)}
-                            className="text-xs border-amber-300 text-amber-800 hover:bg-amber-50 shrink-0"
+                            className="text-xs border-surface-border text-ink-secondary hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 shrink-0"
                             title="Retirer, archiver ou supprimer ce routeur"
                           >
                             <Layers className="w-3.5 h-3.5 mr-1" />
@@ -541,13 +602,13 @@ export function AdminRoutersPage(): React.JSX.Element {
                           <Link
                             to={`/admin/online-tickets/${router.id}`}
                             data-testid={`configure-online-tickets-link-${router.id}`}
-                            className="w-full inline-flex items-center justify-between px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100 transition-colors"
+                            className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-semibold rounded-xl border border-brand-cobalt-border/80 bg-brand-cobalt-soft/60 text-brand-navy hover:bg-brand-cobalt-soft transition-colors"
                           >
                             <span className="inline-flex items-center gap-1.5">
-                              <Ticket className="w-3.5 h-3.5 text-amber-700" />
+                              <Ticket className="w-3.5 h-3.5 text-brand-cobalt" />
                               <span>Tickets en ligne</span>
                             </span>
-                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/90 text-amber-900 border border-amber-200">
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white text-brand-cobalt border border-brand-cobalt-border/60">
                               {router.onlineTicketConfig?.voucherMode === 'up'
                                 ? 'User + Pass'
                                 : 'Voucher'}
@@ -560,9 +621,9 @@ export function AdminRoutersPage(): React.JSX.Element {
                             disabled={router.status === 'archived'}
                             onClick={() => setWalledGardenModalRouter(router)}
                             data-testid={`configure-walled-garden-btn-${router.id}`}
-                            className="w-full justify-center text-xs font-bold border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100"
+                            className="w-full justify-center text-xs font-bold border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/80"
                           >
-                            <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-emerald-700" />
+                            <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
                             Configurer Wallet Garden
                           </Button>
                         </div>
@@ -576,11 +637,33 @@ export function AdminRoutersPage(): React.JSX.Element {
         </div>
       )}
 
-      {/* Modal Créer Routeur */}
+      {/* Assistant d'onboarding automatique Miksalink (6 étapes) */}
+      <RouterOnboardingWizardModal
+        isOpen={isOnboardingOpen}
+        onClose={() => {
+          setIsOnboardingOpen(false);
+          setOnboardingResumeRouter(null);
+        }}
+        zones={zones}
+        resumeRouter={onboardingResumeRouter}
+        onRouterChanged={() => {
+          fetchRoutersAndZones();
+        }}
+        onCompleted={(connectedRouter) => {
+          setFeedback({
+            type: 'success',
+            message: `Votre routeur "${connectedRouter.name}" est connecté à Miksalink.`,
+          });
+          fetchRoutersAndZones();
+        }}
+        onOpenManualModal={() => setIsCreateModalOpen(true)}
+      />
+
+      {/* Modal Créer Routeur (Mode manuel avancé) */}
       <Modal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
-        title="Ajouter un Routeur MikroTik"
+        title="Ajouter un Routeur MikroTik (Mode manuel avancé)"
         description="Enregistrez un équipement RouterOS pour l'export automatique des profils Hotspot."
       >
         <form onSubmit={handleCreateRouter} className="space-y-4 pt-2">
@@ -655,7 +738,7 @@ export function AdminRoutersPage(): React.JSX.Element {
               <select
                 value={createForm.rosVersion}
                 onChange={(e) => setCreateForm({ ...createForm, rosVersion: e.target.value as 'v6' | 'v7' })}
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
               >
                 <option value="v7">RouterOS v7 (Recommandé)</option>
                 <option value="v6">RouterOS v6 (Legacy)</option>
@@ -693,7 +776,7 @@ export function AdminRoutersPage(): React.JSX.Element {
                           setCreateForm({ ...createForm, zoneIds: createForm.zoneIds.filter((id) => id !== zone.id) });
                         }
                       }}
-                      className="rounded text-yellow-500 focus:ring-yellow-400"
+                      className="rounded text-brand-cobalt focus:ring-brand-cobalt/30"
                     />
                     <span className="font-semibold text-slate-800">{zone.name}</span>
                   </label>
@@ -706,7 +789,7 @@ export function AdminRoutersPage(): React.JSX.Element {
             <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
               Annuler
             </Button>
-            <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+            <Button type="submit" disabled={actionLoading} className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm">
               {actionLoading ? 'Enregistrement...' : 'Enregistrer le routeur'}
             </Button>
           </div>
@@ -764,7 +847,7 @@ export function AdminRoutersPage(): React.JSX.Element {
               <select
                 value={editForm.status}
                 onChange={(e) => setEditForm({ ...editForm, status: e.target.value as any })}
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
               >
                 <option value="online">En ligne (Online)</option>
                 <option value="offline">Hors ligne (Offline)</option>
@@ -803,7 +886,7 @@ export function AdminRoutersPage(): React.JSX.Element {
                           setEditForm({ ...editForm, zoneIds: editForm.zoneIds.filter((id) => id !== zone.id) });
                         }
                       }}
-                      className="rounded text-yellow-500 focus:ring-yellow-400"
+                      className="rounded text-brand-cobalt focus:ring-brand-cobalt/30"
                     />
                     <span className="font-semibold text-slate-800">{zone.name}</span>
                   </label>
@@ -816,7 +899,7 @@ export function AdminRoutersPage(): React.JSX.Element {
             <Button type="button" variant="outline" onClick={() => setIsEditModalOpen(false)}>
               Annuler
             </Button>
-            <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+            <Button type="submit" disabled={actionLoading} className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm">
               {actionLoading ? 'Mise à jour...' : 'Sauvegarder les modifications'}
             </Button>
           </div>
@@ -827,15 +910,72 @@ export function AdminRoutersPage(): React.JSX.Element {
       <Modal
         isOpen={Boolean(purchaseJourneyModalRouter)}
         onClose={() => setPurchaseJourneyModalRouter(null)}
+        size="lg"
         title={`Parcours d'Achat — ${purchaseJourneyModalRouter?.name || 'Routeur MikroTik'}`}
         description="Contrôle en direct de l'accès des clients Wi-Fi non connectés à la vente de forfaits."
+        footer={
+          <div className="w-full flex flex-wrap items-center justify-between gap-3">
+            {purchaseJourneyModalRouter ? (
+              <Link
+                to={`/admin/walled-garden/${purchaseJourneyModalRouter.id}`}
+                onClick={() => setPurchaseJourneyModalRouter(null)}
+                className="text-xs font-semibold text-[#F07824] hover:text-[#DC6514] transition-colors"
+              >
+                Ouvrir la console Walled Garden complète
+              </Link>
+            ) : (
+              <span className="text-[11px] text-[#9CA3AF]">
+                Diagnostic sécurisé via relais mTLS
+              </span>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                pill
+                onClick={() => setPurchaseJourneyModalRouter(null)}
+              >
+                Fermer
+              </Button>
+              {purchaseJourneyModalRouter && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  pill
+                  onClick={() => handleCheckReadiness(purchaseJourneyModalRouter.id)}
+                  disabled={readinessLoading || syncingWalledGarden}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${readinessLoading ? 'animate-spin' : ''}`} />
+                  <span>{readinessLoading ? 'Contrôle...' : 'Vérifier'}</span>
+                </Button>
+              )}
+              {purchaseJourneyModalRouter && readinessData?.canSync && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  pill
+                  onClick={() => handleSyncWalledGardenFromModal(purchaseJourneyModalRouter.id)}
+                  disabled={syncingWalledGarden || readinessLoading}
+                >
+                  <ShieldCheck className={`w-3.5 h-3.5 ${syncingWalledGarden ? 'animate-spin' : ''}`} />
+                  <span>{syncingWalledGarden ? 'Synchronisation...' : 'Configurer automatiquement'}</span>
+                </Button>
+              )}
+            </div>
+          </div>
+        }
       >
-        <div className="space-y-5">
+        <div className="space-y-4">
           {readinessLoading && !readinessData ? (
             <div className="py-12 text-center">
-              <RefreshCw className="w-8 h-8 text-amber-500 animate-spin mx-auto mb-3" />
-              <p className="text-sm font-bold text-slate-800">Interrogation du Walled Garden en direct...</p>
-              <p className="text-xs text-slate-400 mt-1">
+              <RefreshCw className="w-8 h-8 text-[#F07824] animate-spin mx-auto mb-3" />
+              <p className="font-display text-sm font-semibold text-[#171717]">
+                Interrogation du Walled Garden en direct...
+              </p>
+              <p className="text-xs text-[#6B7280] mt-1">
                 Lecture sécurisée des règles du routeur via le Gateway Hub sans modification.
               </p>
             </div>
@@ -843,31 +983,31 @@ export function AdminRoutersPage(): React.JSX.Element {
             <>
               {/* Carte statut principal */}
               <div
-                className={`p-4 rounded-xl border flex items-start gap-3.5 ${
+                className={`p-4 rounded-[18px] border flex items-start gap-3.5 ${
                   readinessData.status === 'ready'
-                    ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+                    ? 'bg-[#ECFDF3]/85 border-emerald-200 text-emerald-950'
                     : readinessData.status === 'incomplete'
-                    ? 'bg-amber-50/70 border-amber-200 text-amber-950'
-                    : 'bg-rose-50/70 border-rose-200 text-rose-950'
+                    ? 'bg-[#FFF9E8] border-[#FDE097] text-[#8A5B00]'
+                    : 'bg-rose-50 border-rose-200 text-rose-950'
                 }`}
               >
-                <div className="mt-0.5">
+                <div className="mt-0.5 shrink-0">
                   {readinessData.status === 'ready' ? (
-                    <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+                    <CheckCircle2 className="w-5 h-5 text-[#15803D]" />
                   ) : readinessData.status === 'incomplete' ? (
-                    <AlertTriangle className="w-6 h-6 text-amber-600" />
+                    <AlertTriangle className="w-5 h-5 text-[#8A5B00]" />
                   ) : (
-                    <XCircle className="w-6 h-6 text-rose-600" />
+                    <XCircle className="w-5 h-5 text-rose-600" />
                   )}
                 </div>
                 <div className="flex-1">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-bold">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-display text-[14px] font-semibold">
                       {readinessData.status === 'ready'
-                        ? 'Point d\'accès prêt pour la vente'
+                        ? "Point d'accès prêt pour la vente"
                         : readinessData.status === 'incomplete'
-                        ? 'Configuration du parcours d\'achat à finaliser'
-                        : 'Accès au parcours d\'achat bloqué'}
+                        ? "Configuration du parcours d'achat à finaliser"
+                        : "Accès au parcours d'achat bloqué"}
                     </h4>
                     <Badge
                       variant={
@@ -882,49 +1022,49 @@ export function AdminRoutersPage(): React.JSX.Element {
                       {readinessData.statusLabel}
                     </Badge>
                   </div>
-                  <p className="text-xs mt-1.5 leading-relaxed font-medium opacity-90">
+                  <p className="text-xs mt-1 leading-relaxed opacity-90">
                     {readinessData.humanExplanation}
                   </p>
                 </div>
               </div>
 
               {/* Synthèse chiffrée */}
-              <div className="grid grid-cols-4 gap-2 text-center">
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/60">
-                  <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Requises</span>
-                  <span className="text-lg font-bold text-slate-800">{readinessData.summary.totalRequired}</span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                <div className="p-3 rounded-[16px] bg-[#F5F6F8] border border-[#E8EAED]">
+                  <span className="text-[10px] text-[#6B7280] font-semibold block uppercase tracking-wider">Requises</span>
+                  <span className="font-display text-lg font-bold text-[#171717] tabular-nums">{readinessData.summary.totalRequired}</span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200/60">
-                  <span className="text-[10px] text-emerald-600 font-semibold block uppercase tracking-wider">Autorisées</span>
-                  <span className="text-lg font-bold text-emerald-700">{readinessData.summary.presentCount}</span>
+                <div className="p-3 rounded-[16px] bg-[#ECFDF3]/80 border border-emerald-200/80">
+                  <span className="text-[10px] text-[#15803D] font-semibold block uppercase tracking-wider">Autorisées</span>
+                  <span className="font-display text-lg font-bold text-[#15803D] tabular-nums">{readinessData.summary.presentCount}</span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-amber-50/50 border border-amber-200/60">
-                  <span className="text-[10px] text-amber-600 font-semibold block uppercase tracking-wider">Manquantes</span>
-                  <span className="text-lg font-bold text-amber-700">{readinessData.summary.missingCount}</span>
+                <div className="p-3 rounded-[16px] bg-[#FFF9E8] border border-[#FDE097]">
+                  <span className="text-[10px] text-[#8A5B00] font-semibold block uppercase tracking-wider">Manquantes</span>
+                  <span className="font-display text-lg font-bold text-[#8A5B00] tabular-nums">{readinessData.summary.missingCount}</span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-rose-50/50 border border-rose-200/60">
-                  <span className="text-[10px] text-rose-600 font-semibold block uppercase tracking-wider">Conflits</span>
-                  <span className="text-lg font-bold text-rose-700">{readinessData.summary.conflictCount}</span>
+                <div className="p-3 rounded-[16px] bg-rose-50 border border-rose-200/80">
+                  <span className="text-[10px] text-rose-700 font-semibold block uppercase tracking-wider">Conflits</span>
+                  <span className="font-display text-lg font-bold text-rose-700 tabular-nums">{readinessData.summary.conflictCount}</span>
                 </div>
               </div>
 
               {/* Détail des destinations */}
               <div>
-                <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
+                <h5 className="text-[11px] font-semibold text-[#52525B] uppercase tracking-[0.07em] mb-2 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#F07824]" />
                   Destinations indispensables au parcours d&apos;achat
                 </h5>
-                <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden bg-white text-xs">
+                <div className="border border-[#E8EAED] rounded-[18px] divide-y divide-[#F1F2F4] overflow-hidden bg-white text-xs">
                   {readinessData.details.map((item, idx) => (
-                    <div key={idx} className="p-3 flex items-center justify-between hover:bg-slate-50/50">
+                    <div key={idx} className="p-3 flex items-center justify-between gap-2 hover:bg-[#FAFAFB] transition-colors">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-800">{item.categoryLabel}</span>
-                          <span className="font-mono text-[11px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[#171717]">{item.categoryLabel}</span>
+                          <span className="font-mono text-[11px] text-[#52525B] bg-[#F5F6F8] px-2 py-0.5 rounded-full">
                             {item.host}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5">{item.description}</p>
+                        <p className="text-[11px] text-[#6B7280] mt-0.5">{item.description}</p>
                       </div>
                       <Badge
                         variant={
@@ -948,19 +1088,19 @@ export function AdminRoutersPage(): React.JSX.Element {
               {/* Incohérences et alertes éventuelles */}
               {readinessData.detectedIssues.length > 0 && (
                 <div className="space-y-2">
-                  <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-amber-500" />
+                  <h5 className="text-[11px] font-semibold text-[#52525B] uppercase tracking-[0.07em] flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5 text-[#F07824]" />
                     Points d&apos;attention détectés
                   </h5>
                   {readinessData.detectedIssues.map((issue, idx) => (
                     <div
                       key={idx}
-                      className={`p-3 rounded-lg border text-xs ${
+                      className={`p-3.5 rounded-[14px] border text-xs ${
                         issue.severity === 'error'
                           ? 'bg-rose-50 border-rose-200 text-rose-900'
                           : issue.severity === 'warning'
-                          ? 'bg-amber-50 border-amber-200 text-amber-900'
-                          : 'bg-blue-50 border-blue-200 text-blue-900'
+                          ? 'bg-[#FFF9E8] border-[#FDE097] text-[#8A5B00]'
+                          : 'bg-[#FFF4EB] border-[#FBC9A2] text-[#171717]'
                       }`}
                     >
                       <p className="font-semibold">{issue.message}</p>
@@ -971,16 +1111,16 @@ export function AdminRoutersPage(): React.JSX.Element {
               )}
 
               {/* État de synchronisation */}
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center justify-between">
+              <div className="p-3.5 rounded-[16px] bg-[#F5F6F8] border border-[#E8EAED] text-xs text-[#52525B] flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="font-bold text-slate-800 block">
+                  <span className="font-semibold text-[#171717] block">
                     {readinessData.canSync
                       ? 'Synchronisation possible'
                       : readinessData.status === 'ready'
                       ? 'Équipement conforme'
                       : 'Synchronisation bloquée'}
                   </span>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-[#6B7280]">
                     {readinessData.canSync
                       ? 'Les autorisations manquantes pourront être ajoutées sans modifier vos autres règles.'
                       : readinessData.status === 'ready'
@@ -988,66 +1128,16 @@ export function AdminRoutersPage(): React.JSX.Element {
                       : 'Résolvez les conflits ou reconnectez le routeur avant de synchroniser.'}
                   </span>
                 </div>
-                <span className="text-[10px] font-mono text-slate-400">
+                <span className="text-[10.5px] font-mono text-[#9CA3AF]">
                   Contrôlé le {new Date(readinessData.checkedAt).toLocaleTimeString('fr-FR')}
                 </span>
               </div>
             </>
           ) : (
-            <div className="py-8 text-center text-slate-400 text-xs">
-              Aucune donnée disponible. Cliquez sur &quot;Vérifier maintenant&quot;.
+            <div className="py-8 text-center text-[#9CA3AF] text-xs">
+              Aucune donnée disponible. Cliquez sur &quot;Vérifier&quot;.
             </div>
           )}
-
-          {/* Boutons d'action */}
-          <div className="pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
-            {purchaseJourneyModalRouter ? (
-              <Link
-                to={`/admin/walled-garden/${purchaseJourneyModalRouter.id}`}
-                onClick={() => setPurchaseJourneyModalRouter(null)}
-                className="text-xs font-semibold text-amber-700 hover:text-amber-900 underline"
-              >
-                Ouvrir la console Walled Garden complète
-              </Link>
-            ) : (
-              <span className="text-[11px] text-slate-400">
-                Diagnostic sécurisé via relais mTLS
-              </span>
-            )}
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setPurchaseJourneyModalRouter(null)}
-                className="text-xs"
-              >
-                Fermer
-              </Button>
-              {purchaseJourneyModalRouter && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleCheckReadiness(purchaseJourneyModalRouter.id)}
-                  disabled={readinessLoading || syncingWalledGarden}
-                  className="text-xs"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${readinessLoading ? 'animate-spin' : ''}`} />
-                  {readinessLoading ? 'Contrôle...' : 'Vérifier'}
-                </Button>
-              )}
-              {purchaseJourneyModalRouter && readinessData?.canSync && (
-                <Button
-                  type="button"
-                  onClick={() => handleSyncWalledGardenFromModal(purchaseJourneyModalRouter.id)}
-                  disabled={syncingWalledGarden || readinessLoading}
-                  className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
-                >
-                  <ShieldCheck className={`w-3.5 h-3.5 mr-1.5 ${syncingWalledGarden ? 'animate-spin' : ''}`} />
-                  {syncingWalledGarden ? 'Synchronisation...' : 'Configurer automatiquement'}
-                </Button>
-              )}
-            </div>
-          </div>
         </div>
       </Modal>
 

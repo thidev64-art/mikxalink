@@ -205,21 +205,25 @@ export interface RouterOnlineTicketConfigResponse {
 export function resolveEffectiveOnlineTicketConfig(
   config?: RouterOnlineTicketConfig | null
 ): RouterOnlineTicketConfig {
-  return {
+  const base: RouterOnlineTicketConfig = {
     voucherMode: config?.voucherMode === 'up' ? 'up' : 'vc',
     codeLength:
       typeof config?.codeLength === 'number' &&
       Number.isInteger(config.codeLength) &&
       config.codeLength >= 4 &&
-      config.codeLength <= 12
+      config.codeLength <= 16
         ? config.codeLength
         : DEFAULT_ROUTER_ONLINE_TICKET_CONFIG.codeLength,
     ticketPrefix:
       typeof config?.ticketPrefix === 'string'
-        ? config.ticketPrefix.trim().toUpperCase()
+        ? config.ticketPrefix.trim()
         : DEFAULT_ROUTER_ONLINE_TICKET_CONFIG.ticketPrefix,
     hotspotLoginUrl: config?.hotspotLoginUrl ?? null,
   };
+  if (config?.codeCharset) {
+    base.codeCharset = config.codeCharset;
+  }
+  return base;
 }
 
 export interface RouterHotspotMonitoringResponse {
@@ -666,6 +670,7 @@ export class RouterService {
     const nextConfig: RouterOnlineTicketConfig = {
       voucherMode: validated.voucherMode,
       codeLength: validated.codeLength,
+      ...(validated.codeCharset ? { codeCharset: validated.codeCharset } : {}),
       ticketPrefix: validated.ticketPrefix,
       hotspotLoginUrl: validated.hotspotLoginUrl ?? null,
     };

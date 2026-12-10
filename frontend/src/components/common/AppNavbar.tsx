@@ -1,47 +1,103 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { useAuthUser } from '@/hooks/useAuthUser';
 import { useApiHealth } from '@/hooks/useApiHealth';
 import { useNotifications } from '@/hooks/useNotifications';
+import { useAnimatedUnmount } from '@/hooks/useAnimatedUnmount';
 import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
-import { StatusIndicator } from '@/components/ui/StatusIndicator';
 import { Dropdown } from '@/components/ui/Dropdown';
+import { NotificationItemCard } from '@/components/ui/NotificationItem';
 import {
   MenuIcon,
   CloseIcon,
   NotificationIcon,
-  NetworkOnlineIcon,
 } from '@/components/icons';
+import { MikxaLinkLogo } from '@/components/brand/MikxaLinkLogo';
 import {
   LogOut,
   ArrowRightLeft,
   User as UserIcon,
   Check,
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  Info,
+  ChevronDown,
+  Search,
 } from 'lucide-react';
+import type { UserRole } from '@/types/auth';
+import { cn } from '@/lib/utils';
 
 export interface AppNavbarProps {
+  role?: UserRole;
   onToggleSidebar?: () => void;
   isSidebarOpen?: boolean;
   breadcrumbs?: Array<{ label: string; href?: string }>;
   title?: string;
 }
 
+interface TopNavItem {
+  label: string;
+  href: string;
+}
+
+const ADMIN_TOP_NAV: TopNavItem[] = [
+  { label: "Vue d'ensemble", href: '/admin/dashboard' },
+  { label: 'Ventes', href: '/admin/sales' },
+  { label: 'Lots', href: '/admin/batches' },
+  { label: 'Tickets', href: '/admin/tickets' },
+  { label: 'Routeurs', href: '/admin/routers' },
+  { label: 'Finances', href: '/admin/accounting' },
+];
+
+const SUPER_ADMIN_TOP_NAV: TopNavItem[] = [
+  { label: 'Santé', href: '/super-admin/dashboard' },
+  { label: 'API', href: '/super-admin/api-endpoints' },
+  { label: 'Services', href: '/super-admin/services' },
+  { label: 'Sécurité', href: '/super-admin/security' },
+  { label: 'Logs', href: '/super-admin/logs' },
+  { label: 'Paramètres', href: '/super-admin/settings' },
+];
+
+const VENDOR_TOP_NAV: TopNavItem[] = [
+  { label: 'Accueil', href: '/vendor/dashboard' },
+  { label: 'Mes Tickets', href: '/vendor/tickets' },
+  { label: 'Mes Lots', href: '/vendor/batches' },
+  { label: 'Point de vente', href: '/vendor/points-of-sale' },
+  { label: 'Commissions', href: '/vendor/commissions' },
+];
+
+/**
+ * Barre supérieure flottante Finexy (`e691f8a6`) :
+ * - Flotte directement sur la toile gris clair `#F1F2F4`
+ * - Gauche : Logo circulaire Orange `#F07824` + wordmark Noir `#171717`
+ * - Centre : Pilule blanche flottante avec onglet actif Noir `#171717`
+ * - Droite : Pilule blanche d'utilitaires (statut API, cloche notifications) + Pilule profil utilisateur
+ */
 export function AppNavbar({
+  role,
   onToggleSidebar,
   isSidebarOpen,
-  title,
 }: AppNavbarProps): React.JSX.Element {
   const navigate = useNavigate();
-  const { user, isSuperAdmin, role, signOut, isSignedIn } = useAuthUser();
-  const { status: healthStatus } = useApiHealth(30000);
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications(60000);
+  const { user, isSuperAdmin, role: authRole, signOut, isSignedIn } = useAuthUser();
+  const { status: healthStatus } = useApiHealth(60000);
+  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications(180_000);
   const [isNotifOpen, setIsNotifOpen] = useState<boolean>(false);
+  const { shouldRender: shouldRenderNotif, isVisible: isNotifVisible } = useAnimatedUnmount(isNotifOpen, 200);
   const notifRef = useRef<HTMLDivElement>(null);
+
+  const effectiveSpace = role || authRole;
+  const topNavItems =
+    effectiveSpace === 'super_admin'
+      ? SUPER_ADMIN_TOP_NAV
+      : effectiveSpace === 'vendor'
+        ? VENDOR_TOP_NAV
+        : ADMIN_TOP_NAV;
+
+  const homePath =
+    effectiveSpace === 'super_admin'
+      ? '/super-admin/dashboard'
+      : effectiveSpace === 'vendor'
+        ? '/vendor/dashboard'
+        : '/admin/dashboard';
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -49,32 +105,21 @@ export function AppNavbar({
         setIsNotifOpen(false);
       }
     }
+    function handleEsc(event: KeyboardEvent) {
+      if (event.key === 'Escape') setIsNotifOpen(false);
+    }
     if (isNotifOpen) {
       document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleEsc);
     }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
   }, [isNotifOpen]);
 
-  const getApiIndicator = () => {
-    switch (healthStatus) {
-      case 'online':
-        return <StatusIndicator status="online" label="API Opérationnelle" ping size="sm" />;
-      case 'offline':
-        return <StatusIndicator status="offline" label="API Déconnectée" size="sm" />;
-      default:
-        return <StatusIndicator status="pending" label="Test API..." ping size="sm" />;
-    }
-  };
-
-  const getRoleBadge = () => {
-    if (role === 'super_admin') {
-      return <Badge variant="yellow" size="sm">Super Admin</Badge>;
-    }
-    if (role === 'vendor') {
-      return <Badge variant="black" size="sm">Vendeur</Badge>;
-    }
-    return <Badge variant="outline" size="sm">Admin Ops</Badge>;
-  };
+  const roleBadgeLabel =
+    authRole === 'super_admin' ? 'Super Admin' : authRole === 'vendor' ? 'Vendeur' : 'Admin Ops';
 
   const profileMenuItems = [
     {
@@ -88,14 +133,26 @@ export function AppNavbar({
           {
             id: 'switch-space',
             label: window.location.pathname.startsWith('/super-admin')
-              ? 'Basculer vers Espace Commercial (Admin)'
-              : 'Basculer vers Espace Technique (Super Admin)',
+              ? 'Basculer vers Espace Commercial'
+              : 'Basculer vers Console Technique',
             icon: ArrowRightLeft,
             onClick: () => {
-              window.location.href = window.location.pathname.startsWith('/super-admin')
-                ? '/admin/dashboard'
-                : '/super-admin/dashboard';
+              navigate(
+                window.location.pathname.startsWith('/super-admin')
+                  ? '/admin/dashboard'
+                  : '/super-admin/dashboard'
+              );
             },
+          },
+        ]
+      : []),
+    ...(authRole === 'vendor'
+      ? [
+          {
+            id: 'vendor-profile',
+            label: 'Mon Profil Vendeur',
+            icon: UserIcon,
+            onClick: () => navigate('/vendor/profile'),
           },
         ]
       : []),
@@ -114,192 +171,207 @@ export function AppNavbar({
   ];
 
   return (
-    <header className="h-16 shrink-0 border-b border-tikwifi-gray-border bg-white flex items-center justify-between px-4 sm:px-6 z-20">
-      {/* Côté gauche : Bascule mobile & Titre contextuel */}
-      <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+    <header className="no-print h-[72px] shrink-0 bg-[#E4E7EC] flex items-center justify-between gap-3 px-4 sm:px-5 lg:px-5 z-30">
+      {/* Îlot Gauche : Hamburger mobile + Logo Finexy Orange & Noir */}
+      <div className="flex items-center gap-3 shrink-0">
         {onToggleSidebar && (
           <button
+            type="button"
             onClick={onToggleSidebar}
-            className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 lg:hidden focus:outline-none shrink-0"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#E8EAED] bg-white text-[#171717] hover:bg-[#F5F6F8] lg:hidden focus:outline-none shrink-0 cursor-pointer transition-colors"
             aria-label="Ouvrir le menu de navigation"
           >
             {isSidebarOpen ? <CloseIcon className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
           </button>
         )}
 
-        {/* Logo mobile uniquement */}
-        <div className="flex items-center gap-2 lg:hidden shrink-0">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400 text-neutral-950 font-bold">
-            <NetworkOnlineIcon className="h-4 w-4" />
-          </div>
-          <span className="font-bold text-neutral-900 text-sm">TikWiFi</span>
-        </div>
-
-        {/* Titre contextuel de l'espace */}
-        {title && (
-          <div className="hidden sm:block truncate">
-            <h2 className="text-sm font-bold text-neutral-900 truncate">{title}</h2>
-          </div>
-        )}
+        <Link to={homePath} className="flex items-center group focus:outline-none">
+          <MikxaLinkLogo size="md" theme="light" />
+        </Link>
       </div>
 
-      {/* Côté droit : Statut API, Cloche notifications, Profil & Déconnexion */}
-      <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-        {/* Indicateur de santé API en temps réel */}
-        <div className="hidden md:flex items-center gap-2 rounded-full border border-tikwifi-gray-border bg-neutral-50/80 px-3 py-1">
-          {getApiIndicator()}
-        </div>
-
-        {/* Notifications */}
-        <div className="relative" ref={notifRef}>
-          <button
-            onClick={() => setIsNotifOpen(!isNotifOpen)}
-            className="relative rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 focus:outline-none transition-colors"
-            aria-label="Notifications"
+      {/* Îlot Central : Pilule blanche de navigation principale (exact Finexy) */}
+      <nav
+        aria-label="Navigation principale"
+        className="hidden lg:flex items-center gap-0.5 xl:gap-1 rounded-full bg-white p-1.5 border border-[#E8EAED] shadow-2xs"
+      >
+        {topNavItems.map((item) => (
+          <NavLink
+            key={item.href}
+            to={item.href}
+            className={({ isActive }) =>
+              cn(
+                'px-3 xl:px-4 py-1.5 rounded-full text-[12.5px] xl:text-[13px] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] whitespace-nowrap',
+                isActive
+                  ? 'bg-[#171717] text-white font-semibold shadow-[0_4px_12px_-4px_rgba(23,23,23,0.4)]'
+                  : 'text-[#52525B] font-medium hover:text-[#171717] hover:bg-[#F5F6F8]'
+              )
+            }
           >
-            <NotificationIcon className="h-5 w-5" />
-            {unreadCount > 0 ? (
-              <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-500 px-1 text-[11px] font-black text-slate-950 ring-2 ring-white">
-                {unreadCount > 9 ? '9+' : unreadCount}
-              </span>
-            ) : null}
-          </button>
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
 
-          {isNotifOpen && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden animate-in fade-in">
-              <div className="p-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">Notifications</span>
+      {/* Îlots Droite : Pilule Utilitaires + Pilule Profil Utilisateur */}
+      <div className="flex items-center gap-2.5 shrink-0">
+        {/* Pilule Utilitaires blanche */}
+        <div className="flex items-center gap-1 rounded-full bg-white px-2 py-1.5 border border-[#E8EAED] shadow-2xs">
+          {/* Indicateur API discret & précis */}
+          <div
+            title={
+              healthStatus === 'online'
+                ? 'API MIKXALINK en ligne'
+                : healthStatus === 'offline'
+                  ? 'API MIKXALINK hors ligne'
+                  : 'Vérification de la connexion API...'
+            }
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#52525B]"
+          >
+            <span
+              className={cn(
+                'h-2 w-2 rounded-full',
+                healthStatus === 'online'
+                  ? 'bg-emerald-500'
+                  : healthStatus === 'offline'
+                    ? 'bg-rose-500'
+                    : 'bg-[#FFC247] animate-pulse'
+              )}
+            />
+            <span>{healthStatus === 'online' ? 'API' : healthStatus === 'offline' ? 'Hors ligne' : '...'}</span>
+          </div>
+
+          {/* Raccourci recherche rapide (ouvre le tiroir sur mobile ou focus menu) */}
+          {effectiveSpace === 'admin' && (
+            <button
+              type="button"
+              onClick={() => navigate('/admin/tickets')}
+              title="Rechercher un ticket"
+              aria-label="Rechercher un ticket"
+              className="hidden sm:flex h-8 w-8 items-center justify-center rounded-full text-[#52525B] hover:bg-[#F1F2F4] hover:text-[#171717] transition-colors cursor-pointer"
+            >
+              <Search className="h-[16px] w-[16px]" />
+            </button>
+          )}
+
+          {/* Cloche de notifications circulaire */}
+          <div className="relative" ref={notifRef}>
+            <button
+              type="button"
+              onClick={() => setIsNotifOpen((prev) => !prev)}
+              className="relative flex h-8 w-8 items-center justify-center rounded-full text-[#52525B] hover:bg-[#F1F2F4] hover:text-[#171717] focus:outline-none transition-colors cursor-pointer"
+              aria-label="Notifications"
+            >
+              <NotificationIcon className="h-[17px] w-[17px]" />
+              {unreadCount > 0 && (
+                <span className="absolute top-0.5 right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#F07824] px-1 text-[9px] font-bold text-white ring-2 ring-white tabular-nums">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {shouldRenderNotif && (
+              <div
+                className={cn(
+                  'absolute right-0 mt-3 w-[calc(100vw-2rem)] max-w-sm sm:w-96 origin-top-right rounded-[24px] border border-[#E8EAED] bg-white shadow-[0_24px_60px_-14px_rgba(23,23,23,0.22)] z-50 overflow-hidden transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  isNotifVisible
+                    ? 'opacity-100 translate-y-0 scale-100'
+                    : 'opacity-0 -translate-y-2 scale-[0.96] pointer-events-none'
+                )}
+              >
+                <div className="px-5 py-4 border-b border-[#F1F2F4] bg-white flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-display text-[14px] font-semibold text-[#171717]">
+                      Notifications
+                    </span>
+                    {unreadCount > 0 && (
+                      <Badge variant="orange" size="sm">
+                        {unreadCount} non lue{unreadCount > 1 ? 's' : ''}
+                      </Badge>
+                    )}
+                  </div>
                   {unreadCount > 0 && (
-                    <Badge variant="yellow" size="sm">
-                      {unreadCount} non lue{unreadCount > 1 ? 's' : ''}
-                    </Badge>
+                    <button
+                      type="button"
+                      onClick={() => markAllAsRead()}
+                      className="rounded-full bg-[#FFF4EB] hover:bg-[#FFE4CE] px-2.5 py-1 text-[11px] font-semibold text-[#F07824] flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Check className="w-3 h-3" />
+                      Tout lire
+                    </button>
                   )}
                 </div>
-                {unreadCount > 0 && (
-                  <button
-                    onClick={() => markAllAsRead()}
-                    className="text-[11px] font-bold text-amber-700 hover:text-amber-900 flex items-center gap-1"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    Tout marquer lu
-                  </button>
-                )}
-              </div>
 
-              <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                {notifications.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-400">
-                    Aucune notification pour le moment.
-                  </div>
-                ) : (
-                  notifications.map((n) => (
-                    <div
-                      key={n.id}
-                      onClick={() => {
-                        if (!n.isRead) markAsRead(n.id);
-                        if (n.link) {
-                          navigate(n.link);
-                          setIsNotifOpen(false);
-                        }
-                      }}
-                      className={`p-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex gap-3 ${
-                        !n.isRead ? 'bg-amber-50/40' : ''
-                      }`}
-                    >
-                      <div className="shrink-0 mt-0.5">
-                        {n.type === 'discrepancy_declared' ||
-                        n.type === 'discrepancy_rejected' ||
-                        n.type === 'router_unreachable' ||
-                        n.type === 'walled_garden_sync_failed' ||
-                        n.type === 'payment_failed' ||
-                        n.type === 'withdrawal_rejected' ||
-                        n.type === 'ticket_revoked' ||
-                        n.type === 'ticket_expired' ? (
-                          <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-900 flex items-center justify-center">
-                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                          </div>
-                        ) : n.type === 'discrepancy_resolved' ||
-                          n.type === 'payment_confirmed' ||
-                          n.type === 'withdrawal_paid' ||
-                          n.type === 'withdrawal_approved' ||
-                          n.type === 'batch_assigned' ||
-                          n.type === 'ticket_first_used' ? (
-                          <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-900 flex items-center justify-center">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          </div>
-                        ) : n.type === 'discrepancy_in_review' || n.type === 'withdrawal_requested' ? (
-                          <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-900 flex items-center justify-center">
-                            <Clock className="w-3.5 h-3.5 text-blue-600" />
-                          </div>
-                        ) : (
-                          <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
-                            <Info className="w-3.5 h-3.5" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <p className={`text-xs ${!n.isRead ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}`}>
-                            {n.title}
-                          </p>
-                          {!n.isRead && (
-                            <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5 leading-relaxed">
-                          {n.message}
-                        </p>
-                        <span className="text-[10px] text-slate-400 font-medium mt-1 block">
-                          {new Date(n.createdAt).toLocaleDateString('fr-FR', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
+                <div className="max-h-80 overflow-y-auto no-scrollbar divide-y divide-[#F1F2F4]">
+                  {notifications.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-[#9CA3AF]">
+                      Aucune notification pour le moment.
                     </div>
-                  ))
-                )}
+                  ) : (
+                    notifications.map((n) => (
+                      <NotificationItemCard
+                        key={n.id}
+                        notification={n}
+                        onClick={() => {
+                          if (!n.isRead) markAsRead(n.id);
+                          if (n.link) {
+                            navigate(n.link);
+                            setIsNotifOpen(false);
+                          }
+                        }}
+                      />
+                    ))
+                  )}
+                </div>
               </div>
-            </div>
+            )}
+          </div>
+
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(
+                  window.location.pathname.startsWith('/super-admin')
+                    ? '/admin/dashboard'
+                    : '/super-admin/dashboard'
+                )
+              }
+              title={
+                window.location.pathname.startsWith('/super-admin')
+                  ? 'Basculer vers Espace Commercial'
+                  : 'Basculer vers Console Technique'
+              }
+              className="hidden md:flex h-8 w-8 items-center justify-center rounded-full text-[#52525B] hover:bg-[#F1F2F4] hover:text-[#171717] transition-colors cursor-pointer"
+            >
+              <ArrowRightLeft className="h-[15px] w-[15px]" />
+            </button>
           )}
         </div>
 
-        {/* Profil utilisateur ou état de session */}
+        {/* Pilule Profil Utilisateur blanche (exact Finexy) */}
         {isSignedIn && user ? (
-          <div className="flex items-center gap-2.5 pl-2 sm:pl-3 border-l border-tikwifi-gray-border">
-            <div className="hidden lg:flex flex-col text-right">
-              <span className="text-xs font-bold text-neutral-900 leading-tight">
-                {user.fullName}
-              </span>
-              <span className="text-[10px] text-tikwifi-gray-text">{user.email || 'Sans email'}</span>
-            </div>
-
-            {getRoleBadge()}
-
-            {/* Menu profil déroulant */}
-            <Dropdown
-              trigger={
-                <div className="flex items-center gap-1 cursor-pointer">
-                  <Avatar
-                    name={user.fullName}
-                    src={user.imageUrl}
-                    size="sm"
-                    status="online"
-                  />
+          <Dropdown
+            trigger={
+              <div className="flex items-center gap-2.5 rounded-full border border-[#E8EAED] bg-white pl-1.5 pr-3 py-1.5 hover:border-[#D5D9E0] transition-colors shadow-2xs">
+                <Avatar name={user.fullName} src={user.imageUrl} size="sm" status="online" />
+                <div className="hidden sm:flex flex-col text-left min-w-0 max-w-[145px]">
+                  <span className="text-[12.5px] font-semibold text-[#171717] leading-tight truncate">
+                    {user.fullName}
+                  </span>
+                  <span className="text-[10.5px] text-[#6B7280] truncate">
+                    {user.email || roleBadgeLabel}
+                  </span>
                 </div>
-              }
-              items={profileMenuItems}
-              align="right"
-            />
-          </div>
+                <ChevronDown className="hidden sm:block h-3.5 w-3.5 text-[#9CA3AF] shrink-0" />
+              </div>
+            }
+            items={profileMenuItems}
+            align="right"
+          />
         ) : (
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" size="sm">
-              Non authentifié
-            </Badge>
+          <div className="rounded-full border border-[#E8EAED] bg-white px-3.5 py-2 text-xs font-medium text-[#6B7280]">
+            Non authentifié
           </div>
         )}
       </div>

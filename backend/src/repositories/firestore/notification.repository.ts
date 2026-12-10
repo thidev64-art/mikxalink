@@ -20,7 +20,7 @@ export class FirestoreNotificationRepository
    */
   async findForUser(options: FindNotificationsOptions): Promise<NotificationEntity[]> {
     const { userId, vendorId, role, unreadOnly = false, limit = 50 } = options;
-    const fetchCap = Math.min(Math.max(limit * 2, 50), 100);
+    const fetchCap = Math.min(Math.max(limit, 30), 60);
     const byId = new Map<string, NotificationEntity>();
 
     if (role === 'vendor') {

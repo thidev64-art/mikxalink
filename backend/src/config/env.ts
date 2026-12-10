@@ -126,6 +126,36 @@ const envSchema = z.object({
   MTLS_RELAY_CA_CERT: z.string().optional(),
   MTLS_RELAY_CLIENT_CERT: z.string().optional(),
   MTLS_RELAY_CLIENT_KEY: z.string().optional(),
+  MTLS_RELAY_AUTHORIZED_CLIENT_CNS: z
+    .string()
+    .optional()
+    .default('TikWiFi Backend Staging,TikWiFi Backend Production'),
+
+  // Onboarding automatique MikroTik (SSTP / script Winbox)
+  SSTP_SERVER_HOST: z.string().trim().min(1).optional(),
+  SSTP_SERVER_PORT: z
+    .string()
+    .optional()
+    .default('443')
+    .transform((val) => parseInt(val.trim(), 10))
+    .refine((val) => !isNaN(val) && val >= 1 && val <= 65535, {
+      message: 'SSTP_SERVER_PORT doit être un entier compris entre 1 et 65535',
+    }),
+  SSTP_SERVER_VERIFY_CERT: z
+    .string()
+    .optional()
+    .default('true')
+    .transform((val) => val.trim().toLowerCase() !== 'false'),
+  SSTP_PUBLIC_CA_CERT: z.string().optional(),
+  ONBOARDING_ENROLLMENT_TTL_MINUTES: z
+    .string()
+    .optional()
+    .default('20')
+    .transform((val) => parseInt(val.trim(), 10))
+    .refine((val) => !isNaN(val) && val >= 5 && val <= 120, {
+      message: 'ONBOARDING_ENROLLMENT_TTL_MINUTES doit être compris entre 5 et 120',
+    }),
+  PUBLIC_API_BASE_URL: z.string().trim().optional(),
 
   // Planificateurs en arrière-plan (maîtrise du quota Firestore)
   TICKET_USAGE_SYNC_ENABLED: z
@@ -136,7 +166,7 @@ const envSchema = z.object({
   TICKET_USAGE_SYNC_INTERVAL_MS: z
     .string()
     .optional()
-    .default('180000')
+    .default('600000')
     .transform((val) => parseInt(val.trim(), 10))
     .refine((val) => !isNaN(val) && val >= 15000 && val <= 3600000, {
       message: 'TICKET_USAGE_SYNC_INTERVAL_MS doit être compris entre 15000 et 3600000 ms',
@@ -144,7 +174,7 @@ const envSchema = z.object({
   ORDER_CLEANUP_INTERVAL_MS: z
     .string()
     .optional()
-    .default('120000')
+    .default('300000')
     .transform((val) => parseInt(val.trim(), 10))
     .refine((val) => !isNaN(val) && val >= 30000 && val <= 3600000, {
       message: 'ORDER_CLEANUP_INTERVAL_MS doit être compris entre 30000 et 3600000 ms',

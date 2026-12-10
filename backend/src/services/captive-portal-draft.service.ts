@@ -1071,7 +1071,7 @@ export class CaptivePortalDraftService {
     // Si une erreur était demandée mais que la template n'avait aucune balise $(error),
     // injecter un bandeau d'alerte simulé visible
     if (options?.simulateError && !previewHtml.includes(simulatedError)) {
-      const errorBanner = `\n<div class="tw-simulated-error" style="background:#EF4444; color:#FFFFFF; padding:10px 14px; border-radius:8px; margin:12px auto; max-width:480px; text-align:center; font-size:13px; font-weight:600;">⚠️ ${simulatedError}</div>\n`;
+      const errorBanner = `\n<div class="tw-simulated-error" style="background:#EF4444; color:#FFFFFF; padding:10px 14px; border-radius:8px; margin:12px auto; max-width:480px; text-align:center; font-size:13px; font-weight:600; display:flex; align-items:center; justify-content:center; gap:8px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>${simulatedError}</span></div>\n`;
       if (previewHtml.includes('<form')) {
         previewHtml = previewHtml.replace('<form', `${errorBanner}<form`);
       } else if (previewHtml.includes('<body>')) {

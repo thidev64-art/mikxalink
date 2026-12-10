@@ -1,9 +1,11 @@
 import { apiClient } from './apiClient';
 import type { EntityDependenciesReport } from './infrastructureService';
+import type { TicketCodeCharset } from '@/types/ticketFormat';
 
 export interface RouterOnlineTicketConfig {
   voucherMode: 'vc' | 'up';
   codeLength: number;
+  codeCharset?: TicketCodeCharset;
   ticketPrefix: string;
   hotspotLoginUrl: string | null;
 }
@@ -16,6 +18,17 @@ export interface RouterOnlineTicketConfigResponse {
   router: RouterItem;
 }
 
+export type RouterOnboardingStatus =
+  | 'preparing'
+  | 'script_ready'
+  | 'awaiting_script'
+  | 'connecting'
+  | 'rotating_credentials'
+  | 'configuring'
+  | 'operational'
+  | 'failed'
+  | 'expired';
+
 export interface RouterItem {
   id: string;
   name: string;
@@ -27,6 +40,11 @@ export interface RouterItem {
   zoneIds?: string[];
   model?: string;
   serialNumber?: string;
+  vpnUsername?: string | null;
+  vpnIp?: string | null;
+  onboardingStatus?: RouterOnboardingStatus | null;
+  onboardingSessionId?: string | null;
+  bootstrapRotatedAt?: string | null;
   lastSeenAt?: string | null;
   uptimeSeconds?: number | null;
   onlineTicketConfig?: RouterOnlineTicketConfig | null;
@@ -390,6 +408,7 @@ export const routerService = {
     payload: {
       voucherMode: 'vc' | 'up';
       codeLength?: number;
+      codeCharset?: TicketCodeCharset;
       ticketPrefix?: string;
       hotspotLoginUrl?: string | null;
     }

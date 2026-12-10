@@ -12,8 +12,46 @@ export class FirestoreTicketRepository
   }
 
   async findByCode(code: string, tx?: admin.firestore.Transaction): Promise<TicketEntity | null> {
-    const tickets = await this.findWhere('code', '==', code.trim().toUpperCase(), 1, tx);
-    return tickets.length > 0 ? tickets[0] : null;
+    const trimmed = code.trim();
+    if (!trimmed) return null;
+    const exact = await this.findWhere('code', '==', trimmed, 1, tx);
+    if (exact.length > 0) return exact[0];
+    const upper = trimmed.toUpperCase();
+    if (upper !== trimmed) {
+      const upperMatch = await this.findWhere('code', '==', upper, 1, tx);
+      return upperMatch.length > 0 ? upperMatch[0] : null;
+    }
+    return null;
+  }
+
+  async findByCodes(codes: string[], tx?: admin.firestore.Transaction): Promise<TicketEntity[]> {
+    const candidates = new Set<string>();
+    for (const raw of codes) {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) continue;
+      candidates.add(trimmed);
+      const upper = trimmed.toUpperCase();
+      if (upper !== trimmed) {
+        candidates.add(upper);
+      }
+    }
+    const list = Array.from(candidates);
+    if (list.length === 0) return [];
+
+    const byId = new Map<string, TicketEntity>();
+    // Firestore 'in' query accepte jusqu'à 30 valeurs par requête
+    const CHUNK_SIZE = 30;
+    for (let i = 0; i < list.length; i += CHUNK_SIZE) {
+      const chunk = list.slice(i, i + CHUNK_SIZE);
+      const query = this.collection.where('code', 'in', chunk);
+      const snapshot = tx ? await tx.get(query) : await query.get();
+      for (const doc of snapshot.docs) {
+        if (!byId.has(doc.id)) {
+          byId.set(doc.id, this.mapDoc(doc));
+        }
+      }
+    }
+    return Array.from(byId.values());
   }
 
   async findByOrderId(orderId: string, tx?: admin.firestore.Transaction): Promise<TicketEntity | null> {

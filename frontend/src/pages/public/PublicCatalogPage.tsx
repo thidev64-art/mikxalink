@@ -216,12 +216,12 @@ export function PublicCatalogPage(): React.JSX.Element {
         <div
           role="region"
           aria-label="Commande en cours"
-          className="rounded-2xl bg-tikwifi-black text-white px-4 py-3 flex items-center justify-between gap-3"
+          className="rounded-[20px] bg-[#171717] text-white px-4 py-3.5 flex items-center justify-between gap-3"
         >
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-tikwifi-yellow animate-pulse shrink-0" />
-              <span className="text-[11px] font-bold uppercase tracking-wider text-tikwifi-yellow">
+              <span className="w-2 h-2 rounded-full bg-[#FFC247] animate-pulse shrink-0" />
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#FFC247]">
                 Commande en cours
               </span>
             </div>
@@ -244,17 +244,17 @@ export function PublicCatalogPage(): React.JSX.Element {
       {/* En-tête épuré */}
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-extrabold text-tikwifi-black tracking-tight">
+          <h1 className="font-display text-xl font-extrabold text-ink-primary tracking-tight">
             Choisissez votre pass
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-ink-secondary mt-0.5">
             Ticket Wi-Fi instantané après paiement
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {zoneName && (
             <Badge
-              variant="yellow"
+              variant="info"
               size="sm"
               className="gap-1 shrink-0"
               data-testid="active-zone-badge"
@@ -267,7 +267,7 @@ export function PublicCatalogPage(): React.JSX.Element {
             type="button"
             onClick={() => navigate('/buy/recover')}
             data-testid="catalog-recover-ticket-btn"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white border border-slate-200 text-slate-700 hover:border-tikwifi-black hover:text-tikwifi-black cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold bg-white border border-surface-border text-ink-primary hover:border-brand-cobalt hover:text-brand-cobalt cursor-pointer transition-colors shadow-xs"
           >
             <Search className="w-3 h-3" />
             <span>Mon ticket</span>
@@ -279,12 +279,12 @@ export function PublicCatalogPage(): React.JSX.Element {
       {showMultiZoneSelector && (
         <div data-testid="public-zone-selector" className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="text-xs font-semibold text-ink-primary flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-brand-cobalt shrink-0" />
               <span>Votre zone Wi-Fi</span>
             </span>
             {!selectedZoneId && (
-              <span className="text-[11px] font-medium text-amber-700">
+              <span className="text-[11px] font-semibold text-[#C2550E] bg-[#FFF4EB] px-2.5 py-0.5 rounded-full">
                 Choix requis
               </span>
             )}
@@ -302,11 +302,11 @@ export function PublicCatalogPage(): React.JSX.Element {
                   aria-pressed={isSelected}
                   className={`shrink-0 min-h-[40px] px-4 py-2 rounded-full border text-sm font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                     isSelected
-                      ? 'bg-tikwifi-black text-white border-tikwifi-black shadow-xs'
-                      : 'bg-white text-slate-800 border-slate-200 hover:border-slate-400'
+                      ? 'bg-[#171717] text-white border-[#171717]'
+                      : 'bg-white text-[#171717] border-[#E8EAED] hover:border-[#171717]'
                   }`}
                 >
-                  {isSelected && <Check className="w-3.5 h-3.5 text-tikwifi-yellow shrink-0" />}
+                  {isSelected && <Check className="w-3.5 h-3.5 text-[#FFC247] shrink-0" />}
                   <span>{zone.name}</span>
                 </button>
               );
@@ -317,7 +317,7 @@ export function PublicCatalogPage(): React.JSX.Element {
             <div
               role="alert"
               data-testid="zone-selection-required-error"
-              className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2"
+              className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2"
             >
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{zoneSelectionError}</span>
@@ -334,18 +334,18 @@ export function PublicCatalogPage(): React.JSX.Element {
           className="space-y-3"
           data-testid="catalog-loading"
         >
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-            <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-500" />
+          <div className="flex items-center gap-2 text-xs font-medium text-ink-secondary">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin text-brand-cobalt" />
             <span>Chargement des forfaits...</span>
           </div>
           {[1, 2, 3].map((idx) => (
             <Card key={idx} className="p-4 animate-pulse space-y-3">
               <div className="flex justify-between items-center">
                 <div className="h-5 w-32 bg-slate-200 rounded-md" />
-                <div className="h-6 w-20 bg-amber-100 rounded-lg" />
+                <div className="h-6 w-20 bg-[#FFE4CE] rounded-full" />
               </div>
               <div className="h-3.5 w-44 bg-slate-100 rounded-md" />
-              <div className="h-11 w-full bg-slate-200 rounded-xl" />
+              <div className="h-11 w-full bg-slate-200 rounded-full" />
             </Card>
           ))}
         </div>
@@ -362,7 +362,7 @@ export function PublicCatalogPage(): React.JSX.Element {
             <AlertCircle className="w-5 h-5" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-ink-primary">
               Impossible d&apos;afficher les forfaits
             </h2>
             <p className="text-xs text-rose-700">{error}</p>
@@ -383,16 +383,16 @@ export function PublicCatalogPage(): React.JSX.Element {
       {!loading && !plansLoadingForZone && !error && plans.length === 0 && (
         <Card
           data-testid="catalog-empty"
-          className="p-6 text-center space-y-3 border-slate-200 bg-white"
+          className="p-6 text-center space-y-3 border-surface-border bg-white"
         >
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200">
+          <div className="w-11 h-11 rounded-2xl bg-[#FFF4EB] text-[#F07824] flex items-center justify-center mx-auto border border-[#FBC9A2]">
             <Wifi className="w-5 h-5" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-ink-primary">
               Aucun forfait disponible
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-ink-secondary">
               Aucun pass Wi-Fi n&apos;est ouvert à la vente en ligne pour le moment.
             </p>
           </div>
@@ -410,7 +410,7 @@ export function PublicCatalogPage(): React.JSX.Element {
 
       {/* État 4 : Liste épurée des forfaits */}
       {!loading && !plansLoadingForZone && !error && plans.length > 0 && (
-        <div className="space-y-3" data-testid="catalog-plans-list">
+        <div className="space-y-3.5" data-testid="catalog-plans-list">
           {plans.map((plan) => {
             const dataCap = formatDataLimit(plan.dataLimitBytes);
             const isPreselected = Boolean(urlPlanId && plan.id === urlPlanId);
@@ -419,27 +419,27 @@ export function PublicCatalogPage(): React.JSX.Element {
               <Card
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
-                className={`p-4 rounded-2xl bg-white hover:border-amber-400 transition-colors space-y-3 ${
+                className={`p-5 rounded-[22px] bg-white hover:border-[#F07824] transition-all space-y-3.5 ${
                   isPreselected
-                    ? 'border-2 border-amber-400 ring-2 ring-amber-200/70'
-                    : 'border-slate-200'
+                    ? 'border-2 border-[#F07824] ring-4 ring-[#FFF4EB]'
+                    : 'border-[#E8EAED]'
                 }`}
               >
                 {/* Titre + Prix */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h2 className="text-base font-bold text-tikwifi-black leading-snug">
+                    <h2 className="font-display text-base font-bold text-[#171717] leading-snug">
                       {plan.name}
                     </h2>
                     {plan.description && (
-                      <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
+                      <p className="text-xs text-[#6B7280] mt-0.5 line-clamp-1">
                         {plan.description}
                       </p>
                     )}
                   </div>
 
                   <span
-                    className="shrink-0 text-base font-black text-tikwifi-black bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-xl"
+                    className="shrink-0 text-sm font-bold text-[#C2550E] bg-[#FFF4EB] border border-[#FBC9A2] px-3 py-1 rounded-full tabular-nums"
                     data-testid={`plan-price-${plan.id}`}
                   >
                     {formatPriceXOF(plan.priceAmountXOF)}
@@ -447,20 +447,20 @@ export function PublicCatalogPage(): React.JSX.Element {
                 </div>
 
                 {/* Infos essentielles sur une ligne sobre */}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                  <span className="inline-flex items-center gap-1 font-medium text-slate-800">
-                    <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs text-ink-secondary">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-ink-primary">
+                    <Clock className="w-3.5 h-3.5 text-brand-cobalt shrink-0" />
                     {formatPlanDuration(plan.durationMinutes)}
                   </span>
 
                   {plan.rateLimit && (
-                    <span className="inline-flex items-center gap-1">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
                       <Gauge className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       {plan.rateLimit}
                     </span>
                   )}
 
-                  <span className="inline-flex items-center gap-1">
+                  <span className="inline-flex items-center gap-1.5">
                     <HardDrive className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     {dataCap ?? 'Illimité'}
                   </span>
@@ -473,7 +473,7 @@ export function PublicCatalogPage(): React.JSX.Element {
                   onClick={() => handleSelectPlan(plan)}
                   rightIcon={<ArrowRight className="w-4 h-4" />}
                   data-testid={`buy-plan-btn-${plan.id}`}
-                  className="w-full min-h-[44px] rounded-xl font-bold"
+                  className="w-full min-h-[44px] rounded-full font-bold"
                 >
                   Acheter ce forfait
                 </Button>

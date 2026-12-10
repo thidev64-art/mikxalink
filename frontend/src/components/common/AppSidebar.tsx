@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   DashboardIcon,
   FinanceIcon,
@@ -12,8 +12,8 @@ import {
   PlanIcon,
   VendorIcon,
   SettingsIcon,
-  NetworkOnlineIcon,
 } from '@/components/icons';
+import { MikxaLinkLogo } from '@/components/brand/MikxaLinkLogo';
 import {
   ShieldCheck,
   Server,
@@ -27,14 +27,23 @@ import {
   Palette,
   ReceiptText,
   Users,
+  Search,
+  ChevronRight,
+  ChevronLeft,
+  LogOut,
+  X,
 } from 'lucide-react';
 import { useAuthUser } from '@/hooks/useAuthUser';
+import { useAnimatedUnmount } from '@/hooks/useAnimatedUnmount';
 import type { UserRole } from '@/types/auth';
+import { cn } from '@/lib/utils';
 
 export interface AppSidebarProps {
   role?: UserRole;
   isOpen?: boolean;
   onClose?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 interface NavItem {
@@ -49,106 +58,81 @@ interface NavSection {
   items: NavItem[];
 }
 
-// ---------------------------------------------------------------------------
-// 1. Navigation SUPER ADMIN — PROPRIÉTAIRE TECHNIQUE & DEVOPS
-// ---------------------------------------------------------------------------
 const superAdminSections: NavSection[] = [
   {
-    title: 'Supervision Plateforme',
+    title: 'Supervision',
     items: [
       { name: 'Santé & Diagnostic', href: '/super-admin/dashboard', icon: DashboardIcon },
       { name: 'API & Endpoints', href: '/super-admin/api-endpoints', icon: Server },
-      { name: 'Services & Dépendances', href: '/super-admin/services', icon: Database },
+      { name: 'Services', href: '/super-admin/services', icon: Database },
       { name: 'WireGuard VPN', href: '/super-admin/wireguard', icon: RouterIcon },
     ],
   },
   {
-    title: 'Sécurité & Diagnostic',
+    title: 'Sécurité',
     items: [
-      { name: 'Événements & Sécurité', href: '/super-admin/security', icon: ShieldCheck },
+      { name: 'Audits Sécurité', href: '/super-admin/security', icon: ShieldCheck },
       { name: 'Logs Applicatifs', href: '/super-admin/logs', icon: Activity },
-      { name: 'Alertes & Incidents', href: '/super-admin/incidents', icon: AlertTriangle },
-    ],
-  },
-  {
-    title: 'Système & Config',
-    items: [
-      { name: 'Paramètres Plateforme', href: '/super-admin/settings', icon: SettingsIcon },
+      { name: 'Incidents', href: '/super-admin/incidents', icon: AlertTriangle },
+      { name: 'Paramètres', href: '/super-admin/settings', icon: SettingsIcon },
     ],
   },
 ];
 
-// ---------------------------------------------------------------------------
-// 2. Navigation ADMIN OPÉRATIONNEL — GESTION COMMERCIALE & RÉSEAU
-// ---------------------------------------------------------------------------
 const adminSections: NavSection[] = [
   {
-    title: 'Pilotage Commercial',
+    title: 'Commercial',
     items: [
       { name: 'Tableau de Bord', href: '/admin/dashboard', icon: DashboardIcon },
       { name: 'Ventes & Transactions', href: '/admin/sales', icon: ReceiptText },
       { name: 'Clients', href: '/admin/customers', icon: Users },
-      { name: 'Trésorerie & Encaissements', href: '/admin/accounting', icon: FinanceIcon },
-      { name: 'Commissions & Retraits', href: '/admin/commissions', icon: CommissionIcon },
+      { name: 'Trésorerie', href: '/admin/accounting', icon: FinanceIcon },
+      { name: 'Commissions', href: '/admin/commissions', icon: CommissionIcon },
     ],
   },
   {
-    title: 'Distribution Tickets',
+    title: 'Distribution',
     items: [
       { name: 'Lots de Tickets', href: '/admin/batches', icon: BatchIcon },
-      { name: 'Écarts Vendeurs', href: '/admin/discrepancies', icon: AlertCircle },
-      { name: 'Gestion des Tickets', href: '/admin/tickets', icon: TicketIcon },
-      { name: 'Config Tickets en ligne', href: '/admin/online-tickets', icon: TicketIcon },
+      { name: 'Tickets', href: '/admin/tickets', icon: TicketIcon },
+      { name: 'Tickets en Ligne', href: '/admin/online-tickets', icon: TicketIcon },
       { name: 'Forfaits Hotspot', href: '/admin/plans', icon: PlanIcon },
+      { name: 'Écarts Vendeurs', href: '/admin/discrepancies', icon: AlertCircle },
     ],
   },
   {
-    title: 'Réseau de Vente & Équipements',
+    title: 'Réseau & Partenaires',
     items: [
-      { name: 'Points de Vente', href: '/admin/points-of-sale', icon: PosIcon },
-      { name: 'Zones Wi-Fi', href: '/admin/wifi-zones', icon: WifiZoneIcon },
-      { name: 'Équipe Vendeurs', href: '/admin/vendors', icon: VendorIcon },
-      { name: 'Routeurs MikroTik (Parc)', href: '/admin/routers', icon: RouterIcon },
+      { name: 'Routeurs MikroTik', href: '/admin/routers', icon: RouterIcon },
       { name: 'Wallet Garden', href: '/admin/walled-garden', icon: ShieldCheck },
+      { name: 'Zones Wi-Fi', href: '/admin/wifi-zones', icon: WifiZoneIcon },
+      { name: 'Points de Vente', href: '/admin/points-of-sale', icon: PosIcon },
+      { name: 'Vendeurs', href: '/admin/vendors', icon: VendorIcon },
     ],
   },
   {
-    title: 'Portails Captifs & Audit',
+    title: 'Portails & Audit',
     items: [
-      {
-        name: 'Explorateur de fichiers',
-        href: '/admin/captive-portals/files',
-        icon: FolderSearch,
-      },
-      {
-        name: 'Éditeur de portail',
-        href: '/admin/captive-portals/editor',
-        icon: Palette,
-      },
-      {
-        name: "Journal d'Audit",
-        href: '/admin/audit-logs',
-        icon: Activity,
-      },
+      { name: 'Fichiers Portail', href: '/admin/captive-portals/files', icon: FolderSearch },
+      { name: 'Éditeur Portail', href: '/admin/captive-portals/editor', icon: Palette },
+      { name: "Journal d'Audit", href: '/admin/audit-logs', icon: Activity },
     ],
   },
 ];
 
-// ---------------------------------------------------------------------------
-// 3. Navigation VENDEUR — MOBILE-FIRST & ESPACE PERSONNEL
-// ---------------------------------------------------------------------------
 const vendorSections: NavSection[] = [
   {
-    title: 'Activité Commerciale',
+    title: 'Mon Activité',
     items: [
       { name: 'Accueil', href: '/vendor/dashboard', icon: DashboardIcon },
-      { name: 'Mon Point de Vente', href: '/vendor/points-of-sale', icon: PosIcon },
       { name: 'Mes Tickets', href: '/vendor/tickets', icon: TicketIcon },
+      { name: 'Mes Lots', href: '/vendor/batches', icon: BatchIcon },
+      { name: 'Point de Vente', href: '/vendor/points-of-sale', icon: PosIcon },
       { name: 'Mes Commissions', href: '/vendor/commissions', icon: CommissionIcon },
     ],
   },
   {
-    title: 'Support & Compte',
+    title: 'Compte',
     items: [
       { name: 'Déclarer un Écart', href: '/vendor/discrepancies', icon: AlertCircle },
       { name: 'Mon Profil', href: '/vendor/profile', icon: User },
@@ -156,10 +140,26 @@ const vendorSections: NavSection[] = [
   },
 ];
 
-export function AppSidebar({ role = 'admin', isOpen, onClose }: AppSidebarProps): React.JSX.Element {
-  const { isSuperAdmin } = useAuthUser();
+/**
+ * Rail latéral flottant blanc Finexy (`e691f8a6`) :
+ * - En mode rail (`collapsed=true`, défaut Finexy) : pilules blanches flottantes sur `#F1F2F4`,
+ *   élément actif en cercle Noir `#171717` avec icône blanche
+ * - En mode déplié (`collapsed=false`) : panneau blanc flottant `236px` arrondi `22px` avec recherche client et libellés complets
+ * - Mobile (`< lg`) : tiroir blanc épuré avec fermeture rapide
+ */
+export function AppSidebar({
+  role = 'admin',
+  isOpen = false,
+  onClose,
+  collapsed = true,
+  onToggleCollapse,
+}: AppSidebarProps): React.JSX.Element {
+  const { isSuperAdmin, signOut } = useAuthUser();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [navSearch, setNavSearch] = useState('');
+  const { shouldRender: shouldRenderOverlay, isVisible: isOverlayVisible } = useAnimatedUnmount(isOpen, 240);
 
-  // Choix des sections de navigation selon le profil
   const sections =
     role === 'super_admin'
       ? superAdminSections
@@ -167,149 +167,242 @@ export function AppSidebar({ role = 'admin', isOpen, onClose }: AppSidebarProps)
         ? vendorSections
         : adminSections;
 
-  const roleLabel =
-    role === 'super_admin'
-      ? 'Tech & Infra'
-      : role === 'vendor'
-        ? 'Vendeur'
-        : 'Admin Commercial';
+  const filteredSections = useMemo(() => {
+    const q = navSearch.trim().toLowerCase();
+    if (!q) return sections;
+    return sections
+      .map((section) => ({
+        ...section,
+        items: section.items.filter(
+          (item) =>
+            item.name.toLowerCase().includes(q) || section.title.toLowerCase().includes(q)
+        ),
+      }))
+      .filter((section) => section.items.length > 0);
+  }, [sections, navSearch]);
 
-  const roleBadgeStyle =
-    role === 'super_admin'
-      ? 'bg-neutral-900 text-amber-400 border-neutral-800'
-      : role === 'vendor'
-        ? 'bg-neutral-100 text-neutral-800 border-neutral-200'
-        : 'bg-amber-100 text-amber-900 border-amber-200';
+  const isInSuperAdmin = location.pathname.startsWith('/super-admin');
 
   return (
     <>
-      {/* Overlay mobile avec flou doux */}
-      {isOpen && (
+      {/* Overlay mobile avec fondu fluide entrée/sortie */}
+      {shouldRenderOverlay && (
         <div
           onClick={onClose}
-          className="fixed inset-0 z-40 bg-neutral-950/40 backdrop-blur-xs lg:hidden transition-opacity"
+          className={cn(
+            'fixed inset-0 z-40 bg-[#171717]/40 backdrop-blur-[4px] lg:hidden transition-opacity duration-250 ease-out',
+            isOverlayVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          )}
         />
       )}
 
-      {/* Conteneur Sidebar fixe 100vh */}
+      {/* Conteneur Sidebar Desktop (flottant sur #E4E7EC) & Tiroir Mobile */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 h-screen flex-col border-r border-tikwifi-gray-border bg-white transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 shrink-0 ${isOpen ? 'translate-x-0' : '-translate-x-full'
-          }`}
+        className={cn(
+          'no-print fixed inset-y-0 left-0 z-50 flex flex-col shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          'lg:static lg:h-full lg:bg-transparent lg:translate-x-0 lg:pl-5 lg:pr-0 lg:pb-5 lg:pt-1',
+          collapsed ? 'w-[272px] lg:w-[74px]' : 'w-[272px] lg:w-[248px]',
+          isOpen
+            ? 'translate-x-0 bg-[#E4E7EC] p-3 shadow-modal'
+            : '-translate-x-full bg-[#E4E7EC] p-3 lg:p-0 lg:pl-5 lg:pr-0 lg:pb-5 lg:pt-1'
+        )}
       >
-        {/* En-tête de marque TikWiFi */}
-        <div className="flex h-16 shrink-0 items-center justify-between px-5 border-b border-tikwifi-gray-border bg-white">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400 text-neutral-950 shadow-xs">
-              <NetworkOnlineIcon className="h-5 w-5 stroke-[2.5]" />
-            </div>
-            <div>
-              <span className="text-base font-black tracking-tight text-neutral-900 block leading-none">
-                TikWiFi
-              </span>
-              <span className="text-[10px] font-semibold text-neutral-400 tracking-wider">
-                HOTSPOT SAAS
-              </span>
-            </div>
-          </div>
-
-          <span
-            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${roleBadgeStyle}`}
-          >
-            {roleLabel}
-          </span>
+        {/* En-tête mobile du tiroir */}
+        <div className="flex items-center justify-between px-2 pb-3 lg:hidden">
+          <MikxaLinkLogo size="sm" theme="light" />
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fermer le menu"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white border border-[#E8EAED] text-[#52525B] hover:text-[#171717] transition-colors cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        {/* Liste de navigation scrollable de façon indépendante */}
-        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-          {sections.map((section) => (
-            <div key={section.title}>
-              <h4 className="px-3 text-[10px] font-bold uppercase tracking-wider text-neutral-400 mb-2">
-                {section.title}
-              </h4>
-              <ul className="space-y-1">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <li key={item.href}>
-                      <NavLink
-                        to={item.href}
-                        onClick={onClose}
-                        className={({ isActive }) =>
-                          `group flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-all ${isActive
-                            ? 'bg-amber-400/20 text-neutral-950 font-bold border-l-4 border-amber-400 pl-2.5 shadow-2xs'
-                            : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
-                          }`
-                        }
-                      >
-                        {({ isActive }) => (
-                          <>
-                            <div className="flex items-center gap-2.5">
-                              <Icon
-                                className={`h-4 w-4 transition-colors ${isActive
-                                    ? 'text-neutral-950 stroke-[2.5]'
-                                    : 'text-neutral-400 group-hover:text-neutral-700'
-                                  }`}
-                              />
-                              <span>{item.name}</span>
-                            </div>
-                            {item.badge && (
-                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-neutral-900">
-                                {item.badge}
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </NavLink>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </div>
-
-        {/* Pied de sidebar : Commutateur d'espace rapide & Rôle */}
-        <div className="p-3 border-t border-tikwifi-gray-border bg-neutral-50/70 shrink-0 space-y-2">
-          {/* Si Super Admin, permettre de basculer facilement entre Espace Technique et Espace Commercial */}
-          {isSuperAdmin && (
-            <div className="flex items-center gap-1.5 p-1.5 rounded-lg bg-white border border-tikwifi-gray-border text-[11px]">
-              <ArrowRightLeft className="h-3.5 w-3.5 text-neutral-500 shrink-0" />
-              <div className="flex-1 truncate">
-                <span className="text-neutral-500 block text-[9px] uppercase font-bold tracking-wider">
-                  Bascule d'espace
+        {/* Pilule centrale de navigation (sans aucune barre de scroll visible) */}
+        <div
+          className={cn(
+            'flex-1 min-h-0 flex flex-col bg-white border border-[#E8EAED] shadow-2xs overflow-hidden',
+            collapsed
+              ? 'rounded-[24px] lg:rounded-[28px] lg:w-[54px]'
+              : 'rounded-[24px]'
+          )}
+        >
+          {/* En-tête de bascule intégré dans la pilule principale (gain d'espace vertical) */}
+          {onToggleCollapse && (
+            <div
+              className={cn(
+                'hidden lg:flex items-center shrink-0 border-b border-[#F1F2F4]',
+                collapsed ? 'justify-center py-2' : 'justify-between px-3.5 py-2.5'
+              )}
+            >
+              {!collapsed && (
+                <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#6B7280]">
+                  Navigation
                 </span>
-                <div className="flex items-center gap-2 mt-0.5 font-bold">
-                  {window.location.pathname.startsWith('/super-admin') ? (
-                    <button
-                      onClick={() => (window.location.href = '/admin/dashboard')}
-                      className="text-amber-800 hover:text-amber-950 underline cursor-pointer"
-                    >
-                      Vers Espace Commercial
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => (window.location.href = '/super-admin/dashboard')}
-                      className="text-neutral-900 hover:text-amber-800 underline cursor-pointer"
-                    >
-                      Vers Espace Technique
-                    </button>
-                  )}
-                </div>
-              </div>
+              )}
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                title={collapsed ? 'Déplier les libellés du menu' : 'Replier en rail compact'}
+                aria-label={collapsed ? 'Déplier le menu' : 'Replier le menu'}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[#52525B] hover:bg-[#F1F2F4] hover:text-[#171717] transition-colors cursor-pointer"
+              >
+                {collapsed ? (
+                  <ChevronRight className="h-4 w-4" />
+                ) : (
+                  <ChevronLeft className="h-4 w-4" />
+                )}
+              </button>
             </div>
           )}
 
-          <div className="flex items-center gap-2 px-1 text-xs text-neutral-500">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-            <div className="truncate">
-              <span className="text-[11px] text-neutral-500 block">
-                TikWiFi SaaS • v2.16
-              </span>
+          {/* Recherche rapide (visible en mode déplié ou sur mobile) */}
+          <div className={cn('px-3 pt-3 pb-1.5 shrink-0', collapsed && 'lg:hidden')}>
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9CA3AF]" />
+              <input
+                type="text"
+                value={navSearch}
+                onChange={(e) => setNavSearch(e.target.value)}
+                placeholder="Filtrer le menu..."
+                className="w-full rounded-full border border-[#E8EAED] bg-[#F5F6F8] pl-8 pr-7 py-1.5 text-xs text-[#171717] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#171717] focus:bg-white transition-colors"
+              />
+              {navSearch && (
+                <button
+                  type="button"
+                  onClick={() => setNavSearch('')}
+                  className="absolute right-2.5 text-[#9CA3AF] hover:text-[#171717] cursor-pointer"
+                  aria-label="Effacer le filtre"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </div>
           </div>
+
+          {/* Liste des routes — défilement fluide molette/tactile, barre 100% invisible */}
+          <div
+            className={cn(
+              'no-scrollbar flex-1 overflow-y-auto py-2 space-y-3.5',
+              collapsed ? 'px-2.5 lg:px-0 lg:py-2 lg:space-y-1.5' : 'px-2.5'
+            )}
+          >
+            {filteredSections.map((section, sectionIdx) => (
+              <div key={section.title}>
+                <h4
+                  className={cn(
+                    'px-2.5 text-[10px] font-semibold uppercase tracking-[0.09em] text-[#9CA3AF] mb-1.5',
+                    collapsed && 'lg:hidden'
+                  )}
+                >
+                  {section.title}
+                </h4>
+                {collapsed && sectionIdx > 0 && (
+                  <div className="hidden lg:block mx-auto my-1.5 h-px w-5 bg-[#ECEEF2]" />
+                )}
+                <ul className={cn('space-y-0.5', collapsed && 'lg:flex lg:flex-col lg:items-center lg:space-y-1')}>
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <li key={item.href} className={cn(collapsed && 'lg:w-auto', 'w-full')}>
+                        <NavLink
+                          to={item.href}
+                          onClick={onClose}
+                          title={item.name}
+                          className={({ isActive }) =>
+                            cn(
+                              'group flex items-center text-[13px] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96]',
+                              collapsed
+                                ? 'justify-between px-3 py-2 rounded-full lg:justify-center lg:px-0 lg:h-9 lg:w-9'
+                                : 'justify-between px-3 py-2 rounded-full',
+                              isActive
+                                ? 'bg-[#171717] text-white font-semibold shadow-[0_4px_12px_-4px_rgba(23,23,23,0.45)]'
+                                : 'text-[#52525B] font-medium hover:bg-[#F1F2F4] hover:text-[#171717]'
+                            )
+                          }
+                        >
+                          {({ isActive }) => (
+                            <>
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <Icon
+                                  className={cn(
+                                    'h-[16.5px] w-[16.5px] shrink-0 transition-colors',
+                                    isActive
+                                      ? 'text-white stroke-[2.15]'
+                                      : 'text-[#6B7280] group-hover:text-[#171717]'
+                                  )}
+                                />
+                                <span className={cn('truncate', collapsed && 'lg:hidden')}>
+                                  {item.name}
+                                </span>
+                              </div>
+                              {isActive && !collapsed && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#F07824] shrink-0" />
+                              )}
+                            </>
+                          )}
+                        </NavLink>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Pilule inférieure flottante : Bascule Super Admin + Déconnexion */}
+        <div
+          className={cn(
+            'mt-2.5 bg-white border border-[#E8EAED] shadow-2xs shrink-0 flex flex-col gap-1',
+            collapsed
+              ? 'rounded-[22px] p-2 lg:rounded-full lg:p-1.5 lg:w-[54px] lg:items-center'
+              : 'rounded-[22px] p-2'
+          )}
+        >
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose?.();
+                navigate(isInSuperAdmin ? '/admin/dashboard' : '/super-admin/dashboard');
+              }}
+              title={
+                isInSuperAdmin ? 'Basculer vers Espace Commercial' : 'Basculer vers Console Technique'
+              }
+              className={cn(
+                'flex items-center gap-2.5 rounded-full text-xs font-medium text-[#52525B] hover:bg-[#F1F2F4] hover:text-[#171717] transition-colors cursor-pointer',
+                collapsed ? 'px-3 py-2 lg:h-9 lg:w-9 lg:p-0 lg:justify-center' : 'px-3 py-2 w-full'
+              )}
+            >
+              <ArrowRightLeft className="h-4 w-4 text-[#F07824] shrink-0" />
+              <span className={cn('truncate', collapsed && 'lg:hidden')}>
+                {isInSuperAdmin ? 'Espace Commercial' : 'Console Technique'}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              onClose?.();
+              signOut();
+            }}
+            title="Se déconnecter"
+            className={cn(
+              'flex items-center gap-2.5 rounded-full text-xs font-medium text-[#6B7280] hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer',
+              collapsed ? 'px-3 py-2 lg:h-9 lg:w-9 lg:p-0 lg:justify-center' : 'px-3 py-2 w-full'
+            )}
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            <span className={cn('truncate', collapsed && 'lg:hidden')}>Déconnexion</span>
+          </button>
         </div>
       </aside>
     </>
   );
 }
-

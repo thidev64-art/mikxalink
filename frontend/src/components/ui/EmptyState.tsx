@@ -22,13 +22,13 @@ export function EmptyState({
   className = '',
 }: EmptyStateProps): React.JSX.Element {
   return (
-    <div className={`flex flex-col items-center justify-center py-12 text-center ${className}`}>
-      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400">
-        <Icon className="h-8 w-8 text-neutral-500" />
+    <div className={`flex flex-col items-center justify-center py-12 px-4 text-center ${className}`}>
+      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#FFF4EB] border border-[#FBC9A2] text-[#F07824]">
+        <Icon className="h-6 w-6" />
       </div>
-      <h3 className="mt-4 text-base font-semibold text-neutral-900">{title}</h3>
+      <h3 className="mt-4 font-display text-[15.5px] font-semibold text-[#171717]">{title}</h3>
       {description && (
-        <p className="mt-1.5 max-w-sm text-sm text-tikwifi-gray-text leading-relaxed">
+        <p className="mt-1.5 max-w-sm text-[13px] text-[#6B7280] leading-relaxed">
           {description}
         </p>
       )}
@@ -37,6 +37,7 @@ export function EmptyState({
           <Button
             variant="primary"
             size="md"
+            pill
             onClick={onAction}
             leftIcon={actionIcon}
           >
@@ -47,4 +48,3 @@ export function EmptyState({
     </div>
   );
 }
-

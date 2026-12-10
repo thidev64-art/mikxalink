@@ -1,20 +1,19 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Wifi,
   ArrowRight,
-  ShieldCheck,
   Router,
-  Smartphone,
   CreditCard,
-  Ticket,
-  Clock,
+  Globe,
   Layers,
+  Ticket,
+  ShieldCheck,
+  Check,
+  Wifi,
   MapPin,
-  LayoutDashboard,
-  Lock,
-  CheckCircle2,
+  Clock,
   Server,
+  Sliders,
 } from 'lucide-react';
 import {
   PublicPlanDto,
@@ -23,7 +22,10 @@ import {
   formatPriceXOF,
   formatDataLimit,
 } from '@/services/publicBuyService';
+import { LANDING_BRAND } from '@/config/landingConfig';
 import { cn } from '@/lib/utils';
+
+type HeroPreviewMode = 'orchestration' | 'checkout' | 'portal';
 
 export interface LandingHeroProps {
   isSignedIn: boolean;
@@ -34,6 +36,17 @@ export interface LandingHeroProps {
   onNavigateSection: (sectionId: string) => void;
 }
 
+const PREVIEW_TABS: Array<{
+  id: HeroPreviewMode;
+  label: string;
+  shortLabel: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'orchestration', label: 'Orchestration MikroTik', shortLabel: 'MikroTik', icon: Router },
+  { id: 'checkout', label: 'Vente Mobile Money', shortLabel: 'Mobile Money', icon: CreditCard },
+  { id: 'portal', label: 'Portail Captif', shortLabel: 'Portail', icon: Globe },
+];
+
 export function LandingHero({
   isSignedIn,
   dashboardPath,
@@ -42,375 +55,506 @@ export function LandingHero({
   plansLoading,
   onNavigateSection,
 }: LandingHeroProps): React.JSX.Element {
-  const [previewTab, setPreviewTab] = useState<'client' | 'operator'>('client');
+  const [previewMode, setPreviewMode] = useState<HeroPreviewMode>('orchestration');
 
-  // Sélection d'un forfait réel en aperçu (le moins cher disponible si chargé)
   const featuredPlan =
     plans.length > 0
       ? [...plans].sort((a, b) => a.priceAmountXOF - b.priceAmountXOF)[0]
       : null;
 
   return (
-    <section
-      id="top"
-      className="relative overflow-hidden bg-[#0B0B0D] text-white pt-10 pb-20 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28"
-    >
-      {/* Arrière-plan architectural subtil : grille fine + aura ambre maîtrisée */}
+    <section id="top" className="relative overflow-hidden bg-[#08090A] pt-14 pb-16 sm:pt-20 sm:pb-20 lg:pt-24 lg:pb-24">
+      {/* Trame architecturale discrète + halo zénithal maîtrisé */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute inset-0 landing-grid-bg opacity-80"
         style={{
-          backgroundImage:
-            'radial-gradient(circle at 18% 20%, rgba(251, 191, 36, 0.14), transparent 45%), radial-gradient(circle at 85% 30%, rgba(16, 185, 129, 0.08), transparent 42%)',
+          maskImage: 'radial-gradient(ellipse 78% 58% at 50% 0%, black 18%, transparent 100%)',
+          WebkitMaskImage: 'radial-gradient(ellipse 78% 58% at 50% 0%, black 18%, transparent 100%)',
         }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-[0.14]"
+        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[920px] h-[420px]"
         style={{
-          backgroundImage:
-            'radial-gradient(rgba(255,255,255,0.28) 1px, transparent 1px)',
-          backgroundSize: '28px 28px',
+          background:
+            'radial-gradient(ellipse 58% 52% at 50% 0%, rgba(232, 106, 28, 0.13) 0%, rgba(245, 184, 65, 0.04) 44%, transparent 76%)',
         }}
       />
 
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
-          {/* Colonne gauche : Message éditorial hybride & CTA */}
-          <div className="lg:col-span-7 space-y-7">
-            {/* Eyebrow badge */}
-            <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/[0.06] border border-white/10 text-xs font-medium text-neutral-200">
-              <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-tikwifi-yellow opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-tikwifi-yellow" />
-              </span>
-              <span>Plateforme Wi-Fi Hotspot • Vente en ligne & Pilotage MikroTik</span>
-            </div>
-
-            {/* Titre principal */}
-            <div className="space-y-4">
-              <h1 className="font-display font-extrabold text-4xl sm:text-5xl lg:text-[56px] tracking-tight leading-[1.06] text-white">
-                Connectez vos clients.{' '}
-                <span className="text-tikwifi-yellow">Pilotez vos Wi-Fi Zones</span>{' '}
-                sans vous déplacer.
-              </h1>
-
-              <p className="text-base sm:text-lg text-neutral-300/90 leading-relaxed max-w-2xl">
-                TikWiFi réunit en une seule plateforme l&apos;achat instantané de pass Wi-Fi par paiement
-                mobile et la gestion complète de votre réseau MikroTik — tickets à distance, lots
-                vendeurs, portails captifs et comptabilité vérifiée.
-              </p>
-            </div>
-
-            {/* Double CTA clair (Grand Public + Espace Pro) */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-1">
-              <Link
-                to="/buy"
-                className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-tikwifi-yellow hover:bg-amber-400 text-tikwifi-black font-bold text-sm sm:text-base shadow-[0_8px_30px_rgba(251,191,36,0.28)] transition-all active:scale-[0.98]"
-              >
-                <Wifi className="w-4 h-4 stroke-[2.5]" />
-                <span>Acheter un pass Wi-Fi</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-
-              <Link
-                to={isSignedIn ? dashboardPath : '/login'}
-                className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/15 font-semibold text-sm sm:text-base transition-all active:scale-[0.98]"
-              >
-                <LayoutDashboard className="w-4 h-4 text-tikwifi-yellow" />
-                <span>{isSignedIn ? 'Ouvrir mon tableau de bord' : 'Accéder à l’espace Pro'}</span>
-              </Link>
-            </div>
-
-            {/* Liens rapides contextuels */}
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-neutral-400 pt-1">
-              <button
-                type="button"
-                onClick={() => onNavigateSection('forfaits')}
-                className="inline-flex items-center gap-1.5 text-neutral-300 hover:text-tikwifi-yellow transition-colors font-medium cursor-pointer"
-              >
-                <span>Voir les forfaits en FCFA</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-              <Link
-                to="/points-de-vente"
-                className="inline-flex items-center gap-1.5 text-neutral-400 hover:text-white transition-colors"
-              >
-                <MapPin className="w-3.5 h-3.5 text-neutral-500" />
-                <span>Points de vente & assistance locale</span>
-              </Link>
-              <Link
-                to="/accept-invitation"
-                className="inline-flex items-center gap-1.5 text-neutral-400 hover:text-white transition-colors"
-              >
-                <Ticket className="w-3.5 h-3.5 text-neutral-500" />
-                <span>Activer une invitation vendeur</span>
-              </Link>
-            </div>
-
-            {/* Bandeau factuel des piliers techniques (aucune statistique fictive) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-white/10">
-              {[
-                { icon: Router, label: 'RouterOS 6 & 7', sub: 'Compatibilité MikroTik' },
-                { icon: Smartphone, label: 'Mobile-First', sub: 'Sans compte client' },
-                { icon: ShieldCheck, label: 'Vérifié Serveur', sub: 'Anti-double débit' },
-                { icon: Lock, label: '4 Espaces RBAC', sub: 'Isolation stricte' },
-              ].map((pillar) => {
-                const Icon = pillar.icon;
-                return (
-                  <div
-                    key={pillar.label}
-                    className="rounded-xl bg-white/[0.03] border border-white/[0.07] px-3 py-2.5"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                      <Icon className="w-3.5 h-3.5 text-tikwifi-yellow shrink-0" />
-                      <span className="truncate">{pillar.label}</span>
-                    </div>
-                    <p className="text-[11px] text-neutral-400 mt-0.5 truncate">{pillar.sub}</p>
-                  </div>
-                );
-              })}
-            </div>
+      <div className="relative max-w-[1200px] mx-auto px-5 sm:px-8">
+        {/* Bloc éditorial Hero — précision typographique façon Linear */}
+        <div className="max-w-[880px] space-y-6">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono uppercase tracking-[0.13em] text-[#9CA3AF]">
+            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#E86A1C]" />
+              <span>{LANDING_BRAND.shortDescriptor}</span>
+            </span>
+            <span className="text-white/20" aria-hidden="true">/</span>
+            <span className="text-[#C8CCD4] whitespace-nowrap">RouterOS 6 &amp; 7</span>
           </div>
 
-          {/* Colonne droite : Carte interactive hybride (Client Wi-Fi / Opérateur MikroTik) */}
-          <div className="lg:col-span-5">
-            <div className="relative rounded-3xl bg-gradient-to-b from-white/[0.09] to-white/[0.03] p-[1px] shadow-[0_24px_80px_rgba(0,0,0,0.6)]">
-              <div className="rounded-[23px] bg-[#131317] p-5 sm:p-6 space-y-5">
-                {/* Sélecteur d'aperçu */}
-                <div className="flex items-center justify-between gap-2">
-                  <div
-                    role="tablist"
-                    aria-label="Aperçu des parcours TikWiFi"
-                    className="inline-flex p-1 rounded-xl bg-black/50 border border-white/10 w-full"
-                  >
+          <h1 className="font-display font-semibold text-[38px] sm:text-[54px] lg:text-[66px] tracking-[-0.042em] leading-[1.03] text-[#F7F8F8]">
+            Automatisez la gestion et la vente{' '}
+            <span className="text-[#969DA9]">de vos accès Wi-Fi.</span>
+          </h1>
+
+          <p className="text-[16px] sm:text-[18px] text-[#8A8F98] leading-[1.65] max-w-[630px]">
+            Connectez vos routeurs MikroTik sans déplacement, encaissez vos forfaits par Mobile
+            Money et délivrez chaque ticket automatiquement — sur votre portail captif comme dans
+            vos points de vente.
+          </p>
+
+          {/* CTA principal + CTA secondaire */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+            <Link
+              to={isSignedIn ? dashboardPath : '/login'}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#E86A1C] hover:bg-[#F07B30] text-white font-semibold text-[14px] transition-all active:scale-[0.98]"
+            >
+              <span>{isSignedIn ? 'Ouvrir mon espace opérateur' : 'Accéder à la plateforme'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+
+            <Link
+              to="/buy"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.11] text-[#F7F8F8] font-medium text-[14px] transition-colors"
+            >
+              <span>Acheter un pass Wi-Fi</span>
+            </Link>
+          </div>
+
+          {/* Raccourcis discrets et utiles */}
+          <div className="flex flex-wrap items-center gap-x-4 sm:gap-x-5 gap-y-2 pt-1 text-[12.5px] text-[#8A8F98]">
+            <button
+              type="button"
+              onClick={() => onNavigateSection('motion-showcase')}
+              className="hover:text-[#F7F8F8] transition-colors cursor-pointer"
+            >
+              Voir l&apos;aperçu produit ↓
+            </button>
+            <span className="hidden sm:inline text-white/20" aria-hidden="true">•</span>
+            <button
+              type="button"
+              onClick={() => onNavigateSection('forfaits')}
+              className="hover:text-[#F7F8F8] transition-colors cursor-pointer"
+            >
+              Catalogue en FCFA
+            </button>
+            <span className="hidden sm:inline text-white/20" aria-hidden="true">•</span>
+            <Link to="/points-de-vente" className="hover:text-[#F7F8F8] transition-colors">
+              Points de vente physiques
+            </Link>
+            <span className="hidden sm:inline text-white/20" aria-hidden="true">•</span>
+            <Link to="/accept-invitation" className="hover:text-[#F7F8F8] transition-colors">
+              Activer une invitation vendeur
+            </Link>
+          </div>
+        </div>
+
+        {/* Composition visuelle produit interactive (Product-as-Hero) */}
+        <div className="mt-12 sm:mt-16 relative">
+          {/* Ligne spéculaire fine en bordure haute du châssis */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-px left-10 right-10 h-px bg-gradient-to-r from-transparent via-[#E86A1C]/50 to-transparent"
+          />
+
+          <div className="rounded-[20px] sm:rounded-[24px] bg-[#0D0E12] border border-white/[0.09] shadow-[0_40px_110px_-30px_rgba(0,0,0,0.92)] overflow-hidden">
+            {/* Barre de fenêtre produit */}
+            <div className="px-4 sm:px-5 py-3 border-b border-white/[0.07] bg-[#101116] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/[0.12]" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/[0.12]" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/[0.12]" />
+                </div>
+                <span className="text-[11px] font-mono text-[#6E7480] truncate">
+                  {LANDING_BRAND.name.toLowerCase()} /{' '}
+                  <span className="text-[#C8CCD4]">
+                    {previewMode === 'orchestration'
+                      ? 'infrastructure / routers-sync'
+                      : previewMode === 'checkout'
+                        ? 'commerce / mobile-money-flow'
+                        : 'hotspot / captive-portal'}
+                  </span>
+                </span>
+              </div>
+
+              {/* Sélecteur d'interface réel */}
+              <div
+                role="tablist"
+                aria-label="Aperçu interactif de l'interface"
+                className="inline-flex items-center p-0.5 rounded-lg bg-[#08090A] border border-white/[0.08]"
+              >
+                {PREVIEW_TABS.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = previewMode === tab.id;
+                  return (
                     <button
+                      key={tab.id}
                       type="button"
                       role="tab"
-                      aria-selected={previewTab === 'client'}
-                      onClick={() => setPreviewTab('client')}
+                      aria-selected={active}
+                      onClick={() => setPreviewMode(tab.id)}
                       className={cn(
-                        'flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5',
-                        previewTab === 'client'
-                          ? 'bg-tikwifi-yellow text-tikwifi-black shadow-sm'
-                          : 'text-neutral-400 hover:text-white'
+                        'inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-[6px] text-[11.5px] font-medium transition-all cursor-pointer',
+                        active
+                          ? 'bg-white/[0.10] text-white'
+                          : 'text-[#7C828E] hover:text-[#D0D4DC]'
                       )}
                     >
-                      <Smartphone className="w-3.5 h-3.5" />
-                      <span>Parcours Client</span>
+                      <Icon className={cn('w-3.5 h-3.5', active ? 'text-[#E86A1C]' : '')} />
+                      <span className="hidden sm:inline">{tab.label}</span>
+                      <span className="sm:hidden">{tab.shortLabel}</span>
                     </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={previewTab === 'operator'}
-                      onClick={() => setPreviewTab('operator')}
-                      className={cn(
-                        'flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5',
-                        previewTab === 'operator'
-                          ? 'bg-tikwifi-yellow text-tikwifi-black shadow-sm'
-                          : 'text-neutral-400 hover:text-white'
-                      )}
-                    >
-                      <Router className="w-3.5 h-3.5" />
-                      <span>Console Opérateur</span>
-                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Corps du cockpit applicatif */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[370px]">
+              {/* Colonne gauche : Navigation réelle de l'application */}
+              <aside className="hidden lg:flex lg:col-span-3 flex-col justify-between border-r border-white/[0.07] bg-[#0B0C10] p-4">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between px-2">
+                    <span className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#5C616C]">
+                      Modules actifs
+                    </span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  </div>
+
+                  <div className="space-y-0.5">
+                    {[
+                      { label: 'Routeurs MikroTik', icon: Router, active: previewMode === 'orchestration' },
+                      { label: 'Zones & Points de vente', icon: MapPin, active: false },
+                      { label: 'Forfaits Hotspot', icon: Layers, active: previewMode === 'checkout' },
+                      { label: 'Ventes Mobile Money', icon: CreditCard, active: previewMode === 'checkout' },
+                      { label: 'Lots & Tickets Wi-Fi', icon: Ticket, active: false },
+                      { label: 'Portails Captifs', icon: Globe, active: previewMode === 'portal' },
+                      { label: 'Walled Garden', icon: ShieldCheck, active: previewMode === 'portal' },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <div
+                          key={item.label}
+                          className={cn(
+                            'flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12.5px] transition-colors',
+                            item.active
+                              ? 'bg-white/[0.07] text-[#F7F8F8] font-medium'
+                              : 'text-[#6E7480]'
+                          )}
+                        >
+                          <Icon className={cn('w-3.5 h-3.5 shrink-0', item.active ? 'text-[#E86A1C]' : 'text-[#525763]')} />
+                          <span className="truncate">{item.label}</span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
-                {previewTab === 'client' ? (
-                  <div className="space-y-4">
-                    {/* En-tête aperçu Client */}
-                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
+                <div className="pt-4 border-t border-white/[0.06] px-2 space-y-1">
+                  <p className="text-[10.5px] font-mono text-[#6E7480]">TRANSPORT SÉCURISÉ</p>
+                  <p className="text-[11.5px] text-[#C8CCD4] flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    <span>Relais mTLS · Sans IP publique</span>
+                  </p>
+                </div>
+              </aside>
+
+              {/* Colonne droite : Panneau interactif détaillé (hauteur stable desktop pour 0px layout shift) */}
+              <div
+                key={previewMode}
+                className="lg:col-span-9 p-5 sm:p-7 lg:min-h-[456px] flex flex-col justify-between animate-tab-enter"
+              >
+                {previewMode === 'orchestration' && (
+                  <div className="flex-1 flex flex-col justify-between gap-6">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.06]">
                       <div>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-tikwifi-yellow">
-                          Achat direct en ligne
-                        </span>
-                        <h2 className="text-base font-bold text-white mt-0.5">
-                          Pass Wi-Fi activé automatiquement
-                        </h2>
-                      </div>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                        Temps réel
-                      </span>
-                    </div>
-
-                    {/* Aperçu d'un forfait réel si disponible */}
-                    {plansLoading ? (
-                      <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 animate-pulse space-y-2.5">
-                        <div className="flex justify-between">
-                          <div className="h-4 w-28 bg-white/10 rounded" />
-                          <div className="h-5 w-20 bg-tikwifi-yellow/20 rounded-lg" />
-                        </div>
-                        <div className="h-3 w-44 bg-white/10 rounded" />
-                      </div>
-                    ) : featuredPlan ? (
-                      <div className="rounded-2xl bg-gradient-to-br from-tikwifi-yellow/15 via-white/[0.04] to-transparent border border-tikwifi-yellow/30 p-4 space-y-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-tikwifi-yellow">
-                              Offre disponible en direct
-                            </span>
-                            <p className="text-base font-bold text-white truncate mt-0.5">
-                              {featuredPlan.name}
-                            </p>
-                          </div>
-                          <span className="shrink-0 px-2.5 py-1 rounded-xl bg-tikwifi-yellow text-tikwifi-black text-sm font-black">
-                            {formatPriceXOF(featuredPlan.priceAmountXOF)}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-300">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5 text-tikwifi-yellow" />
-                            {formatPlanDuration(featuredPlan.durationMinutes)}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Wifi className="w-3.5 h-3.5 text-emerald-400" />
-                            {formatDataLimit(featuredPlan.dataLimitBytes) ?? 'Volume illimité'}
-                          </span>
-                          {zones.length > 0 && (
-                            <span className="inline-flex items-center gap-1">
-                              <MapPin className="w-3.5 h-3.5 text-neutral-400" />
-                              {zones.length === 1
-                                ? zones[0].name
-                                : `${zones.length} zones actives`}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-1.5">
-                        <div className="flex items-center gap-2 text-xs font-bold text-white">
-                          <Wifi className="w-4 h-4 text-tikwifi-yellow" />
-                          <span>Catalogue synchronisé en temps réel</span>
-                        </div>
-                        <p className="text-xs text-neutral-400 leading-relaxed">
-                          Les forfaits ouverts à la vente en ligne s&apos;affichent automatiquement
-                          selon votre zone Wi-Fi, avec tarification en FCFA.
+                        <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#E86A1C]">
+                          Architecture réseau managée
                         </p>
-                      </div>
-                    )}
-
-                    {/* Étapes visuelles du flux client */}
-                    <div className="space-y-2.5">
-                      {[
-                        {
-                          step: '01',
-                          icon: Layers,
-                          title: 'Sélection de la zone & du forfait',
-                          desc: 'Sans création de compte obligatoire',
-                        },
-                        {
-                          step: '02',
-                          icon: CreditCard,
-                          title: 'Paiement mobile sécurisé',
-                          desc: 'Confirmation cryptographique côté serveur',
-                        },
-                        {
-                          step: '03',
-                          icon: Ticket,
-                          title: 'Ticket créé & prêt sur le Hotspot',
-                          desc: 'Code délivré une seule fois après synchro MikroTik',
-                        },
-                      ].map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <div
-                            key={item.step}
-                            className="flex items-center gap-3 rounded-xl bg-white/[0.03] border border-white/[0.07] px-3.5 py-2.5"
-                          >
-                            <div className="w-8 h-8 rounded-lg bg-white/[0.07] text-tikwifi-yellow flex items-center justify-center shrink-0">
-                              <Icon className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs font-semibold text-white">{item.title}</p>
-                              <p className="text-[11px] text-neutral-400">{item.desc}</p>
-                            </div>
-                            <span className="text-[10px] font-mono font-bold text-neutral-500">
-                              {item.step}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <Link
-                      to="/buy"
-                      className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white text-tikwifi-black hover:bg-neutral-100 font-bold text-xs transition-colors"
-                    >
-                      <span>Ouvrir le catalogue public</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {/* En-tête aperçu Opérateur */}
-                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
-                      <div>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-tikwifi-yellow">
-                          Architecture Réseau & Gestion
-                        </span>
-                        <h2 className="text-base font-bold text-white mt-0.5">
-                          Zéro déplacement sur vos routeurs
+                        <h2 className="font-display text-lg font-semibold text-[#F7F8F8] mt-0.5">
+                          Synchronisation idempotente de bout en bout
                         </h2>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-tikwifi-yellow/15 text-tikwifi-yellow border border-tikwifi-yellow/25 shrink-0">
-                        MikroTik
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-[#C8CCD4] self-start sm:self-auto">
+                        RouterOS v6 / v7
                       </span>
                     </div>
 
-                    {/* Schéma propre du pipeline backend -> routeur */}
-                    <div className="rounded-2xl bg-black/40 border border-white/10 p-4 space-y-3">
-                      <div className="flex items-center justify-between text-[11px] font-mono text-neutral-400">
-                        <span>PIPELINE DE PROVISIONNEMENT</span>
-                        <span className="text-emerald-400">IDEMPOTENT</span>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="rounded-xl bg-white/[0.05] border border-white/10 p-2.5">
-                          <LayoutDashboard className="w-4 h-4 text-tikwifi-yellow mx-auto mb-1.5" />
-                          <p className="text-[11px] font-bold text-white">Dashboard</p>
-                          <p className="text-[10px] text-neutral-400">Lots & Forfaits</p>
-                        </div>
-                        <div className="rounded-xl bg-tikwifi-yellow/10 border border-tikwifi-yellow/30 p-2.5">
-                          <Server className="w-4 h-4 text-tikwifi-yellow mx-auto mb-1.5" />
-                          <p className="text-[11px] font-bold text-white">Tunnel VPN</p>
-                          <p className="text-[10px] text-amber-200/80">Gateway / WG</p>
-                        </div>
-                        <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-2.5">
-                          <Router className="w-4 h-4 text-emerald-400 mx-auto mb-1.5" />
-                          <p className="text-[11px] font-bold text-white">MikroTik</p>
-                          <p className="text-[10px] text-emerald-200/80">ROS v6 & v7</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Liste des capacités clés */}
-                    <div className="space-y-2">
+                    {/* Chaîne de flux réelle */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       {[
-                        'Génération & révocation à distance des tickets Hotspot',
-                        'Éditeur visuel & publication directe des portails captifs',
-                        'Suivi des lots vendeurs, encaissements & commissions',
-                        'Chiffrement AES-256-GCM des identifiants routeurs',
-                      ].map((capability) => (
+                        {
+                          tag: '01 · CONSOLE CLOUD',
+                          title: 'Forfaits & Lots',
+                          desc: 'Création des profils débit, durées et lots attribués par point de vente.',
+                          accent: 'text-[#F7F8F8]',
+                        },
+                        {
+                          tag: '02 · TUNNEL CHIFFRÉ',
+                          title: 'Relais mTLS / VPN',
+                          desc: 'Accès aux routeurs derrière 4G, Starlink ou CGNAT sans exposition publique.',
+                          accent: 'text-[#E86A1C]',
+                        },
+                        {
+                          tag: '03 · BORNES HOTSPOT',
+                          title: 'Routeurs MikroTik',
+                          desc: 'Provisionnement atomique des utilisateurs, Walled Garden et révocation.',
+                          accent: 'text-[#F5B841]',
+                        },
+                      ].map((node) => (
                         <div
-                          key={capability}
-                          className="flex items-start gap-2.5 text-xs text-neutral-200"
+                          key={node.tag}
+                          className="rounded-xl bg-white/[0.025] border border-white/[0.07] p-4 space-y-2"
                         >
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                          <span>{capability}</span>
+                          <p className="text-[10px] font-mono tracking-[0.1em] text-[#6E7480]">
+                            {node.tag}
+                          </p>
+                          <p className={cn('font-display text-sm font-semibold', node.accent)}>
+                            {node.title}
+                          </p>
+                          <p className="text-xs text-[#8A8F98] leading-relaxed">{node.desc}</p>
                         </div>
                       ))}
                     </div>
 
-                    <Link
-                      to={isSignedIn ? dashboardPath : '/login'}
-                      className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-tikwifi-yellow text-tikwifi-black hover:bg-amber-400 font-bold text-xs transition-colors"
-                    >
-                      <span>{isSignedIn ? 'Ouvrir mon espace' : 'Se connecter à l’espace Pro'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
+                    {/* Aperçu technique RouterOS / Sync (inspiration Mikroot) */}
+                    <div className="rounded-xl bg-[#08090A] border border-white/[0.07] p-4 font-mono text-[11px] sm:text-[11.5px] space-y-2 overflow-x-auto">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[#7C828E] pb-2 border-b border-white/[0.06]">
+                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                          <Server className="w-3.5 h-3.5 text-[#E86A1C]" />
+                          <span>journal-orchestration.log</span>
+                        </span>
+                        <span className="text-[10px] text-emerald-400 whitespace-nowrap">
+                          SYNCHRONISATION ATOMIQUE
+                        </span>
+                      </div>
+                      <div className="space-y-1.5 text-[#9CA3AF]">
+                        <p>
+                          <span className="text-[#5C616C]">router.relay</span>{' '}
+                          <span className="text-emerald-400">CONNECTED</span>{' '}
+                          <span className="text-[#D0D4DC]">tunnel=mtls-relay</span>{' '}
+                          <span className="text-[#6E7480]">credentials=aes-256-gcm</span>
+                        </p>
+                        <p>
+                          <span className="text-[#5C616C]">hotspot.profile</span>{' '}
+                          <span className="text-[#F5B841]">SYNCED</span>{' '}
+                          <span className="text-[#D0D4DC]">rate-limit &amp; session-timeout appliqués</span>
+                        </p>
+                        <p>
+                          <span className="text-[#5C616C]">walled.garden</span>{' '}
+                          <span className="text-emerald-400">VERIFIED</span>{' '}
+                          <span className="text-[#D0D4DC]">règles paiement &amp; portail actives (règles tierces préservées)</span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {previewMode === 'checkout' && (
+                  <div className="flex-1 flex flex-col justify-between gap-6">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.06]">
+                      <div>
+                        <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#E86A1C]">
+                          Encaissement &amp; délivrance automatique
+                        </p>
+                        <h2 className="font-display text-lg font-semibold text-[#F7F8F8] mt-0.5">
+                          Paiement Mobile Money → Ticket prêt sur le Hotspot
+                        </h2>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-mono text-emerald-400 self-start sm:self-auto">
+                        Idempotence serveur
+                      </span>
+                    </div>
+
+                    <div className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+                      {/* Offre réelle synchronisée (ou structure neutre si aucune offre publiée) */}
+                      <div className="md:col-span-7 rounded-xl bg-white/[0.025] border border-white/[0.08] p-5 flex flex-col justify-between space-y-5">
+                        {plansLoading ? (
+                          <div className="space-y-3 animate-pulse">
+                            <div className="h-3 w-28 bg-white/10 rounded" />
+                            <div className="h-6 w-44 bg-white/10 rounded" />
+                            <div className="h-3 w-56 bg-white/5 rounded" />
+                          </div>
+                        ) : featuredPlan ? (
+                          <>
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="space-y-1">
+                                <span className="text-[10.5px] font-mono uppercase tracking-[0.1em] text-[#F5B841]">
+                                  Offre active du catalogue
+                                </span>
+                                <h3 className="font-display text-xl font-semibold text-[#F7F8F8]">
+                                  {featuredPlan.name}
+                                </h3>
+                              </div>
+                              <span className="px-3 py-1 rounded-full bg-[#E86A1C] text-white text-sm font-semibold tabular-nums">
+                                {formatPriceXOF(featuredPlan.priceAmountXOF)}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-white/[0.06] text-xs">
+                              <div className="flex items-center gap-2 text-[#C8CCD4]">
+                                <Clock className="w-3.5 h-3.5 text-[#F5B841]" />
+                                <span>{formatPlanDuration(featuredPlan.durationMinutes)}</span>
+                              </div>
+                              <div className="flex items-center gap-2 text-[#C8CCD4]">
+                                <Wifi className="w-3.5 h-3.5 text-[#E86A1C]" />
+                                <span>{formatDataLimit(featuredPlan.dataLimitBytes) ?? 'Volume illimité'}</span>
+                              </div>
+                              {zones.length > 0 && (
+                                <div className="col-span-2 flex items-center gap-2 text-[#8A8F98]">
+                                  <MapPin className="w-3.5 h-3.5 text-[#6E7480]" />
+                                  <span>
+                                    {zones.length === 1
+                                      ? `Zone active : ${zones[0].name}`
+                                      : `${zones.length} zones Wi-Fi synchronisées`}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="space-y-2.5">
+                            <span className="text-[10.5px] font-mono uppercase tracking-[0.1em] text-[#F5B841]">
+                              Catalogue dynamique en FCFA
+                            </span>
+                            <h3 className="font-display text-lg font-semibold text-[#F7F8F8]">
+                              Tarifs publiés par zone Wi-Fi
+                            </h3>
+                            <p className="text-xs text-[#8A8F98] leading-relaxed">
+                              Les forfaits configurés dans votre console apparaissent
+                              automatiquement sur le portail d&apos;achat public, sans création de
+                              compte client.
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between pt-3 border-t border-white/[0.06] text-[11.5px] text-[#8A8F98]">
+                          <span>Règlement Mobile Money vérifié</span>
+                          <Link
+                            to="/buy"
+                            className="inline-flex items-center gap-1 text-[#F7F8F8] hover:text-[#E86A1C] font-medium transition-colors"
+                          >
+                            <span>Tester /buy</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </Link>
+                        </div>
+                      </div>
+
+                      {/* Aperçu reçu ticket */}
+                      <div className="md:col-span-5 rounded-xl bg-[#08090A] border border-white/[0.08] p-5 flex flex-col justify-between space-y-4">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10.5px] font-mono uppercase tracking-[0.1em] text-[#6E7480]">
+                            Délivrance finale
+                          </span>
+                          <span className="text-[10px] font-mono text-emerald-400">
+                            PAYÉ &amp; ACTIVÉ
+                          </span>
+                        </div>
+
+                        <div className="rounded-lg bg-[#111217] border border-white/[0.08] p-3.5 text-center space-y-1">
+                          <span className="text-[9.5px] font-mono uppercase tracking-[0.14em] text-[#6E7480]">
+                            Format Voucher ou Compte
+                          </span>
+                          <p className="font-mono text-base font-bold tracking-[0.22em] text-[#F5B841]">
+                            ••••-••••
+                          </p>
+                          <p className="text-[11px] text-[#8A8F98]">
+                            Reçu PNG téléchargeable hors ligne
+                          </p>
+                        </div>
+
+                        <div className="space-y-1.5 text-[11.5px] text-[#9CA3AF]">
+                          <div className="flex items-center gap-2">
+                            <Check className="w-3.5 h-3.5 text-[#E86A1C] shrink-0" />
+                            <span>Reprise de commande en cas de coupure</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Check className="w-3.5 h-3.5 text-[#E86A1C] shrink-0" />
+                            <span>Aucun double débit possible</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {previewMode === 'portal' && (
+                  <div className="flex-1 flex flex-col justify-between gap-6">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.06]">
+                      <div>
+                        <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#E86A1C]">
+                          Expérience portail captif intégrée
+                        </p>
+                        <h2 className="font-display text-lg font-semibold text-[#F7F8F8] mt-0.5">
+                          Édition visuelle et déploiement direct sur MikroTik
+                        </h2>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-[#C8CCD4] self-start sm:self-auto">
+                        login.html · status.html
+                      </span>
+                    </div>
+
+                    <div className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+                      <div className="md:col-span-7 flex">
+                        <div className="w-full rounded-xl bg-[#08090A] border border-white/[0.07] p-5 flex flex-col justify-between gap-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#7C828E]">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Sliders className="w-3.5 h-3.5 text-[#E86A1C]" />
+                              <span>Configuration du portail Hotspot</span>
+                            </span>
+                            <span className="text-emerald-400">Sauvegarde versionnée</span>
+                          </div>
+                          <div className="space-y-2 text-xs">
+                            {[
+                              { k: 'Bouton achat en ligne', v: 'Lien direct vers /buy (Walled Garden)' },
+                              { k: 'Mode de saisie', v: 'Code Voucher unique ou Identifiant + Passe' },
+                              { k: 'Publication routeur', v: 'Déploiement distant avec historique de versions' },
+                              { k: 'Règles tierces MikroTik', v: 'Préservées à chaque synchronisation' },
+                            ].map((row) => (
+                              <div
+                                key={row.k}
+                                className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-2 border-t border-white/[0.05]"
+                              >
+                                <span className="text-[#8A8F98]">{row.k}</span>
+                                <span className="text-[#E5E7EB] font-medium">{row.v}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Aperçu mobile portail captif */}
+                      <div className="md:col-span-5 flex items-center justify-center">
+                        <div className="w-full max-w-[260px] rounded-[22px] bg-[#111217] border border-white/[0.12] p-4 space-y-3.5">
+                          <div className="flex items-center justify-between text-[10px] font-mono text-[#6E7480]">
+                            <span>WI-FI HOTSPOT</span>
+                            <Wifi className="w-3.5 h-3.5 text-[#E86A1C]" />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="font-display text-sm font-semibold text-white">
+                              Accès Internet Wi-Fi
+                            </p>
+                            <p className="text-[11px] text-[#8A8F98]">
+                              Entrez votre code ou achetez un forfait instantané.
+                            </p>
+                          </div>
+                          <div className="rounded-lg bg-[#08090A] border border-white/[0.09] px-3 py-2 text-[11px] font-mono text-[#6E7480]">
+                            Code ticket...
+                          </div>
+                          <div className="space-y-1.5">
+                            <div className="w-full py-2 rounded-lg bg-[#F7F8F8] text-[#08090A] text-center text-[11px] font-semibold">
+                              Se connecter
+                            </div>
+                            <div className="w-full py-2 rounded-lg bg-[#E86A1C]/15 border border-[#E86A1C]/40 text-[#FF9B5A] text-center text-[11px] font-medium">
+                              Acheter un pass Mobile Money
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -421,4 +565,3 @@ export function LandingHero({
     </section>
   );
 }
-

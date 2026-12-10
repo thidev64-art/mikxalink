@@ -216,7 +216,7 @@ export function PublicPaymentPage(): React.JSX.Element {
         data-testid="payment-no-session"
         className="p-6 text-center space-y-4"
       >
-        <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+        <div className="w-12 h-12 rounded-2xl bg-[#FFF4EB] text-[#F07824] flex items-center justify-center mx-auto border border-[#FBC9A2]">
           <AlertCircle className="w-6 h-6" />
         </div>
         <div className="space-y-1">
@@ -244,7 +244,7 @@ export function PublicPaymentPage(): React.JSX.Element {
         <button
           type="button"
           onClick={() => navigate(`/buy/order/${encodeURIComponent(orderReference)}`)}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-tikwifi-black transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary hover:text-brand-cobalt transition-colors cursor-pointer"
         >
           <span>Suivi de la commande {orderReference}</span>
           <ArrowRight className="w-3.5 h-3.5" />
@@ -256,37 +256,37 @@ export function PublicPaymentPage(): React.JSX.Element {
       </div>
 
       <div className="space-y-1">
-        <h1 className="text-xl sm:text-2xl font-extrabold text-tikwifi-black tracking-tight">
+        <h1 className="font-display text-xl sm:text-2xl font-extrabold text-ink-primary tracking-tight">
           Règlement de votre commande
         </h1>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-ink-secondary">
           Votre ticket Wi-Fi sera généré et activé automatiquement dès la confirmation du paiement
           par le serveur.
         </p>
       </div>
 
       {/* Résumé de la commande à régler */}
-      <Card className="p-5 border-slate-200 bg-white space-y-3">
+      <Card className="p-5 border-surface-border bg-white space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Forfait commandé
             </span>
-            <h2 className="text-base font-bold text-tikwifi-black">
+            <h2 className="font-display text-base font-extrabold text-ink-primary">
               {session?.planName || orderStatus?.planName || 'Pass Wi-Fi Hotspot'}
             </h2>
             {session?.durationMinutes ? (
-              <span className="inline-flex items-center gap-1 text-xs text-slate-500 mt-0.5">
-                <Clock className="w-3.5 h-3.5 text-amber-600" />
+              <span className="inline-flex items-center gap-1 text-xs text-ink-secondary mt-0.5">
+                <Clock className="w-3.5 h-3.5 text-brand-cobalt" />
                 <span>Durée : {formatPlanDuration(session.durationMinutes)}</span>
               </span>
             ) : null}
           </div>
 
           <div className="text-right">
-            <span className="text-[11px] text-slate-400 block">Total à payer</span>
+            <span className="text-[11px] text-ink-muted block">Total à payer</span>
             <span
-              className="text-xl font-black text-tikwifi-black"
+              className="font-display text-xl font-black text-brand-navy tabular-nums"
               data-testid="payment-amount-xof"
             >
               {formatPriceXOF(paymentData?.amountXOF ?? session?.amountXOF ?? 0)}
@@ -295,12 +295,12 @@ export function PublicPaymentPage(): React.JSX.Element {
         </div>
 
         {paymentData && (
-          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="pt-2.5 border-t border-surface-border/70 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
             <span>
               Réf. paiement :{' '}
-              <strong className="font-mono text-slate-700">{paymentData.paymentReference}</strong>
+              <strong className="font-mono text-ink-primary">{paymentData.paymentReference}</strong>
             </span>
-            <Badge variant="warning" size="sm">
+            <Badge variant="warning" size="sm" dot>
               En attente de confirmation serveur
             </Badge>
           </div>
@@ -314,8 +314,8 @@ export function PublicPaymentPage(): React.JSX.Element {
           data-testid="payment-initializing"
           className="p-6 text-center space-y-3"
         >
-          <RefreshCw className="w-6 h-6 animate-spin text-amber-500 mx-auto" />
-          <p className="text-sm font-medium text-slate-700">
+          <RefreshCw className="w-6 h-6 animate-spin text-brand-cobalt mx-auto" />
+          <p className="text-sm font-medium text-ink-primary">
             Initialisation sécurisée de votre session de paiement...
           </p>
         </Card>
@@ -365,21 +365,21 @@ export function PublicPaymentPage(): React.JSX.Element {
         return (
         <Card className="p-5 sm:p-6 space-y-4" data-testid="payment-awaiting-webhook">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-[#FFF4EB] text-[#F07824] border border-[#FBC9A2] flex items-center justify-center shrink-0">
               <CreditCard className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-ink-primary">
                 {isExternalProvider
                   ? redirectingCheckout
                     ? 'Redirection vers la page de paiement MoneyFusion...'
                     : 'Finalisez votre paiement sur MoneyFusion'
                   : 'En attente de la confirmation du paiement'}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-600">
+              <p className="text-xs sm:text-sm text-ink-secondary">
                 {isExternalProvider
                   ? "Vous allez être redirigé vers l'interface sécurisée MoneyFusion. Après règlement, vous serez automatiquement renvoyé vers votre page de suivi pour recevoir votre ticket."
-                  : 'Ne fermez pas cette page. Dès que le serveur TikWiFi reçoit la confirmation sécurisée du paiement, vous serez automatiquement redirigé vers votre ticket Wi-Fi.'}
+                  : 'Ne fermez pas cette page. Dès que le serveur MIKXALINK reçoit la confirmation sécurisée du paiement, vous serez automatiquement redirigé vers votre ticket Wi-Fi.'}
               </p>
             </div>
           </div>
@@ -387,27 +387,27 @@ export function PublicPaymentPage(): React.JSX.Element {
           {isExternalProvider && safeCheckoutUrl && (
             <div
               data-testid="moneyfusion-checkout-panel"
-              className="p-4 rounded-2xl border border-amber-300 bg-amber-50/70 space-y-3"
+              className="p-4 rounded-2xl border border-[#FBC9A2] bg-[#FFF4EB] space-y-3"
             >
               <a
                 href={safeCheckoutUrl}
                 rel="noopener noreferrer"
                 data-testid="moneyfusion-checkout-link"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-tikwifi-black text-white font-bold text-sm hover:bg-neutral-800 transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-full bg-[#F07824] text-white font-semibold text-sm hover:bg-[#DC6514] transition-colors"
               >
                 <span>Payer sur MoneyFusion</span>
-                <ExternalLink className="w-4 h-4 text-tikwifi-yellow" />
+                <ExternalLink className="w-4 h-4 text-[#FFC247]" />
               </a>
-              <p className="text-[11px] text-amber-900/80 text-center">
+              <p className="text-[11px] text-brand-navy/80 text-center">
                 Si la redirection automatique ne démarre pas sous quelques secondes, cliquez sur le
                 bouton ci-dessus.
               </p>
             </div>
           )}
 
-          <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+          <div className="flex items-center justify-between p-3 rounded-2xl bg-surface-canvas border border-surface-border text-xs text-ink-secondary">
             <div className="flex items-center gap-2">
-              <RefreshCw className="w-4 h-4 animate-spin text-amber-600 shrink-0" />
+              <RefreshCw className="w-4 h-4 animate-spin text-brand-cobalt shrink-0" />
               <span>Vérification automatique auprès du serveur...</span>
             </div>
             <Button
@@ -424,19 +424,19 @@ export function PublicPaymentPage(): React.JSX.Element {
           {testModeEnabled && (
             <div
               data-testid="dev-payment-simulator"
-              className="mt-4 p-4 rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50/70 space-y-3"
+              className="mt-4 p-4 rounded-2xl border-2 border-dashed border-[#FBC9A2] bg-[#FFF4EB] space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-amber-900 font-bold text-xs uppercase tracking-wider">
-                  <FlaskConical className="w-4 h-4 text-amber-700 shrink-0" />
+                <div className="flex items-center gap-2 text-brand-navy font-bold text-xs uppercase tracking-wider">
+                  <FlaskConical className="w-4 h-4 text-brand-cobalt shrink-0" />
                   <span>Mode test activé (Local / Staging uniquement)</span>
                 </div>
-                <Badge variant="yellow" size="sm">
+                <Badge variant="info" size="sm">
                   Sandbox HMAC
                 </Badge>
               </div>
 
-              <p className="text-xs text-amber-900/90 leading-relaxed">
+              <p className="text-xs text-brand-navy/80 leading-relaxed">
                 Simule un événement de paiement côté serveur dans le même pipeline métier que
                 MoneyFusion (contrôles, idempotence et provisionnement MikroTik réel).
               </p>
@@ -501,7 +501,7 @@ export function PublicPaymentPage(): React.JSX.Element {
             </div>
           )}
 
-          <div className="pt-2 flex items-center justify-between text-xs text-slate-500">
+          <div className="pt-2 flex items-center justify-between text-xs text-ink-secondary">
             <span className="inline-flex items-center gap-1">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
               <span>Validation exclusivement côté serveur</span>
@@ -509,7 +509,7 @@ export function PublicPaymentPage(): React.JSX.Element {
             <button
               type="button"
               onClick={() => navigate(`/buy/order/${encodeURIComponent(orderReference)}`)}
-              className="font-semibold text-tikwifi-black underline hover:text-amber-600 cursor-pointer"
+              className="font-semibold text-brand-cobalt underline hover:text-brand-cobalt-hover cursor-pointer"
             >
               Accéder à la page de suivi
             </button>

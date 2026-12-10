@@ -2,6 +2,9 @@ import { Router, Request, Response } from 'express';
 import { PublicController } from '../controllers/public.controller';
 import { PublicOrderController } from '../controllers/public-order.controller';
 import { PaymentController } from '../controllers/payment.controller';
+import { RouterOnboardingController } from '../controllers/router-onboarding.controller';
+import { RouterOnboardingService } from '../services/router-onboarding.service';
+import { getDefaultRouterOnboardingService } from '../services/default-router-onboarding';
 import { PublicCatalogService } from '../services/public-catalog.service';
 import { PublicOrderService } from '../services/public-order.service';
 import { PaymentService } from '../services/payment.service';
@@ -56,6 +59,7 @@ import {
 } from '../domain/schemas/order.schema';
 import { initiateOrderPaymentSchema } from '../domain/schemas/order-payment.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
+import { routerBootstrapTokenParamSchema } from '../domain/schemas/onboarding.schema';
 
 // Instances par défaut pour l'environnement d'exécution de production
 const defaultPlanRepo = new FirestorePlanRepository();
@@ -192,7 +196,8 @@ export const createPublicRouter = (
   customTicketRepo?: ITicketRepository,
   customSaleRepo?: ISaleRepository,
   customMikrotikFactory?: IMikrotikClientFactory,
-  customFulfillmentService?: OrderFulfillmentService
+  customFulfillmentService?: OrderFulfillmentService,
+  customOnboardingService?: RouterOnboardingService
 ): Router => {
   const router = Router();
 
@@ -287,6 +292,9 @@ export const createPublicRouter = (
       : defaultPaymentService);
   orderService.configurePaymentReconciliation(paymentService);
   const paymentController = new PaymentController(paymentService);
+  const onboardingController = new RouterOnboardingController(
+    customOnboardingService || getDefaultRouterOnboardingService()
+  );
 
   // Protection contre le déni de service et le scraping agressif
   const publicRateLimiter = createRateLimiter({
@@ -297,7 +305,20 @@ export const createPublicRouter = (
     windowMs: 15 * 60 * 1000,
     maxRequests: 10,
   });
+  const bootstrapFetchRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 25,
+  });
   router.use(publicRateLimiter);
+
+  // 0. Téléchargement éphémère du script d'initialisation MikroTik (/tool fetch)
+  // GET /api/v1/public/routers/bootstrap/:token
+  router.get(
+    '/routers/bootstrap/:token',
+    bootstrapFetchRateLimiter,
+    validateRequest({ params: routerBootstrapTokenParamSchema }),
+    onboardingController.fetchBootstrapScript
+  );
 
   // 1. Catalogue et points d'accès
   // GET /api/v1/public/plans (Catalogue des forfaits disponibles en ligne)

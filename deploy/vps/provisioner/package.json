@@ -1,0 +1,19 @@
+{
+  "name": "miksalink-vps-provisioner",
+  "version": "1.0.0",
+  "description": "Micro-service local à privilèges minimaux pour le provisionnement atomique ACCEL-PPP et registre relais mTLS Miksalink",
+  "main": "dist/daemon.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/daemon.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "private": true,
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

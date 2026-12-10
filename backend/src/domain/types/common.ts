@@ -29,6 +29,19 @@ export type PlanExpirationMode =
 
 export type VoucherMode = 'vc' | 'up';
 
+/**
+ * Combinaisons de caractères configurables par l'administrateur pour la génération des codes tickets
+ * (lots physiques et tickets achetés en ligne).
+ */
+export type TicketCodeCharset =
+  | 'digits'
+  | 'lowercase'
+  | 'uppercase'
+  | 'letters_mixed'
+  | 'alphanumeric_lower'
+  | 'alphanumeric_upper'
+  | 'alphanumeric_mixed';
+
 export interface PlanSnapshot {
   planId: string;
   planName: string;

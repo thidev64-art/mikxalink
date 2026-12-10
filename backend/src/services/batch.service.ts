@@ -329,7 +329,8 @@ export class BatchService {
       quantity: validated.quantity,
       batchGenerationOptions: {
         codeLength: validated.codeLength,
-        ticketPrefix: validated.ticketPrefix ? validated.ticketPrefix.trim().toUpperCase() : null,
+        ...(validated.codeCharset ? { codeCharset: validated.codeCharset } : {}),
+        ticketPrefix: validated.ticketPrefix ? validated.ticketPrefix.trim() : null,
         voucherMode: validated.voucherMode,
       },
       totalNominalValueXOF: financials.totalNominalValueXOF,

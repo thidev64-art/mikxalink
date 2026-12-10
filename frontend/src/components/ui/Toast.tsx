@@ -68,42 +68,60 @@ export function ToastProvider({ children }: { children: React.ReactNode }): Reac
       value={{ toasts, addToast, removeToast, success, error, warning, info }}
     >
       {children}
-      {/* Container */}
-      <div className="fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-2.5 pointer-events-none">
+      <div className="fixed bottom-20 lg:bottom-5 right-4 sm:right-6 z-[60] flex max-w-sm flex-col gap-2 pointer-events-none">
         {toasts.map((toast) => {
           const getIcon = () => {
             switch (toast.type) {
               case 'success':
-                return <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0" />;
+                return (
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
+                    <CheckCircle2 className="h-4 w-4" />
+                  </div>
+                );
               case 'error':
-                return <AlertCircle className="h-5 w-5 text-red-500 shrink-0" />;
+                return (
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-400">
+                    <AlertCircle className="h-4 w-4" />
+                  </div>
+                );
               case 'warning':
-                return <AlertTriangle className="h-5 w-5 text-amber-500 shrink-0" />;
+                return (
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#FFC247]/15 text-[#FFC247]">
+                    <AlertTriangle className="h-4 w-4" />
+                  </div>
+                );
               default:
-                return <Info className="h-5 w-5 text-blue-500 shrink-0" />;
+                return (
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F07824]/20 text-[#F07824]">
+                    <Info className="h-4 w-4" />
+                  </div>
+                );
             }
           };
 
           return (
             <div
               key={toast.id}
-              className="pointer-events-auto flex items-start gap-3 rounded-xl border border-tikwifi-gray-border bg-white p-4 shadow-xl animate-in slide-in-from-bottom-5 duration-200"
+              className="pointer-events-auto flex items-center gap-3 rounded-[18px] border border-white/10 bg-[#171717] text-white pl-3 pr-2.5 py-2.5 shadow-[0_18px_44px_-12px_rgba(0,0,0,0.45)] animate-modal-pop"
             >
               {getIcon()}
               <div className="flex-1 min-w-0">
-                <h4 className="text-sm font-semibold text-neutral-900">{toast.title}</h4>
+                <h4 className="font-display text-[12.5px] font-semibold text-white leading-snug">
+                  {toast.title}
+                </h4>
                 {toast.message && (
-                  <p className="mt-0.5 text-xs text-tikwifi-gray-text leading-relaxed">
+                  <p className="mt-0.5 text-[11.5px] text-white/70 leading-snug">
                     {toast.message}
                   </p>
                 )}
               </div>
               <button
+                type="button"
                 onClick={() => removeToast(toast.id)}
-                className="text-neutral-400 hover:text-neutral-700 transition-colors"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/50 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
                 aria-label="Fermer"
               >
-                <X className="h-4 w-4" />
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           );
@@ -120,4 +138,3 @@ export function useToast(): ToastContextType {
   }
   return context;
 }
-

@@ -64,7 +64,7 @@ export function PublicRecoverTicketPage(): React.JSX.Element {
         <button
           type="button"
           onClick={() => navigate('/buy')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-tikwifi-black transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary hover:text-brand-cobalt transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Retour aux forfaits</span>
@@ -72,10 +72,10 @@ export function PublicRecoverTicketPage(): React.JSX.Element {
       </div>
 
       <div className="space-y-1">
-        <h1 className="text-xl sm:text-2xl font-extrabold text-tikwifi-black tracking-tight">
+        <h1 className="font-display text-xl sm:text-2xl font-extrabold text-ink-primary tracking-tight">
           Retrouver mon ticket Wi-Fi
         </h1>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-ink-secondary">
           La page s&apos;est fermée après votre paiement ? Saisissez votre référence de commande et
           le numéro de téléphone utilisé lors de l&apos;achat pour réafficher votre reçu.
         </p>
@@ -143,7 +143,7 @@ export function PublicRecoverTicketPage(): React.JSX.Element {
             leftIcon={<Search className="w-4 h-4" />}
             rightIcon={<ArrowRight className="w-4 h-4" />}
             data-testid="recover-submit-btn"
-            className="w-full font-bold"
+            className="w-full rounded-full font-bold"
           >
             Retrouver mon ticket
           </Button>

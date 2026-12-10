@@ -8,6 +8,7 @@ import {
   UserRole,
   PlanExpirationMode,
   VoucherMode,
+  TicketCodeCharset,
 } from './common';
 
 // -------------------------------------------------------------
@@ -20,8 +21,10 @@ export type RouterConnectionMode = 'mtls-relay' | 'gateway' | 'direct';
 export interface RouterOnlineTicketConfig {
   /** Mode de génération des tickets achetés en ligne sur ce MikroTik : 'vc' (Voucher / code unique) ou 'up' (Identifiant + Mot de passe) */
   voucherMode: VoucherMode;
-  /** Longueur de la partie aléatoire du code généré (4 à 12 caractères, défaut : 8) */
+  /** Longueur de la partie aléatoire du code généré (4 à 16 caractères, défaut : 8) */
   codeLength: number;
+  /** Jeu de caractères configuré par l'administrateur (défaut effectif : 'alphanumeric_upper') */
+  codeCharset?: TicketCodeCharset;
   /** Préfixe optionnel du code (ex: 'ONL-', 'WIFI-' ou '' pour aucun préfixe ; défaut : 'ONL-') */
   ticketPrefix: string;
   /** URL de connexion du portail captif MikroTik pour le bouton de connexion automatique 1-clic (ex: http://10.5.50.1/login) */
@@ -41,6 +44,21 @@ export interface RouterEntity extends BaseDomainEntity {
   agentId?: string | null;
   allowDirectTcp?: boolean;
   onlineTicketConfig?: RouterOnlineTicketConfig | null;
+  vpnUsername?: string | null;
+  vpnIp?: string | null;
+  onboardingStatus?:
+    | 'preparing'
+    | 'script_ready'
+    | 'awaiting_script'
+    | 'connecting'
+    | 'rotating_credentials'
+    | 'configuring'
+    | 'operational'
+    | 'failed'
+    | 'expired'
+    | null;
+  onboardingSessionId?: string | null;
+  bootstrapRotatedAt?: Date | null;
   macAddress: string | null;
   model: string | null;
   uptimeSeconds: number | null;
@@ -180,6 +198,7 @@ export type TicketBatchStatus =
 
 export interface BatchGenerationOptions {
   codeLength: number; // Longueur du code (3 à 16, défaut: 6)
+  codeCharset?: TicketCodeCharset; // Jeu de caractères (chiffres, minuscules, majuscules, combinaisons)
   ticketPrefix: string | null; // Préfixe optionnel (ex: "TIK-")
   voucherMode: VoucherMode; // 'vc' (Username = Password) ou 'up' (Username + Password)
 }

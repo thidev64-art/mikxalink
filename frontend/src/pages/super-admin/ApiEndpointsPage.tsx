@@ -461,7 +461,7 @@ export function ApiEndpointsPage(): React.JSX.Element {
       header: 'Méthode',
       render: (r) => {
         const colors = {
-          GET: 'bg-blue-100 text-blue-800 border-blue-200',
+          GET: 'bg-[#FFF4EB] text-[#C2550E] border-[#FBC9A2]',
           POST: 'bg-amber-100 text-amber-900 border-amber-300',
           PATCH: 'bg-emerald-100 text-emerald-800 border-emerald-200',
           DELETE: 'bg-rose-100 text-rose-800 border-rose-200',
@@ -524,7 +524,7 @@ export function ApiEndpointsPage(): React.JSX.Element {
     <div className="space-y-6">
       <PageHeader
         title="Inventaire Technique des Routes API"
-        description="Cartographie exacte des 41 routes REST du backend TikWiFi, statuts de test et règles d'autorisation"
+        description="Cartographie exacte des 41 routes REST du backend MIKXALINK, statuts de test et règles d'autorisation"
         breadcrumbs={[
           { label: 'Accueil', href: '/super-admin/dashboard' },
           { label: 'Plateforme' },

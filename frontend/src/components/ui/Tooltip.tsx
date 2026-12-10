@@ -40,7 +40,7 @@ export function Tooltip({
       {isVisible && (
         <div
           role="tooltip"
-          className={`pointer-events-none absolute z-50 whitespace-nowrap rounded-lg bg-neutral-900 px-2.5 py-1.5 text-xs font-medium text-white shadow-lg animate-in fade-in duration-100 ${getPositionClasses()}`}
+          className={`pointer-events-none absolute z-50 whitespace-nowrap rounded-full bg-[#171717] px-3 py-1.5 text-[11.5px] font-medium text-white shadow-[0_12px_28px_-8px_rgba(23,23,23,0.38)] animate-modal-pop ${getPositionClasses()}`}
         >
           {content}
         </div>
@@ -48,4 +48,3 @@ export function Tooltip({
     </div>
   );
 }
-

@@ -38,21 +38,21 @@ export function FilterBar({
         value={searchValue || ''}
         onChange={onSearchChange}
         placeholder={searchPlaceholder}
-        className="w-full sm:w-64"
+        className="w-full sm:w-72"
       />
     ) : null);
 
   return (
     <div
       className={cn(
-        'flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 rounded-2xl bg-white border border-tikwifi-gray-border shadow-card',
+        'flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3.5 rounded-[20px] bg-white border border-surface-border shadow-bento',
         className
       )}
       {...props}
     >
       <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
         {renderedSearch}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {filters?.map((f) => (
             <FilterButton
               key={f.id}
@@ -67,7 +67,7 @@ export function FilterBar({
       </div>
 
       {actions && (
-        <div className="flex items-center gap-2 self-end sm:self-auto shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-tikwifi-gray-border/60">
+        <div className="flex items-center gap-2 self-end sm:self-auto shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-surface-border/70">
           {actions}
         </div>
       )}
@@ -91,19 +91,19 @@ export function FilterButton({
       type="button"
       onClick={onClick}
       className={cn(
-        'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border cursor-pointer',
+        'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] border cursor-pointer',
         active
-          ? 'bg-neutral-900 text-white border-neutral-900 shadow-xs'
-          : 'bg-tikwifi-gray-bg text-tikwifi-gray-text hover:text-neutral-900 border-tikwifi-gray-border hover:bg-neutral-100'
+          ? 'bg-[#171717] text-white border-[#171717]'
+          : 'bg-[#F5F6F8] text-[#52525B] hover:text-[#171717] border-[#E8EAED] hover:bg-[#ECEEF2]'
       )}
     >
-      <FilterIcon className="h-3 w-3" />
+      <FilterIcon className="h-3 w-3 opacity-75" />
       <span>{label}</span>
       {count !== undefined && (
         <span
           className={cn(
-            'px-1.5 py-0.2 rounded-full text-[10px]',
-            active ? 'bg-amber-400 text-black font-bold' : 'bg-neutral-200 text-neutral-700'
+            'px-1.5 py-0.5 rounded-full text-[10px] tabular-nums font-bold leading-none',
+            active ? 'bg-[#F07824] text-white' : 'bg-white text-[#171717] border border-[#E8EAED]'
           )}
         >
           {count}

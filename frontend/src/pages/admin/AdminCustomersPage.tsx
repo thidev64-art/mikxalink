@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import {
   adminCommerceService,
   AdminCustomerItem,
@@ -65,7 +67,7 @@ export function AdminCustomersPage(): React.JSX.Element {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-amber-400 text-neutral-950 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-brand-cobalt text-white shadow-2xs flex items-center justify-center">
               <Users className="w-5 h-5" />
             </span>
             <span>Clients Hotspot</span>
@@ -76,15 +78,7 @@ export function AdminCustomersPage(): React.JSX.Element {
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchCustomers}
-          disabled={loading}
-          leftIcon={<RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />}
-        >
-          Actualiser
-        </Button>
+        <RefreshButton onClick={fetchCustomers} loading={loading} className="self-start sm:self-auto" />
       </div>
 
       {/* KPIs */}
@@ -101,9 +95,9 @@ export function AdminCustomersPage(): React.JSX.Element {
             {data?.summary.payingCustomers ?? 0}
           </div>
         </Card>
-        <div className="bg-slate-950 text-white p-4 rounded-2xl border border-slate-900">
+        <div className="hero-cobalt-card p-5">
           <span className="text-[11px] font-bold uppercase text-slate-400">Volume cumulé payé</span>
-          <div className="text-2xl font-black text-amber-400 mt-1">
+          <div className="text-2xl font-black text-[#FFC247] mt-1">
             {formatXOF(data?.summary.totalRevenueXOF)}
           </div>
         </div>
@@ -123,9 +117,13 @@ export function AdminCustomersPage(): React.JSX.Element {
       </Card>
 
       {error && (
-        <div role="alert" className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-          {error}
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={fetchCustomers}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       {/* Tableau clients */}

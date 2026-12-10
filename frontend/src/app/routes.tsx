@@ -54,19 +54,20 @@ import { PublicRecoverTicketPage } from '@/pages/public/PublicRecoverTicketPage'
 import { PublicPointsOfSalePage } from '@/pages/public/PublicPointsOfSalePage';
 import { LandingPage } from '@/pages/public/LandingPage';
 import { useAuthUser } from '@/hooks/useAuthUser';
+import { MikxaLinkLogo } from '@/components/brand/MikxaLinkLogo';
 
 function RoleDashboardRedirect(): React.JSX.Element {
   const { isLoaded, isSignedIn, role } = useAuthUser();
 
   if (!isLoaded) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-950 text-white">
-        <div className="w-12 h-12 rounded-2xl bg-yellow-400 text-slate-950 flex items-center justify-center font-black text-xl mb-4 animate-pulse">
-          TW
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-[#F7F8FA] text-[#0B0B0E]">
+        <div className="mb-5 animate-pulse">
+          <MikxaLinkLogo layout="vertical" size="md" theme="light" />
         </div>
-        <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
-          <div className="w-2 h-2 rounded-full bg-yellow-400 animate-ping" />
-          <span>Initialisation sécurisée TikWiFi...</span>
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#4B505C]">
+          <div className="w-2 h-2 rounded-full bg-[#E86A1C] animate-ping" />
+          <span>Initialisation sécurisée MIKXALINK...</span>
         </div>
       </div>
     );
@@ -92,7 +93,7 @@ function RoleDashboardRedirect(): React.JSX.Element {
 export function AppRoutes(): React.JSX.Element {
   return (
     <Routes>
-      {/* Landing page publique officielle TikWiFi */}
+      {/* Landing page publique officielle MIKXALINK */}
       <Route path="/" element={<LandingPage />} />
 
       {/* Redirection dynamique post-connexion selon le profil actif */}

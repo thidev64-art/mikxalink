@@ -33,6 +33,9 @@ import {
 } from '../domain/schemas/dashboard.schema';
 import { ExecutionContext } from './interfaces/context.interface';
 import { ForbiddenError } from '../errors/AppError';
+import { sharedReadCache, resolveReadCacheTtlMs } from '../domain/utils/memory-ttl-cache';
+
+const DASHBOARD_OVERVIEW_CACHE_TTL_MS = 45_000;
 import { env, isPaymentTestModeEnabled } from '../config/env';
 import { HealthService } from './health.service';
 import { getFirebaseHealth } from '../config/firebase';
@@ -271,19 +274,24 @@ export class DashboardService {
       allWithdrawals,
       allIncidents,
       recentAuditLogsRaw,
-    ] = await Promise.all([
-      this.loadAllEntities(this.batchRepo, this.pageSize),
-      this.loadAllEntities(this.commissionRepo, this.pageSize),
-      this.saleRepo ? this.loadAllEntities(this.saleRepo, this.pageSize).catch(() => []) : Promise.resolve([]),
-      this.paymentRepo ? this.loadAllEntities(this.paymentRepo, this.pageSize).catch(() => []) : Promise.resolve([]),
-      this.orderRepo ? this.loadAllEntities(this.orderRepo, this.pageSize).catch(() => []) : Promise.resolve([]),
-      this.routerRepo ? this.routerRepo.findAll(500).catch(() => []) : Promise.resolve([]),
-      this.withdrawalRepo ? this.withdrawalRepo.findAll(500).catch(() => []) : Promise.resolve([]),
-      this.incidentRepo ? this.incidentRepo.findAll(500).catch(() => []) : Promise.resolve([]),
-      this.auditLogRepo && typeof this.auditLogRepo.findRecent === 'function'
-        ? this.auditLogRepo.findRecent(8).catch(() => [])
-        : Promise.resolve([]),
-    ]);
+    ] = await sharedReadCache.getOrLoad(
+      'dashboard:overview:raw',
+      resolveReadCacheTtlMs(DASHBOARD_OVERVIEW_CACHE_TTL_MS),
+      () =>
+        Promise.all([
+          this.loadAllEntities(this.batchRepo, this.pageSize),
+          this.loadAllEntities(this.commissionRepo, this.pageSize),
+          this.saleRepo ? this.loadAllEntities(this.saleRepo, this.pageSize).catch(() => []) : Promise.resolve([]),
+          this.paymentRepo ? this.loadAllEntities(this.paymentRepo, this.pageSize).catch(() => []) : Promise.resolve([]),
+          this.orderRepo ? this.loadAllEntities(this.orderRepo, this.pageSize).catch(() => []) : Promise.resolve([]),
+          this.routerRepo ? this.routerRepo.findAll(500).catch(() => []) : Promise.resolve([]),
+          this.withdrawalRepo ? this.withdrawalRepo.findAll(500).catch(() => []) : Promise.resolve([]),
+          this.incidentRepo ? this.incidentRepo.findAll(500).catch(() => []) : Promise.resolve([]),
+          this.auditLogRepo && typeof this.auditLogRepo.findRecent === 'function'
+            ? this.auditLogRepo.findRecent(8).catch(() => [])
+            : Promise.resolve([]),
+        ])
+    );
 
     const batches = cutoffMs === null ? allBatches : allBatches.filter((b) => inPeriod(b.createdAt));
     const commissions =

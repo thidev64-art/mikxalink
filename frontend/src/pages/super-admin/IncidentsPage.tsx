@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import {
   CheckCircle2,
   RefreshIcon,
@@ -195,30 +197,24 @@ export function IncidentsPage(): React.JSX.Element {
           ]}
         />
         <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Button variant="outline" size="sm" onClick={fetchIncidents} disabled={loading} className="text-xs">
-            <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          <RefreshButton onClick={fetchIncidents} loading={loading} />
           <Button
+            variant="primary"
             size="sm"
             onClick={() => setIsCreateModalOpen(true)}
-            className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
           >
-            <AddIcon className="w-3.5 h-3.5 mr-1" />
+            <AddIcon className="w-4 h-4" />
             Déclarer un Incident
           </Button>
         </div>
       </div>
 
       {feedback && (
-        <div
-          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between ${
-            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-red-50 text-red-900 border border-red-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600">×</button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* Filter Tabs */}
@@ -230,7 +226,7 @@ export function IncidentsPage(): React.JSX.Element {
               onClick={() => setStatusFilter(st)}
               className={`px-3 py-1.5 rounded-lg transition-all ${
                 statusFilter === st
-                  ? 'bg-slate-900 text-white'
+                  ? 'bg-brand-navy text-white'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
@@ -283,7 +279,7 @@ export function IncidentsPage(): React.JSX.Element {
               {loading ? (
                 <tr>
                   <td colSpan={7} className="text-center py-10 text-slate-400">
-                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                     Chargement des incidents...
                   </td>
                 </tr>
@@ -339,7 +335,7 @@ export function IncidentsPage(): React.JSX.Element {
                             size="sm"
                             onClick={() => handleTakeCharge(incident)}
                             disabled={actionLoading}
-                            className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs h-7"
+                            className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm text-xs h-7"
                           >
                             Prendre en charge
                           </Button>
@@ -458,7 +454,7 @@ export function IncidentsPage(): React.JSX.Element {
               <select
                 value={createForm.category}
                 onChange={(e) => setCreateForm({ ...createForm, category: e.target.value as any })}
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
               >
                 <option value="discrepancy">Écarts & Caisse</option>
                 <option value="network">Réseau Wi-Fi</option>
@@ -476,7 +472,7 @@ export function IncidentsPage(): React.JSX.Element {
               <select
                 value={createForm.severity}
                 onChange={(e) => setCreateForm({ ...createForm, severity: e.target.value as any })}
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
               >
                 <option value="low">Faible</option>
                 <option value="medium">Moyenne</option>
@@ -495,7 +491,7 @@ export function IncidentsPage(): React.JSX.Element {
               value={createForm.description}
               onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
               placeholder="Décrivez les symptômes, routeurs ou lots concernés..."
-              className="w-full p-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400"
+              className="w-full p-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30"
               required
             />
           </div>
@@ -504,7 +500,7 @@ export function IncidentsPage(): React.JSX.Element {
             <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
               Annuler
             </Button>
-            <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+            <Button type="submit" disabled={actionLoading} className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm">
               {actionLoading ? 'Enregistrement...' : "Créer l'incident"}
             </Button>
           </div>
@@ -528,7 +524,7 @@ export function IncidentsPage(): React.JSX.Element {
               value={resolutionNotes}
               onChange={(e) => setResolutionNotes(e.target.value)}
               placeholder="Ex: Routeur redémarré à distance et tables DHCP réinitialisées."
-              className="w-full p-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400"
+              className="w-full p-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30"
               required
             />
           </div>

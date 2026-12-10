@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import {
   adminCommerceService,
   AdminGlobalTicketItem,
@@ -192,18 +194,11 @@ export function GlobalTicketsTab(): React.JSX.Element {
   return (
     <div className="space-y-4" data-testid="global-tickets-tab">
       {feedback && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs font-medium flex items-center justify-between ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button type="button" onClick={() => setFeedback(null)} className="font-bold ml-4">
-            ×
-          </button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* KPIs */}
@@ -328,10 +323,10 @@ export function GlobalTicketsTab(): React.JSX.Element {
                   setSyncStatus(s);
                   setPage(1);
                 }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
                   syncStatus === s
-                    ? 'bg-neutral-950 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-brand-navy text-white shadow-xs'
+                    : 'bg-surface-subtle text-ink-secondary hover:bg-slate-200/80'
                 }`}
               >
                 {s === 'all' ? 'Tous' : s}
@@ -349,23 +344,19 @@ export function GlobalTicketsTab(): React.JSX.Element {
             >
               Export CSV (sans mots de passe)
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={fetchTickets}
-              disabled={loading}
-              leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-            >
-              Actualiser
-            </Button>
+            <RefreshButton onClick={fetchTickets} loading={loading} />
           </div>
         </div>
       </Card>
 
       {error && (
-        <div role="alert" className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-          {error}
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={fetchTickets}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       {/* Tableau global */}

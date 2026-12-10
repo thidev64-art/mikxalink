@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { EntityLifecycleModal } from '@/components/admin/EntityLifecycleModal';
 import {
   infrastructureService,
@@ -276,45 +278,35 @@ export function VendorsPage(): React.JSX.Element {
 
   return (
     <div className="space-y-6">
-      {/* Toast Feedback */}
+      {/* Alerte flottante discrète */}
       {feedback && (
-        <div
-          className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-red-50 text-red-800 border border-red-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-xs font-bold underline ml-4">
-            Fermer
-          </button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#E8EAED]">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <VendorIcon className="w-6 h-6 text-yellow-500" />
-            Équipe de Vente & Partenaires
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#171717] flex items-center gap-2">
+            <VendorIcon className="w-6 h-6 text-[#F07824]" />
+            Équipe de Vente &amp; Partenaires
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-[#6B7280] mt-1">
             Gestion des fiches vendeurs, invitations sécurisées, liaisons de compte Clerk et affectations de points de vente.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchData} disabled={loading} className="text-xs">
-            <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
-          </Button>
+          <RefreshButton onClick={fetchData} loading={loading} />
           <Button
+            variant="primary"
             size="sm"
             onClick={() => setIsCreateModalOpen(true)}
-            className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold text-xs"
           >
-            <AddIcon className="w-3.5 h-3.5 mr-1.5" />
+            <AddIcon className="w-4 h-4" />
             Nouveau Vendeur
           </Button>
         </div>
@@ -327,7 +319,7 @@ export function VendorsPage(): React.JSX.Element {
             onClick={() => setStatusFilter('all')}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               statusFilter === 'all'
-                ? 'bg-slate-900 text-white'
+                ? 'bg-brand-navy text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
@@ -337,7 +329,7 @@ export function VendorsPage(): React.JSX.Element {
             onClick={() => setStatusFilter('active')}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               statusFilter === 'active'
-                ? 'bg-slate-900 text-white'
+                ? 'bg-brand-navy text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
@@ -347,7 +339,7 @@ export function VendorsPage(): React.JSX.Element {
             onClick={() => setStatusFilter('suspended')}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               statusFilter === 'suspended'
-                ? 'bg-slate-900 text-white'
+                ? 'bg-brand-navy text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
@@ -357,7 +349,7 @@ export function VendorsPage(): React.JSX.Element {
             onClick={() => setStatusFilter('archived')}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               statusFilter === 'archived'
-                ? 'bg-slate-900 text-white'
+                ? 'bg-brand-navy text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
@@ -395,7 +387,7 @@ export function VendorsPage(): React.JSX.Element {
               {loading ? (
                 <tr>
                   <td colSpan={7} className="text-center py-10 text-slate-400">
-                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                     Chargement des vendeurs...
                   </td>
                 </tr>
@@ -511,7 +503,7 @@ export function VendorsPage(): React.JSX.Element {
                                 size="sm"
                                 variant="outline"
                                 onClick={() => openInviteModal(vendor)}
-                                className="text-xs h-7 text-yellow-700 border-yellow-300 hover:bg-yellow-50"
+                                className="text-xs h-7 text-brand-cobalt border-brand-cobalt-border hover:bg-brand-cobalt-soft"
                               >
                                 <span>Invitation</span>
                               </Button>
@@ -568,80 +560,92 @@ export function VendorsPage(): React.JSX.Element {
         onClose={() => setIsInviteModalOpen(false)}
         title="Liaison & Invitation du Vendeur"
         description={`Transmettez le lien sécurisé pour permettre à ${selectedVendor?.fullName || selectedVendor?.contactName} d'activer son compte.`}
-      >
-        {selectedVendor && (
-          <div className="space-y-4 pt-2">
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
-              <div className="font-bold text-slate-900">{selectedVendor.businessName}</div>
-              <div className="text-slate-600">Contact : {selectedVendor.contactName} ({selectedVendor.phone})</div>
-              {selectedVendor.email && (
-                <div className="text-slate-500 font-mono">Email : {selectedVendor.email}</div>
-              )}
-              <div className="text-slate-500 font-mono">
-                Statut : <strong className="text-slate-800">{selectedVendor.activationStatus || 'En attente'}</strong>
-              </div>
-            </div>
-
-            {selectedVendor.invitation?.token ? (
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Lien d'activation sécurisé (à usage unique)
-                </label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    readOnly
-                    value={`${window.location.origin}/accept-invitation?token=${selectedVendor.invitation.token}`}
-                    className="text-xs font-mono bg-slate-50"
-                  />
-                  <Button
-                    size="sm"
-                    onClick={handleCopyInviteLink}
-                    className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold shrink-0 text-xs"
-                  >
-                    {copied ? 'Copié !' : 'Copier'}
-                  </Button>
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  Ce lien permet au vendeur de créer son compte ou de se connecter pour lier sa fiche vendeur. Expire le{' '}
-                  <strong>{new Date(selectedVendor.invitation.expiresAt).toLocaleDateString('fr-FR')}</strong>.
-                </p>
-              </div>
-            ) : (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
-                Aucune invitation active. Cliquez sur le bouton ci-dessous pour générer un nouveau lien.
-              </div>
-            )}
-
-            <div className="pt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
-              <div className="flex gap-2">
+        footer={
+          selectedVendor ? (
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
                   variant="outline"
+                  pill
                   onClick={handleSendOrResendInvite}
                   disabled={actionLoading}
-                  className="text-xs"
                 >
-                  <RefreshIcon className={`w-3.5 h-3.5 mr-1 ${actionLoading ? 'animate-spin' : ''}`} />
-                  Régénérer une invitation
+                  <RefreshIcon className={`w-3.5 h-3.5 ${actionLoading ? 'animate-spin' : ''}`} />
+                  <span>Régénérer</span>
                 </Button>
 
                 {selectedVendor.invitation?.token && (
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="danger"
+                    pill
                     onClick={handleRevokeInvite}
                     disabled={actionLoading}
-                    className="text-xs text-red-600 hover:bg-red-50 border-red-200"
                   >
                     Révoquer
                   </Button>
                 )}
               </div>
 
-              <Button size="sm" variant="outline" onClick={() => setIsInviteModalOpen(false)}>
+              <Button size="sm" variant="secondary" pill onClick={() => setIsInviteModalOpen(false)}>
                 Fermer
               </Button>
             </div>
+          ) : undefined
+        }
+      >
+        {selectedVendor && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-[18px] bg-[#F5F6F8] border border-[#E8EAED] space-y-1 text-xs">
+              <div className="font-display text-[14px] font-semibold text-[#171717]">
+                {selectedVendor.businessName}
+              </div>
+              <div className="text-[#52525B]">
+                Contact : {selectedVendor.contactName} ({selectedVendor.phone})
+              </div>
+              {selectedVendor.email && (
+                <div className="text-[#6B7280] font-mono">Email : {selectedVendor.email}</div>
+              )}
+              <div className="text-[#6B7280] font-mono">
+                Statut : <strong className="text-[#171717]">{selectedVendor.activationStatus || 'En attente'}</strong>
+              </div>
+            </div>
+
+            {selectedVendor.invitation?.token ? (
+              <div className="space-y-2">
+                <label className="block text-[12.5px] font-semibold text-[#171717]">
+                  Lien d&apos;activation sécurisé (à usage unique)
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    readOnly
+                    value={`${window.location.origin}/accept-invitation?token=${selectedVendor.invitation.token}`}
+                    className="text-xs font-mono"
+                  />
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    pill
+                    onClick={handleCopyInviteLink}
+                    className="shrink-0"
+                  >
+                    {copied ? 'Copié !' : 'Copier'}
+                  </Button>
+                </div>
+                <p className="text-[11.5px] text-[#6B7280]">
+                  Ce lien permet au vendeur de créer son compte ou de se connecter pour lier sa fiche vendeur. Expire le{' '}
+                  <strong className="text-[#171717]">
+                    {new Date(selectedVendor.invitation.expiresAt).toLocaleDateString('fr-FR')}
+                  </strong>
+                  .
+                </p>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-[16px] bg-[#FFF9E8] border border-[#FDE097] text-[#8A5B00] text-xs">
+                Aucune invitation active. Cliquez sur « Régénérer » pour créer un nouveau lien.
+              </div>
+            )}
           </div>
         )}
       </Modal>
@@ -721,7 +725,7 @@ export function VendorsPage(): React.JSX.Element {
             <select
               value={createForm.assignedPointOfSaleId}
               onChange={(e) => setCreateForm({ ...createForm, assignedPointOfSaleId: e.target.value })}
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
             >
               <option value="">Aucun point de vente pour l'instant</option>
               {posList.map((pos) => {
@@ -744,7 +748,7 @@ export function VendorsPage(): React.JSX.Element {
             <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
               Annuler
             </Button>
-            <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+            <Button type="submit" disabled={actionLoading} className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm">
               {actionLoading ? 'Enregistrement...' : 'Enregistrer et Générer l\'invitation'}
             </Button>
           </div>
@@ -812,7 +816,7 @@ export function VendorsPage(): React.JSX.Element {
               <select
                 value={editForm.status}
                 onChange={(e) => setEditForm({ ...editForm, status: e.target.value as 'active' | 'suspended' })}
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
               >
                 <option value="active">Actif</option>
                 <option value="suspended">Suspendu</option>
@@ -827,7 +831,7 @@ export function VendorsPage(): React.JSX.Element {
             <select
               value={editForm.assignedPointOfSaleId}
               onChange={(e) => setEditForm({ ...editForm, assignedPointOfSaleId: e.target.value })}
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
             >
               <option value="">Aucun point de vente rattaché</option>
               {posList.map((pos) => {
@@ -873,7 +877,7 @@ export function VendorsPage(): React.JSX.Element {
             <Button type="button" variant="outline" onClick={() => setIsEditModalOpen(false)}>
               Annuler
             </Button>
-            <Button type="submit" disabled={actionLoading} className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold">
+            <Button type="submit" disabled={actionLoading} className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm">
               {actionLoading ? 'Mise à jour...' : 'Sauvegarder les modifications'}
             </Button>
           </div>
@@ -895,7 +899,7 @@ export function VendorsPage(): React.JSX.Element {
         <div className="space-y-4 pt-2">
           {walletLoading ? (
             <div className="py-10 text-center text-xs text-slate-500">
-              <RefreshIcon className="w-5 h-5 animate-spin mx-auto mb-2 text-yellow-500" />
+              <RefreshIcon className="w-5 h-5 animate-spin mx-auto mb-2 text-brand-cobalt" />
               Chargement du portefeuille réel...
             </div>
           ) : walletError ? (
@@ -905,27 +909,27 @@ export function VendorsPage(): React.JSX.Element {
           ) : walletDetail ? (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="text-[11px] font-medium text-slate-500">Total gagné</div>
-                  <div className="text-base font-bold text-slate-900 mt-0.5">
+                <div className="p-3.5 rounded-[16px] bg-[#F5F6F8] border border-[#E8EAED]">
+                  <div className="text-[11px] font-medium text-[#6B7280]">Total gagné</div>
+                  <div className="font-display text-base font-bold text-[#171717] mt-0.5 tabular-nums">
                     {walletDetail.balance.totalEarnedXOF.toLocaleString('fr-FR')} F
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <div className="text-[11px] font-medium text-emerald-700">Disponible</div>
-                  <div className="text-base font-bold text-emerald-900 mt-0.5">
+                <div className="p-3.5 rounded-[16px] bg-[#ECFDF3] border border-emerald-200/80">
+                  <div className="text-[11px] font-medium text-[#15803D]">Disponible</div>
+                  <div className="font-display text-base font-bold text-[#15803D] mt-0.5 tabular-nums">
                     {walletDetail.balance.availableToWithdrawXOF.toLocaleString('fr-FR')} F
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                  <div className="text-[11px] font-medium text-amber-700">En attente</div>
-                  <div className="text-base font-bold text-amber-900 mt-0.5">
+                <div className="p-3.5 rounded-[16px] bg-[#FFF9E8] border border-[#FDE097]">
+                  <div className="text-[11px] font-medium text-[#8A5B00]">En attente</div>
+                  <div className="font-display text-base font-bold text-[#8A5B00] mt-0.5 tabular-nums">
                     {walletDetail.balance.activeWithdrawalsXOF.toLocaleString('fr-FR')} F
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
-                  <div className="text-[11px] font-medium text-blue-700">Déjà versé</div>
-                  <div className="text-base font-bold text-blue-900 mt-0.5">
+                <div className="p-3.5 rounded-[16px] bg-[#FFF4EB] border border-[#FBC9A2]">
+                  <div className="text-[11px] font-medium text-[#C2550E]">Déjà versé</div>
+                  <div className="font-display text-base font-bold text-[#171717] mt-0.5 tabular-nums">
                     {walletDetail.balance.totalPaidXOF.toLocaleString('fr-FR')} F
                   </div>
                 </div>
@@ -954,7 +958,7 @@ export function VendorsPage(): React.JSX.Element {
                           {m.direction === 'credit' ? (
                             <ArrowDownRight className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                           ) : m.direction === 'debit' ? (
-                            <ArrowUpRight className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                            <ArrowUpRight className="w-4 h-4 text-[#F07824] shrink-0 mt-0.5" />
                           ) : (
                             <Clock className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                           )}
@@ -971,7 +975,7 @@ export function VendorsPage(): React.JSX.Element {
                               m.direction === 'credit'
                                 ? 'text-emerald-700'
                                 : m.direction === 'debit'
-                                ? 'text-blue-700'
+                                ? 'text-[#C2550E]'
                                 : 'text-amber-700'
                             }`}
                           >

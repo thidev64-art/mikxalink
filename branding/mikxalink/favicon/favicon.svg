@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <linearGradient id="fav-bg" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#19191E"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+    <linearGradient id="fav-front" x1="128" y1="90" x2="128" y2="206" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#D6D9E0" stop-opacity="0.94"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#fav-bg)"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="56.5" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="3"/>
+  <!-- Feuillet arrière accent cuivre signature -->
+  <path fill="#E86A1C" d="M 142 66 L 194 73 C 200 74 204 79 203 85 L 199 109 L 138 109 Z"/>
+  <!-- Feuillet principal blanc perle incliné -->
+  <path fill="#FFFFFF" fill-opacity="0.88" d="M 67 60 L 136 49 C 143 48 149 52.5 150 59.5 L 154 90 L 62 90 L 58 72 C 57 65 61 61 67 60 Z"/>
+  <!-- Rabat avant asymétrique iconique -->
+  <path fill="url(#fav-front)" d="
+    M 56 92
+    L 104 92
+    C 119 92 124 118 141 118
+    L 200 118
+    C 211 118 217 125 216 136
+    L 208 190
+    C 206 200 198 206 187 206
+    L 69 206
+    C 58 206 50 200 48 190
+    L 40 109
+    C 39 98 46 92 56 92
+    Z
+  "/>
+</svg>

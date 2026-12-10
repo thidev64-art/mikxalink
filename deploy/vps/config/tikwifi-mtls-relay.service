@@ -31,7 +31,7 @@ PrivateDevices=true
 ProtectKernelTunables=true
 ProtectControlGroups=true
 ReadOnlyPaths=/opt/tikwifi-relay /etc/tikwifi /etc/ssl/certs
-ReadWritePaths=/var/log/tikwifi
+ReadWritePaths=/var/log/tikwifi /run/tikwifi
 
 # Capacité de connexions simultanées
 LimitNOFILE=65535

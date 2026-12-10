@@ -26,17 +26,17 @@ export function StatusIndicator({
   const dotColors = {
     online: 'bg-emerald-500',
     offline: 'bg-neutral-400',
-    pending: 'bg-amber-400',
-    warning: 'bg-amber-500',
+    pending: 'bg-[#FFC247]',
+    warning: 'bg-[#FFC247]',
     error: 'bg-rose-500',
   };
 
   const textColors = {
-    online: 'text-emerald-700 font-medium',
-    offline: 'text-neutral-500',
-    pending: 'text-amber-800 font-medium',
-    warning: 'text-amber-800 font-medium',
-    error: 'text-rose-700 font-medium',
+    online: 'text-emerald-700 font-semibold',
+    offline: 'text-[#6B7280] font-medium',
+    pending: 'text-[#8A5B00] font-semibold',
+    warning: 'text-[#8A5B00] font-semibold',
+    error: 'text-rose-700 font-semibold',
   };
 
   const dotSizes = {
@@ -46,13 +46,15 @@ export function StatusIndicator({
   };
 
   return (
-    <div className={cn('inline-flex items-center gap-1.5 text-xs', className)} {...props}>
+    <div className={cn('inline-flex items-center gap-2 text-xs', className)} {...props}>
       <span className={cn('relative flex', dotSizes[size])}>
         {shouldPulse && (status === 'online' || status === 'pending') && (
-          <span className={cn(
-            'animate-ping absolute inline-flex h-full w-full rounded-full opacity-75',
-            status === 'online' ? 'bg-emerald-400' : 'bg-amber-400'
-          )} />
+          <span
+            className={cn(
+              'animate-ping absolute inline-flex h-full w-full rounded-full opacity-75',
+              status === 'online' ? 'bg-emerald-400' : 'bg-[#FFC247]'
+            )}
+          />
         )}
         <span className={cn('relative inline-flex rounded-full', dotSizes[size], dotColors[status])} />
       </span>

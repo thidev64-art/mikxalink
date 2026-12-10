@@ -200,7 +200,7 @@ export function AdminWalledGardenPage(): React.JSX.Element {
       {/* En-tête de page */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-amber-400 text-neutral-950 flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-11 h-11 rounded-2xl bg-brand-cobalt text-white shadow-2xs flex items-center justify-center shrink-0 shadow-xs">
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
@@ -263,7 +263,7 @@ export function AdminWalledGardenPage(): React.JSX.Element {
 
           <div className="lg:col-span-4 space-y-2">
             <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
-              Profil de domaines TikWiFi (serveur)
+              Profil de domaines MIKXALINK (serveur)
             </span>
             <div className="flex flex-wrap gap-3 text-xs text-slate-700">
               <label className="inline-flex items-center gap-2 cursor-pointer bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
@@ -384,7 +384,7 @@ export function AdminWalledGardenPage(): React.JSX.Element {
             </p>
             <p className="opacity-90">
               {readiness.summary.missingCount} règle(s) à créer, {readiness.summary.needsUpdateCount}{' '}
-              règle(s) TikWiFi à actualiser via relais mTLS ({selectedRouter.connectionMode || 'mtls-relay'}).
+              règle(s) MIKXALINK à actualiser via relais mTLS ({selectedRouter.connectionMode || 'mtls-relay'}).
               Les règles tierces et les autres paramètres Hotspot ne seront pas modifiés.
             </p>
           </div>
@@ -575,11 +575,11 @@ export function AdminWalledGardenPage(): React.JSX.Element {
                   {readiness.summary.missingCount}
                 </span>
               </div>
-              <div className="p-2 rounded-lg bg-blue-50 border border-blue-200/70">
-                <span className="text-[10px] font-semibold uppercase text-blue-700 block">
+              <div className="p-2 rounded-lg bg-[#FFF4EB] border border-[#FBC9A2]">
+                <span className="text-[10px] font-semibold uppercase text-[#C2550E] block">
                   À MÀJ
                 </span>
-                <span className="text-lg font-black text-blue-700">
+                <span className="text-lg font-black text-[#C2550E]">
                   {readiness.summary.needsUpdateCount}
                 </span>
               </div>
@@ -605,7 +605,7 @@ export function AdminWalledGardenPage(): React.JSX.Element {
                       ? 'bg-rose-50 border-rose-200 text-rose-900'
                       : issue.severity === 'warning'
                       ? 'bg-amber-50 border-amber-200 text-amber-900'
-                      : 'bg-blue-50 border-blue-200 text-blue-900'
+                      : 'bg-[#FFF4EB] border-[#FBC9A2] text-[#171717]'
                   }`}
                 >
                   <Info className="w-4 h-4 shrink-0 mt-0.5" />
@@ -666,7 +666,7 @@ export function AdminWalledGardenPage(): React.JSX.Element {
                       <td className="py-2.5 px-3 text-slate-600">
                         {item.isTikWiFiOwned ? (
                           <span className="font-mono text-[11px] text-emerald-700 font-semibold">
-                            TikWiFi ({item.currentRuleId || 'géré'})
+                            MIKXALINK ({item.currentRuleId || 'géré'})
                           </span>
                         ) : item.currentRuleId ? (
                           <span className="font-mono text-[11px] text-slate-500">
@@ -795,7 +795,7 @@ export function AdminWalledGardenPage(): React.JSX.Element {
                         <td className="py-2 px-3">
                           {rule.isTikWiFiOwned ? (
                             <Badge variant="yellow" size="sm">
-                              TikWiFi
+                              MIKXALINK
                             </Badge>
                           ) : (
                             <Badge variant="outline" size="sm">
@@ -867,7 +867,7 @@ export function AdminWalledGardenPage(): React.JSX.Element {
                               </Badge>
                             ) : rule.isTikWiFiOwned ? (
                               <Badge variant="yellow" size="sm">
-                                TikWiFi
+                                MIKXALINK
                               </Badge>
                             ) : (
                               <Badge variant="outline" size="sm">

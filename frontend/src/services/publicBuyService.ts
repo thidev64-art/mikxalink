@@ -308,7 +308,7 @@ async function publicRequest<T>(
   } catch (networkErr: unknown) {
     const details = networkErr instanceof Error ? networkErr.message : 'Erreur réseau';
     throw new ApiError(
-      'Impossible de contacter le serveur TikWiFi. Vérifiez votre connexion et réessayez.',
+      'Impossible de contacter le serveur MIKXALINK. Vérifiez votre connexion et réessayez.',
       0,
       'NETWORK_UNAVAILABLE',
       details

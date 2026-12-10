@@ -4,6 +4,7 @@ import { infrastructureService, VendorItem, PointOfSaleItem } from '@/services/i
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { PageAlert } from '@/components/ui/PageAlert';
 import {
   VendorIcon,
   StoreIcon,
@@ -11,7 +12,6 @@ import {
   MailIcon,
   SecurityValidIcon,
   CheckCircle2,
-  AlertCircleIcon,
   LogOutIcon,
 } from '@/components/icons';
 
@@ -78,10 +78,11 @@ export function VendorProfilePage(): React.JSX.Element {
       </div>
 
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm flex items-center gap-2">
-          <AlertCircleIcon className="w-5 h-5 text-rose-600 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onClose={() => setError(null)}
+        />
       )}
 
       {loading ? (
@@ -94,7 +95,7 @@ export function VendorProfilePage(): React.JSX.Element {
           <Card className="md:col-span-2 p-5 sm:p-6 bg-white border border-slate-200 shadow-sm space-y-6">
             <div className="flex items-start justify-between border-b border-slate-100 pb-5">
               <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-yellow-400 text-slate-950 font-black text-xl flex items-center justify-center shadow-sm">
+                <div className="w-14 h-14 rounded-2xl bg-brand-cobalt text-white font-black text-xl flex items-center justify-center shadow-sm">
                   {vendor?.businessName?.charAt(0).toUpperCase() || 'V'}
                 </div>
                 <div>
@@ -163,7 +164,7 @@ export function VendorProfilePage(): React.JSX.Element {
             <div>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <StoreIcon className="w-4 h-4 text-yellow-500" />
+                  <StoreIcon className="w-4 h-4 text-brand-cobalt" />
                   <span>Points de Vente Rattachés</span>
                 </h3>
                 <Badge variant="outline" size="sm">{pointsOfSale.length} site(s)</Badge>
@@ -178,7 +179,7 @@ export function VendorProfilePage(): React.JSX.Element {
                   {pointsOfSale.map((pos) => (
                     <div
                       key={pos.id}
-                      className="p-3.5 rounded-xl border border-slate-200/80 bg-white flex items-center justify-between hover:border-yellow-400 transition-colors"
+                      className="p-3.5 rounded-xl border border-slate-200/80 bg-white flex items-center justify-between hover:border-brand-cobalt transition-colors"
                     >
                       <div>
                         <div className="text-sm font-bold text-slate-900">{pos.name}</div>
@@ -197,7 +198,7 @@ export function VendorProfilePage(): React.JSX.Element {
           {/* Colonne latérale Support & Aide */}
           <div className="space-y-4">
             <Card className="p-5 bg-gradient-to-br from-slate-900 to-slate-950 text-white rounded-2xl shadow-md space-y-4">
-              <div className="w-10 h-10 rounded-xl bg-yellow-400 text-slate-950 flex items-center justify-center font-bold">
+              <div className="w-10 h-10 rounded-xl bg-brand-cobalt text-white flex items-center justify-center font-bold">
                 <SecurityValidIcon className="w-5 h-5" />
               </div>
               <div>
@@ -208,15 +209,15 @@ export function VendorProfilePage(): React.JSX.Element {
               </div>
 
               <div className="p-3 rounded-xl bg-white/10 text-xs space-y-1.5 border border-white/10">
-                <div className="font-semibold text-yellow-300">Gestionnaire Réseau TikWiFi</div>
+                <div className="font-semibold text-[#F5B841]">Gestionnaire Réseau MIKXALINK</div>
                 <div className="text-slate-300">Hotline : +229 97 00 00 00</div>
                 <div className="text-slate-400 text-[11px]">Disponible 7j/7 de 8h à 21h</div>
               </div>
             </Card>
 
-            <Card className="p-4 bg-yellow-50/70 border border-yellow-200/80 rounded-2xl text-xs space-y-2 text-slate-800">
+            <Card className="p-4 bg-brand-cobalt-soft/70 border border-brand-cobalt-border/80 rounded-2xl text-xs space-y-2 text-slate-800">
               <div className="flex items-center gap-1.5 font-bold text-yellow-950">
-                <CheckCircle2 className="w-4 h-4 text-yellow-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-brand-cobalt shrink-0" />
                 <span>Consignes de sécurité physique</span>
               </div>
               <ul className="list-disc pl-4 space-y-1 text-slate-600 text-[11px]">

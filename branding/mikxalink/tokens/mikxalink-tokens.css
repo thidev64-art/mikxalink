@@ -1,0 +1,91 @@
+/* ==========================================================================
+   MIKXALINK — Official Design Tokens CSS (Mode Clair & Mode Sombre)
+   ========================================================================== */
+
+:root {
+  /* Identité primaire */
+  --mx-obsidian: #0B0B0E;
+  --mx-carbon: #16161A;
+  --mx-graphite: #27272E;
+  --mx-white: #FFFFFF;
+
+  /* Accent signature cuivre-orange architectural */
+  --mx-accent: #E86A1C;
+  --mx-accent-hover: #CC5711;
+  --mx-accent-deep: #A84409;
+  --mx-accent-soft: #FFF4EC;
+  --mx-accent-border: #F6C8A8;
+
+  /* Accent secondaire or champagne (parcimonie) */
+  --mx-gold: #F5B841;
+  --mx-gold-soft: #FFF9EA;
+  --mx-gold-border: #F9DC96;
+  --mx-gold-ink: #7A5200;
+
+  /* Surfaces (Mode Clair) */
+  --mx-surface-frame: #E4E7EC;
+  --mx-surface-workspace: #F7F8FA;
+  --mx-surface-card: #FFFFFF;
+  --mx-surface-inner: #F3F4F6;
+  --mx-surface-subtle: #F8F9FB;
+
+  /* Bordures */
+  --mx-border-subtle: #ECEEF2;
+  --mx-border: #E4E7EC;
+  --mx-border-strong: #D0D5DD;
+
+  /* Encres / Textes */
+  --mx-ink-primary: #0B0B0E;
+  --mx-ink-secondary: #525866;
+  --mx-ink-muted: #8A92A0;
+
+  /* États sémantiques */
+  --mx-success: #15803D;
+  --mx-success-bg: #ECFDF3;
+  --mx-warning: #9A6700;
+  --mx-warning-bg: #FFF9EA;
+  --mx-error: #DC2626;
+  --mx-error-bg: #FEF2F2;
+
+  /* Typographie */
+  --mx-font-brand: 'Fraunces', Georgia, serif;
+  --mx-font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --mx-font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --mx-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Rayons & Courbes */
+  --mx-radius-workspace: 30px;
+  --mx-radius-modal: 26px;
+  --mx-radius-card: 22px;
+  --mx-radius-inner: 16px;
+  --mx-radius-control: 14px;
+  --mx-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark,
+[data-theme='dark'] {
+  /* Surfaces (Mode Sombre) */
+  --mx-surface-frame: #09090B;
+  --mx-surface-workspace: #111114;
+  --mx-surface-card: #18181C;
+  --mx-surface-inner: #202026;
+  --mx-surface-subtle: #151519;
+
+  /* Bordures */
+  --mx-border-subtle: rgba(255, 255, 255, 0.06);
+  --mx-border: rgba(255, 255, 255, 0.10);
+  --mx-border-strong: rgba(255, 255, 255, 0.18);
+
+  /* Encres */
+  --mx-ink-primary: #F7F8FA;
+  --mx-ink-secondary: #A1A7B3;
+  --mx-ink-muted: #6E7480;
+
+  /* États sémantiques sombres */
+  --mx-success: #4ADE80;
+  --mx-success-bg: rgba(34, 197, 94, 0.14);
+  --mx-warning: #F5B841;
+  --mx-warning-bg: rgba(245, 184, 65, 0.14);
+  --mx-error: #F87171;
+  --mx-error-bg: rgba(248, 113, 113, 0.14);
+}

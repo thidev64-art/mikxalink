@@ -2,9 +2,8 @@ import React from 'react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
 import { StatusIndicator } from '@/components/ui/StatusIndicator';
-import { RefreshIcon } from '@/components/icons';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { useApiHealth } from '@/hooks/useApiHealth';
 import { Server, Database, Lock, Router, ShieldAlert } from 'lucide-react';
 
@@ -21,16 +20,7 @@ export function ServicesInfrastructurePage(): React.JSX.Element {
           { label: 'Plateforme' },
           { label: 'Services & Dépendances' },
         ]}
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={checkNow}
-            leftIcon={<RefreshIcon className="h-4 w-4" />}
-          >
-            Actualiser
-          </Button>
-        }
+        actions={<RefreshButton onClick={checkNow} />}
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -83,7 +73,7 @@ export function ServicesInfrastructurePage(): React.JSX.Element {
           <CardHeader>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-900 text-amber-400">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-navy text-[#FFC247]">
                   <Database className="h-5 w-5" />
                 </div>
                 <div>
@@ -125,7 +115,7 @@ export function ServicesInfrastructurePage(): React.JSX.Element {
           <CardHeader>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-neutral-950">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-cobalt text-white">
                   <Lock className="h-5 w-5" />
                 </div>
                 <div>
@@ -202,8 +192,8 @@ export function ServicesInfrastructurePage(): React.JSX.Element {
       </div>
 
       {/* Note d'intégrité architecturale */}
-      <div className="rounded-2xl border border-tikwifi-gray-border bg-neutral-900 text-white p-5 shadow-card flex items-start gap-4">
-        <ShieldAlert className="h-6 w-6 text-amber-400 shrink-0 mt-0.5" />
+      <div className="rounded-2xl border border-tikwifi-gray-border hero-navy-card p-5 flex items-start gap-4">
+        <ShieldAlert className="h-6 w-6 text-[#FFC247] shrink-0 mt-0.5" />
         <div className="space-y-1 text-xs">
           <span className="font-bold text-sm text-white block">
             Règle d'Intégrité de la Plateforme

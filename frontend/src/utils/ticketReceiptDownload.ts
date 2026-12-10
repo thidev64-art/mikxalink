@@ -1,5 +1,5 @@
 /**
- * Générateur client-side autonome de reçu de ticket Wi-Fi TikWiFi en image PNG haute définition.
+ * Générateur client-side autonome de reçu de ticket Wi-Fi MIKXALINK en image PNG haute définition.
  *
  * Fonctionne 100 % hors ligne et derrière un portail captif Walled Garden (aucune dépendance CDN).
  * Permet à l'acheteur d'enregistrer immédiatement son reçu structuré dans son téléphone
@@ -159,57 +159,91 @@ export function renderTicketReceiptCanvas(data: TicketReceiptImageData): HTMLCan
     throw new Error("Le contexte graphique Canvas n'est pas disponible sur ce navigateur.");
   }
 
-  // 1. Fond général neutre élégant
-  ctx.fillStyle = '#f1f5f9';
+  // 1. Fond général MIKXALINK Mist Frame
+  ctx.fillStyle = '#e4e7ec';
   ctx.fillRect(0, 0, width, height);
 
   const cardX = 48;
   const cardW = width - 96;
 
-  // 2. Carte ticket principale encadrée avec ombre portée
+  // 2. Carte ticket principale encadrée avec ombre portée subtile
   ctx.save();
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
-  ctx.shadowBlur = 28;
-  ctx.shadowOffsetY = 10;
+  ctx.shadowColor = 'rgba(11, 11, 14, 0.16)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
   drawRoundedRect(ctx, cardX, cardTop, cardW, cardHeight, 32);
   ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.restore();
 
-  // Bordure marquée du ticket
+  // Bordure marquée Obsidienne #0B0B0E du ticket
   drawRoundedRect(ctx, cardX, cardTop, cardW, cardHeight, 32);
   ctx.lineWidth = 3;
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = '#0b0b0e';
   ctx.stroke();
 
-  // 3. En-tête noir TikWiFi
+  // 3. En-tête Obsidienne #0B0B0E MIKXALINK
   drawTopRoundedRect(ctx, cardX, cardTop, cardW, headerHeight, 32);
-  ctx.fillStyle = '#0a0a0a';
+  ctx.fillStyle = '#0b0b0e';
   ctx.fill();
 
-  // Logo TW jaune
-  drawRoundedRect(ctx, cardX + 36, cardTop + 34, 62, 62, 16);
-  ctx.fillStyle = '#facc15';
+  // Symbole dossier MIKXALINK dans un cartouche sombre raffiné
+  const iconX = cardX + 36;
+  const iconY = cardTop + 34;
+  drawRoundedRect(ctx, iconX, iconY, 62, 62, 16);
+  ctx.fillStyle = '#18181c';
   ctx.fill();
-  ctx.fillStyle = '#0a0a0a';
-  ctx.font = '900 28px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('TW', cardX + 67, cardTop + 66);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 
-  // Titre de marque
+  // Mini dossier vectoriel fidèle au symbole MIKXALINK
+  ctx.save();
+  drawRoundedRect(ctx, iconX + 12, iconY + 13, 38, 36, 6);
+  ctx.fillStyle = '#2d2d34';
+  ctx.fill();
+  // Feuilles blanches en éventail
+  ctx.save();
+  ctx.translate(iconX + 27, iconY + 28);
+  ctx.rotate((-8 * Math.PI) / 180);
+  drawRoundedRect(ctx, -11, -13, 21, 22, 3);
+  ctx.fillStyle = '#f8f9fb';
+  ctx.fill();
+  ctx.restore();
+  drawRoundedRect(ctx, iconX + 25, iconY + 17, 17, 20, 3);
+  ctx.fillStyle = '#eceef2';
+  ctx.fill();
+  // Poche avant asymétrique fumée
+  ctx.beginPath();
+  ctx.moveTo(iconX + 12, iconY + 25);
+  ctx.lineTo(iconX + 28, iconY + 25);
+  ctx.lineTo(iconX + 35, iconY + 32);
+  ctx.lineTo(iconX + 50, iconY + 32);
+  ctx.lineTo(iconX + 50, iconY + 46);
+  ctx.quadraticCurveTo(iconX + 50, iconY + 50, iconX + 45, iconY + 50);
+  ctx.lineTo(iconX + 17, iconY + 50);
+  ctx.quadraticCurveTo(iconX + 12, iconY + 50, iconX + 12, iconY + 46);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(24, 24, 28, 0.88)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+
+  // Titre de marque MIKXALINK (serif éditorial)
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 32px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText('TikWiFi', cardX + 116, cardTop + 62);
-  ctx.fillStyle = '#a3a3a3';
-  ctx.font = '600 18px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText('REÇU OFFICIEL • PASS WI-FI HOTSPOT', cardX + 116, cardTop + 92);
+  ctx.font = '800 31px "Fraunces", Georgia, "Times New Roman", serif';
+  ctx.fillText('MIKXALINK', cardX + 114, cardTop + 62);
+  ctx.fillStyle = '#f5b841';
+  ctx.font = '600 16px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('REÇU OFFICIEL • PASS WI-FI HOTSPOT', cardX + 114, cardTop + 92);
 
   // Badge PAYÉ & ACTIVÉ
   drawRoundedRect(ctx, cardX + cardW - 226, cardTop + 42, 190, 44, 22);
-  ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+  ctx.fillStyle = 'rgba(22, 163, 74, 0.22)';
   ctx.fill();
   ctx.strokeStyle = '#34d399';
   ctx.lineWidth = 1.5;
@@ -219,8 +253,8 @@ export function renderTicketReceiptCanvas(data: TicketReceiptImageData): HTMLCan
   ctx.textAlign = 'center';
   ctx.fillText('✓ PAYÉ & ACTIVÉ', cardX + cardW - 131, cardTop + 70);
 
-  // Ligne jaune accent sous en-tête
-  ctx.fillStyle = '#facc15';
+  // Ligne Mikxa Copper #E86A1C sous en-tête
+  ctx.fillStyle = '#e86a1c';
   ctx.fillRect(cardX + 2, cardTop + headerHeight - 8, cardW - 4, 8);
 
   // 4. Bloc identifiants / code Voucher
@@ -230,23 +264,23 @@ export function renderTicketReceiptCanvas(data: TicketReceiptImageData): HTMLCan
 
   if (voucherMode === 'vc') {
     drawRoundedRect(ctx, innerX, credY, innerW, 180, 24);
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#0b0b0e';
     ctx.fill();
 
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = '#f5b841';
     ctx.font = '800 18px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('CODE VOUCHER WI-FI (CODE UNIQUE)', width / 2, credY + 42);
 
     // Cadre interne du code
     drawRoundedRect(ctx, innerX + 24, credY + 58, innerW - 48, 82, 16);
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = '#16161a';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.strokeStyle = 'rgba(232, 106, 28, 0.72)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = '#fde047';
+    ctx.fillStyle = '#f5b841';
     drawFittedCenteredText(
       ctx,
       data.ticket.code,
@@ -258,21 +292,21 @@ export function renderTicketReceiptCanvas(data: TicketReceiptImageData): HTMLCan
       'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
     );
 
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = '#d4d4d8';
     ctx.font = '500 16px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('Saisissez uniquement ce code sur le portail captif Wi-Fi', width / 2, credY + 164);
   } else {
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#0b0b0e';
     ctx.font = '800 18px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('IDENTIFIANTS DE CONNEXION HOTSPOT', width / 2, credY + 24);
 
     // Boîte 1 : Nom d'utilisateur
     drawRoundedRect(ctx, innerX, credY + 44, innerW, 92, 18);
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#0b0b0e';
     ctx.fill();
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = '#f5b841';
     ctx.font = '700 15px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText("NOM D'UTILISATEUR (LOGIN)", innerX + 24, credY + 74);
@@ -282,16 +316,16 @@ export function renderTicketReceiptCanvas(data: TicketReceiptImageData): HTMLCan
 
     // Boîte 2 : Mot de passe
     drawRoundedRect(ctx, innerX, credY + 150, innerW, 92, 18);
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = '#f7f8fa';
     ctx.fill();
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = '#e4e7ec';
     ctx.lineWidth = 2;
     ctx.stroke();
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = '#6b7280';
     ctx.font = '700 15px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText('MOT DE PASSE HOTSPOT', innerX + 24, credY + 180);
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#0b0b0e';
     ctx.font = '900 32px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillText(data.ticket.password, innerX + 24, credY + 222);
   }
@@ -301,7 +335,7 @@ export function renderTicketReceiptCanvas(data: TicketReceiptImageData): HTMLCan
 
   ctx.save();
   ctx.setLineDash([12, 10]);
-  ctx.strokeStyle = '#cbd5e1';
+  ctx.strokeStyle = '#d1d5db';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(cardX + 28, dividerY);
@@ -313,14 +347,14 @@ export function renderTicketReceiptCanvas(data: TicketReceiptImageData): HTMLCan
   for (const notchX of [cardX, cardX + cardW]) {
     ctx.beginPath();
     ctx.arc(notchX, dividerY, 20, 0, Math.PI * 2);
-    ctx.fillStyle = '#f1f5f9';
+    ctx.fillStyle = '#e4e7ec';
     ctx.fill();
     ctx.lineWidth = 3;
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = '#0b0b0e';
     ctx.stroke();
   }
   // Nettoyer le trait extérieur des encoches sur le fond
-  ctx.fillStyle = '#f1f5f9';
+  ctx.fillStyle = '#e4e7ec';
   ctx.fillRect(0, dividerY - 24, cardX - 2, 48);
   ctx.fillRect(cardX + cardW + 2, dividerY - 24, width - (cardX + cardW + 2), 48);
 
@@ -342,7 +376,7 @@ export function renderTicketReceiptCanvas(data: TicketReceiptImageData): HTMLCan
     ctx.fillText(row.label, innerX, rowY);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = row.label === 'Montant payé' ? '#047857' : '#0f172a';
+    ctx.fillStyle = row.label === 'Montant payé' ? '#047857' : '#0b0b0e';
     ctx.font =
       row.label === 'Référence'
         ? '700 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
@@ -352,20 +386,20 @@ export function renderTicketReceiptCanvas(data: TicketReceiptImageData): HTMLCan
     rowY += 56;
   });
 
-  // 7. Pied de reçu rassurant
+  // 7. Pied de reçu rassurant Mikxa Copper Doux
   const footerBoxY = cardTop + cardHeight - footerHeight + 12;
   drawRoundedRect(ctx, innerX, footerBoxY, innerW, 96, 18);
-  ctx.fillStyle = '#fefce8';
+  ctx.fillStyle = '#fff4ec';
   ctx.fill();
-  ctx.strokeStyle = '#fde047';
+  ctx.strokeStyle = '#f6c8a8';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#713f12';
+  ctx.fillStyle = '#0b0b0e';
   ctx.font = '700 18px system-ui, -apple-system, Segoe UI, sans-serif';
   ctx.fillText('Conservez cette image dans votre téléphone', width / 2, footerBoxY + 38);
-  ctx.fillStyle = '#854d0e';
+  ctx.fillStyle = '#b84f0f';
   ctx.font = '500 16px system-ui, -apple-system, Segoe UI, sans-serif';
   ctx.fillText(
     `En cas de perte d'onglet, retrouvez votre ticket avec la réf. ${data.orderReference}`,

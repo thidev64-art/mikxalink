@@ -2,8 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DataTable, Column } from '@/components/ui/DataTable';
 import { FilterBar } from '@/components/ui/FilterBar';
-import { Button } from '@/components/ui/Button';
-import { RefreshIcon } from '@/components/icons';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { dashboardService } from '@/services/dashboardService';
 
 interface UnifiedLogEntry {
@@ -140,10 +139,7 @@ export function LogsDiagnosticsPage(): React.JSX.Element {
             { label: 'Logs Applicatifs' },
           ]}
         />
-        <Button variant="outline" size="sm" onClick={fetchLogs} disabled={loading} className="self-start sm:self-auto">
-          <RefreshIcon className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
+        <RefreshButton onClick={fetchLogs} loading={loading} className="self-start sm:self-auto" />
       </div>
 
       {/* Barre de filtrage */}

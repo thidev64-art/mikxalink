@@ -23,6 +23,7 @@ import {
   NotificationEntity,
   UserRole,
   PublicOrderEntity,
+  RouterOnboardingSessionEntity,
 } from '../../domain/types';
 
 export type TransactionContext = any;
@@ -67,6 +68,7 @@ export interface IBatchAssignmentRepository extends IBaseRepository<BatchAssignm
 
 export interface ITicketRepository extends IBaseRepository<TicketEntity> {
   findByCode(code: string, tx?: TransactionContext): Promise<TicketEntity | null>;
+  findByCodes?(codes: string[], tx?: TransactionContext): Promise<TicketEntity[]>;
   findByOrderId?(orderId: string, tx?: TransactionContext): Promise<TicketEntity | null>;
   findByBatchId(batchId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   findByOriginPointOfSaleId(pointOfSaleId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
@@ -170,5 +172,11 @@ export interface INotificationRepository extends IBaseRepository<NotificationEnt
   markAsRead(id: string, userId?: string): Promise<NotificationEntity | null>;
   markAllAsRead(options: { userId?: string; vendorId?: string | null; role?: UserRole }): Promise<number>;
   countUnread(options: { userId?: string; vendorId?: string | null; role?: UserRole }): Promise<number>;
+}
+
+export interface IRouterOnboardingSessionRepository
+  extends IBaseRepository<RouterOnboardingSessionEntity> {
+  findByRouterId(routerId: string): Promise<RouterOnboardingSessionEntity | null>;
+  findByEnrollmentTokenHash(tokenHash: string): Promise<RouterOnboardingSessionEntity | null>;
 }
 

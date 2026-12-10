@@ -81,7 +81,7 @@ export class ApiClient {
     } catch (networkErr: unknown) {
       const msg = networkErr instanceof Error ? networkErr.message : 'Échec de connexion au serveur API';
       throw new ApiError(
-        `Impossible de contacter le serveur TikWiFi (${this.baseUrl}). Vérifiez que le backend est en cours d'exécution.`,
+        `Impossible de contacter le serveur MIKXALINK (${this.baseUrl}). Vérifiez que le backend est en cours d'exécution.`,
         0,
         'NETWORK_UNAVAILABLE',
         msg

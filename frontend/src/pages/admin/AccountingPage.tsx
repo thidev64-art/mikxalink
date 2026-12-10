@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Info } from 'lucide-react';
 import {
   FinanceIcon,
   RefreshIcon,
@@ -10,6 +11,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { batchService, TicketBatchItem } from '@/services/batchService';
 
 export function AccountingPage(): React.JSX.Element {
@@ -121,35 +124,27 @@ export function AccountingPage(): React.JSX.Element {
 
   return (
     <div className="space-y-6">
-      {/* Toast Feedback */}
+      {/* Alerte flottante discrète */}
       {feedback && (
-        <div
-          className={`flex items-center justify-between p-4 rounded-xl text-sm font-medium ${
-            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">
-            ×
-          </button>
-        </div>
+        <PageAlert
+          variant={feedback.type}
+          message={feedback.message}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-[#E8EAED]">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <FinanceIcon className="w-6 h-6 text-yellow-500" />
-            Comptabilité des Lots & Réconciliation
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#171717] flex items-center gap-2">
+            <FinanceIcon className="w-6 h-6 text-[#F07824]" />
+            Comptabilité des Lots &amp; Réconciliation
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Enregistrement des versements physiques, retours d'invendus et clôture des balances financières.
+          <p className="text-sm text-[#6B7280] mt-1">
+            Enregistrement des versements physiques, retours d&apos;invendus et clôture des balances financières.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={fetchBatches} disabled={loading}>
-          <RefreshIcon className={`w-4 h-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
+        <RefreshButton onClick={fetchBatches} loading={loading} className="self-start sm:self-auto" />
       </div>
 
       {/* Batches Accounting Table */}
@@ -170,7 +165,7 @@ export function AccountingPage(): React.JSX.Element {
               {loading ? (
                 <tr>
                   <td colSpan={6} className="text-center py-10 text-slate-400">
-                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-yellow-500" />
+                    <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                     Chargement des balances de lots...
                   </td>
                 </tr>
@@ -310,7 +305,7 @@ export function AccountingPage(): React.JSX.Element {
             <select
               value={collectForm.method}
               onChange={(e) => setCollectForm({ ...collectForm, method: e.target.value })}
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
             >
               <option value="Espèces">Espèces (Main propre)</option>
               <option value="Mobile Money">Mobile Money (MTN / Moov / Wave)</option>
@@ -348,9 +343,12 @@ export function AccountingPage(): React.JSX.Element {
             />
           </div>
 
-          <p className="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-200">
-            ℹ️ Tous les tickets non encore activés sur ce lot seront marqués comme <strong>disabled</strong> et déduits de la somme restante due.
-          </p>
+          <div className="flex items-start gap-2.5 text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <Info className="w-4 h-4 text-[#E86A1C] shrink-0 mt-0.5" />
+            <p>
+              Tous les tickets non encore activés sur ce lot seront marqués comme <strong>disabled</strong> et déduits de la somme restante due.
+            </p>
+          </div>
 
           <div className="pt-4 flex justify-end gap-2 border-t border-slate-100">
             <Button type="button" variant="outline" onClick={() => setIsReturnModalOpen(false)}>

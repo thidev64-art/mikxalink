@@ -210,7 +210,7 @@ export function useAuthUser(): AuthContextState {
     const fullName =
       [user.firstName, user.lastName].filter(Boolean).join(' ') ||
       primaryEmail ||
-      'Utilisateur TikWiFi';
+      'Utilisateur MIKXALINK';
 
     return {
       id: user.id,

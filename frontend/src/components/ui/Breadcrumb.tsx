@@ -14,23 +14,33 @@ export interface BreadcrumbProps extends React.HTMLAttributes<HTMLElement> {
 
 export function Breadcrumb({ className, items, ...props }: BreadcrumbProps) {
   return (
-    <nav aria-label="Fil d'Ariane" className={cn('flex items-center text-xs text-tikwifi-gray-text', className)} {...props}>
-      <ol className="flex items-center space-x-1.5">
+    <nav
+      aria-label="Fil d'Ariane"
+      className={cn('flex items-center text-xs text-ink-secondary', className)}
+      {...props}
+    >
+      <ol className="flex flex-wrap items-center gap-1.5">
         {items.map((item, idx) => {
           const isLast = idx === items.length - 1;
 
           return (
-            <li key={idx} className="flex items-center space-x-1.5">
-              {idx > 0 && <ChevronRightIcon className="h-3 w-3 text-neutral-400" />}
+            <li key={idx} className="flex items-center gap-1.5">
+              {idx > 0 && <ChevronRightIcon className="h-3 w-3 text-ink-muted" />}
               {item.href && !isLast ? (
                 <Link
                   to={item.href}
-                  className="hover:text-tikwifi-black font-medium transition-colors"
+                  className="hover:text-brand-cobalt font-medium transition-colors"
                 >
                   {item.label}
                 </Link>
               ) : (
-                <span className={cn(isLast ? 'text-tikwifi-black font-semibold' : 'text-tikwifi-gray-text')}>
+                <span
+                  className={cn(
+                    isLast
+                      ? 'text-ink-primary font-semibold'
+                      : 'text-ink-secondary'
+                  )}
+                >
                   {item.label}
                 </span>
               )}
@@ -41,4 +51,3 @@ export function Breadcrumb({ className, items, ...props }: BreadcrumbProps) {
     </nav>
   );
 }
-

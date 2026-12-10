@@ -30,9 +30,10 @@ export class FirestoreOrderRepository
   async findPendingExpired(cutoffDate: Date, limit = 50): Promise<PublicOrderEntity[]> {
     // Requête mono-champ sur 'status' puis filtrage en mémoire sur 'expiresAt'
     // afin de ne JAMAIS dépendre d'un index composite manuel Firestore.
+    const safeCap = Math.min(Math.max(limit, 25), 100);
     const snapshot = await this.collection
       .where('status', '==', 'pending_payment')
-      .limit(Math.max(limit * 4, 200))
+      .limit(safeCap)
       .get();
     return snapshot.docs
       .map((doc) => this.mapDoc(doc))

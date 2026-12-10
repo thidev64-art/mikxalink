@@ -17,14 +17,14 @@ export function Avatar({
   ...props
 }: AvatarProps) {
   const sizes = {
-    sm: 'h-7 w-7 text-[10px]',
+    sm: 'h-8 w-8 text-[11px]',
     md: 'h-9 w-9 text-xs',
     lg: 'h-11 w-11 text-sm',
     xl: 'h-14 w-14 text-base font-bold',
   };
 
   const statusDotSizes = {
-    sm: 'h-2 w-2 ring-1',
+    sm: 'h-2 w-2 ring-2',
     md: 'h-2.5 w-2.5 ring-2',
     lg: 'h-3 w-3 ring-2',
     xl: 'h-3.5 w-3.5 ring-2',
@@ -32,18 +32,19 @@ export function Avatar({
 
   const statusColors = {
     online: 'bg-emerald-500',
-    offline: 'bg-neutral-400',
+    offline: 'bg-slate-400',
     busy: 'bg-amber-400',
     none: '',
   };
 
-  const initials = name
-    .split(' ')
-    .map((n) => n[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase() || 'U';
+  const initials =
+    name
+      .split(' ')
+      .map((n) => n[0])
+      .filter(Boolean)
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'TW';
 
   return (
     <div className={cn('relative inline-flex flex-shrink-0', className)} {...props}>
@@ -51,13 +52,16 @@ export function Avatar({
         <img
           src={src}
           alt={name}
-          className={cn('rounded-full object-cover border border-tikwifi-gray-border bg-white', sizes[size])}
+          className={cn(
+            'rounded-full object-cover border border-surface-border bg-white shadow-2xs',
+            sizes[size]
+          )}
         />
       ) : (
         <div
           className={cn(
-            'flex items-center justify-center rounded-full font-semibold border border-tikwifi-gray-border',
-            'bg-tikwifi-black text-tikwifi-yellow',
+            'flex items-center justify-center rounded-full font-display font-bold border border-[#171717]/10',
+            'bg-[#171717] text-white',
             sizes[size]
           )}
         >
@@ -77,4 +81,3 @@ export function Avatar({
     </div>
   );
 }
-

@@ -4,6 +4,9 @@ import { batchService, DiscrepancyItemDetail } from '@/services/batchService';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import {
   WarningIcon,
   AlertCircleIcon,
@@ -18,7 +21,7 @@ import {
   FileText,
   User,
   MapPin,
-  RefreshCw,
+  RotateCw,
 } from 'lucide-react';
 
 export function AdminDiscrepanciesPage(): React.JSX.Element {
@@ -154,23 +157,21 @@ export function AdminDiscrepanciesPage(): React.JSX.Element {
           </p>
         </div>
 
-        <Button
+        <RefreshButton
           onClick={fetchDiscrepancies}
-          variant="outline"
-          size="sm"
-          disabled={loading}
-          className="border-slate-200 text-slate-700 font-bold flex items-center gap-2 shrink-0 self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
+          loading={loading}
+          className="self-start sm:self-auto"
+        />
       </div>
 
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm flex items-center gap-2">
-          <AlertCircleIcon className="w-5 h-5 text-rose-600 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={fetchDiscrepancies}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       {/* KPI Cards */}
@@ -197,15 +198,15 @@ export function AdminDiscrepanciesPage(): React.JSX.Element {
           <p className="text-[11px] text-amber-700 font-semibold mt-0.5">À traiter en priorité</p>
         </Card>
 
-        <Card className="p-4 bg-blue-50/60 border border-blue-200 shadow-sm">
+        <Card className="p-4 bg-[#FFF4EB] border border-[#FBC9A2] shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-blue-800 uppercase tracking-wider">En Examen</span>
-            <div className="w-7 h-7 rounded-lg bg-blue-200 text-blue-900 flex items-center justify-center">
+            <span className="text-[11px] font-bold text-[#C2550E] uppercase tracking-wider">En Examen</span>
+            <div className="w-7 h-7 rounded-lg bg-[#FFE4CE] text-[#171717] flex items-center justify-center">
               <Clock className="w-3.5 h-3.5" />
             </div>
           </div>
-          <p className="text-2xl font-black text-blue-900 mt-2">{stats.inReview}</p>
-          <p className="text-[11px] text-blue-700 font-semibold mt-0.5">Dossiers ouverts</p>
+          <p className="text-2xl font-black text-[#171717] mt-2">{stats.inReview}</p>
+          <p className="text-[11px] text-[#C2550E] font-semibold mt-0.5">Dossiers ouverts</p>
         </Card>
 
         <Card className="p-4 bg-emerald-50/60 border border-emerald-200 shadow-sm">
@@ -248,7 +249,7 @@ export function AdminDiscrepanciesPage(): React.JSX.Element {
                 onClick={() => setStatusFilter(tab.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                   statusFilter === tab.id
-                    ? 'bg-slate-900 text-white shadow-sm'
+                    ? 'bg-brand-navy text-white shadow-sm'
                     : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
                 }`}
               >
@@ -256,9 +257,9 @@ export function AdminDiscrepanciesPage(): React.JSX.Element {
                 <span
                   className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
                     statusFilter === tab.id
-                      ? 'bg-slate-800 text-slate-200'
+                      ? 'bg-white/20 text-white'
                       : tab.alert
-                        ? 'bg-amber-400 text-slate-950'
+                        ? 'bg-amber-100 text-amber-800'
                         : 'bg-slate-200 text-slate-700'
                   }`}
                 >
@@ -276,7 +277,7 @@ export function AdminDiscrepanciesPage(): React.JSX.Element {
               placeholder="Rechercher lot, vendeur, motif..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white"
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 focus:bg-white"
             />
           </div>
         </div>
@@ -294,7 +295,7 @@ export function AdminDiscrepanciesPage(): React.JSX.Element {
 
         {loading ? (
           <div className="p-12 text-center text-sm text-slate-500">
-            <RefreshCw className="w-6 h-6 animate-spin mx-auto text-slate-400 mb-2" />
+            <RotateCw className="w-6 h-6 animate-spin mx-auto text-[#F07824] mb-2" />
             Chargement des écarts en cours...
           </div>
         ) : filteredDiscrepancies.length === 0 ? (
@@ -371,7 +372,7 @@ export function AdminDiscrepanciesPage(): React.JSX.Element {
                           </div>
                         )}
                         {(d.reviewNotes || d.decisionNotes) && (
-                          <div className="text-[11px] text-blue-700 font-medium line-clamp-1 mt-0.5">
+                          <div className="text-[11px] text-[#C2550E] font-medium line-clamp-1 mt-0.5">
                             Note admin: {d.reviewNotes || d.decisionNotes}
                           </div>
                         )}
@@ -386,7 +387,7 @@ export function AdminDiscrepanciesPage(): React.JSX.Element {
                           <Badge variant="yellow" size="sm">En attente</Badge>
                         )}
                         {d.status === 'in_review' && (
-                          <Badge variant="outline" size="sm" className="bg-blue-50 text-blue-800 border-blue-200">
+                          <Badge variant="outline" size="sm" className="bg-[#FFF4EB] text-[#C2550E] border-[#FBC9A2]">
                             En examen
                           </Badge>
                         )}
@@ -424,179 +425,179 @@ export function AdminDiscrepanciesPage(): React.JSX.Element {
         )}
       </Card>
 
-      {/* Modal / Drawer d'Examen et de Traitement */}
-      {selectedDiscrepancy && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-xl w-full border border-slate-200 shadow-2xl overflow-hidden animate-in zoom-in-95">
-            {/* Header Modal */}
-            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-yellow-400 text-slate-950 flex items-center justify-center font-bold">
-                  <WarningIcon className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-slate-900 leading-tight">
-                    Traitement de l'Écart #{selectedDiscrepancy.declarationId.slice(-8)}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Lot {selectedDiscrepancy.batchNumber} • Déclaré le {new Date(selectedDiscrepancy.declaredAt).toLocaleDateString('fr-FR')}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedDiscrepancy(null)}
-                className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 flex items-center justify-center font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Corps Modal */}
-            <div className="p-4 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
-              {actionSuccess && (
-                <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs font-semibold flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>{actionSuccess}</span>
-                </div>
-              )}
-
-              {actionError && (
-                <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-semibold flex items-center gap-2">
-                  <AlertCircleIcon className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>{actionError}</span>
-                </div>
-              )}
-
-              {/* Fiche d'information détaillée */}
-              <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 border border-slate-200/80 rounded-xl text-xs">
-                <div>
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Vendeur</span>
-                  <span className="font-bold text-slate-900 text-sm mt-0.5 block">
-                    {selectedDiscrepancy.vendorName || 'Vendeur inconnu'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Point de Vente</span>
-                  <span className="font-semibold text-slate-800 text-xs mt-0.5 block">
-                    {selectedDiscrepancy.pointOfSaleName || 'Non assigné'}
-                  </span>
-                </div>
-                <div className="pt-2 border-t border-slate-200/60">
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Montant Signalé</span>
-                  <span className="font-mono font-black text-slate-950 text-base mt-0.5 block">
-                    {selectedDiscrepancy.amountXOF.toLocaleString('fr-FR')} FCFA
-                  </span>
-                </div>
-                <div className="pt-2 border-t border-slate-200/60">
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Statut Actuel</span>
-                  <div className="mt-1">
-                    {selectedDiscrepancy.status === 'pending' && <Badge variant="yellow" size="sm">En attente</Badge>}
-                    {selectedDiscrepancy.status === 'in_review' && <Badge variant="outline" size="sm" className="bg-blue-50 text-blue-800 border-blue-200">En examen</Badge>}
-                    {(selectedDiscrepancy.status === 'approved' || selectedDiscrepancy.status === 'resolved') && <Badge variant="success" size="sm">Régularisé</Badge>}
-                    {selectedDiscrepancy.status === 'rejected' && <Badge variant="outline" size="sm" className="bg-rose-50 text-rose-800 border-rose-200">Rejeté</Badge>}
-                  </div>
-                </div>
-              </div>
-
-              {/* Motif et Justificatif */}
-              <div className="space-y-2">
-                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-slate-400" />
-                  Motif de l'écart
-                </span>
-                <div className="p-3 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 font-medium">
-                  {selectedDiscrepancy.reason}
-                </div>
-              </div>
-
-              {selectedDiscrepancy.justification && (
-                <div className="space-y-2">
-                  <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-slate-400" />
-                    Justificatif fourni par le vendeur
-                  </span>
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 italic">
-                    {selectedDiscrepancy.justification}
-                  </div>
-                </div>
-              )}
-
-              {/* Saisie de l'Observation Admin */}
-              <div className="space-y-1.5 pt-2">
-                <label className="text-xs font-bold text-slate-900 block">
-                  Observation / Explication destinée au vendeur
-                </label>
-                <p className="text-[11px] text-slate-500">
-                  Ce message sera notifié au vendeur et conservé dans l'audit de traçabilité.
-                </p>
-                <textarea
-                  rows={3}
-                  value={reviewNotes}
-                  onChange={(e) => setReviewNotes(e.target.value)}
-                  placeholder="Ex : Constaté avec le superviseur terrain, tickets détruits lors du transfert..."
-                  className="w-full p-3 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                />
-              </div>
-            </div>
-
-            {/* Actions Footer */}
-            <div className="p-4 sm:p-5 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-3">
+      {/* Modal unifiée d'Examen et de Traitement */}
+      <Modal
+        isOpen={Boolean(selectedDiscrepancy)}
+        onClose={() => setSelectedDiscrepancy(null)}
+        size="lg"
+        title={
+          selectedDiscrepancy
+            ? `Traitement de l'Écart #${selectedDiscrepancy.declarationId.slice(-8)}`
+            : "Traitement de l'Écart"
+        }
+        description={
+          selectedDiscrepancy
+            ? `Lot ${selectedDiscrepancy.batchNumber} • Déclaré le ${new Date(selectedDiscrepancy.declaredAt).toLocaleDateString('fr-FR')}`
+            : undefined
+        }
+        footer={
+          selectedDiscrepancy ? (
+            <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-2.5">
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
+                pill
                 onClick={() => setSelectedDiscrepancy(null)}
-                className="w-full sm:w-auto text-xs font-bold text-slate-600 border-slate-200"
+                className="w-full sm:w-auto"
               >
                 Fermer
               </Button>
 
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                {/* Bouton Prendre en charge */}
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
                 {selectedDiscrepancy.status === 'pending' && (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
+                    pill
                     disabled={processing}
                     onClick={() => handleProcessAction('in_review')}
-                    className="w-full sm:w-auto text-xs font-bold text-blue-700 border-blue-200 bg-blue-50 hover:bg-blue-100"
+                    className="w-full sm:w-auto text-[#C2550E] border-[#FBC9A2] bg-[#FFF4EB] hover:bg-[#FFE4CE]"
                   >
                     Mettre en Examen
                   </Button>
                 )}
 
-                {/* Bouton Rejeter */}
                 {selectedDiscrepancy.status !== 'rejected' && (
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="danger"
                     size="sm"
+                    pill
                     disabled={processing}
                     onClick={() => handleProcessAction('rejected')}
-                    className="w-full sm:w-auto text-xs font-bold text-rose-700 border-rose-200 bg-rose-50 hover:bg-rose-100"
+                    className="w-full sm:w-auto"
                   >
                     Rejeter
                   </Button>
                 )}
 
-                {/* Bouton Approuver / Régulariser */}
                 {selectedDiscrepancy.status !== 'approved' && selectedDiscrepancy.status !== 'resolved' && (
                   <Button
                     type="button"
+                    variant="primary"
                     size="sm"
+                    pill
                     disabled={processing}
                     onClick={() => handleProcessAction('approved')}
-                    className="w-full sm:w-auto text-xs font-bold bg-yellow-400 hover:bg-yellow-500 text-slate-950 shadow-sm"
+                    className="w-full sm:w-auto"
                   >
-                    Valider & Déduire
+                    Valider &amp; Déduire
                   </Button>
                 )}
               </div>
             </div>
+          ) : undefined
+        }
+      >
+        {selectedDiscrepancy && (
+          <div className="space-y-4">
+            {actionSuccess && (
+              <div className="p-3.5 bg-[#ECFDF3] border border-emerald-200 rounded-[16px] text-[#15803D] text-xs font-semibold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{actionSuccess}</span>
+              </div>
+            )}
+
+            {actionError && (
+              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-[16px] text-rose-800 text-xs font-semibold flex items-center gap-2">
+                <AlertCircleIcon className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{actionError}</span>
+              </div>
+            )}
+
+            {/* Fiche d'information détaillée */}
+            <div className="grid grid-cols-2 gap-3.5 p-4 bg-[#F5F6F8] border border-[#E8EAED] rounded-[18px] text-xs">
+              <div>
+                <span className="text-[10.5px] font-semibold text-[#6B7280] uppercase tracking-[0.07em] block">
+                  Vendeur
+                </span>
+                <span className="font-display font-semibold text-[#171717] text-sm mt-0.5 block">
+                  {selectedDiscrepancy.vendorName || 'Vendeur inconnu'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10.5px] font-semibold text-[#6B7280] uppercase tracking-[0.07em] block">
+                  Point de Vente
+                </span>
+                <span className="font-semibold text-[#171717] text-xs mt-0.5 block">
+                  {selectedDiscrepancy.pointOfSaleName || 'Non assigné'}
+                </span>
+              </div>
+              <div className="pt-2.5 border-t border-[#E8EAED]">
+                <span className="text-[10.5px] font-semibold text-[#6B7280] uppercase tracking-[0.07em] block">
+                  Montant Signalé
+                </span>
+                <span className="font-display font-bold text-[#171717] text-base mt-0.5 block tabular-nums">
+                  {selectedDiscrepancy.amountXOF.toLocaleString('fr-FR')} FCFA
+                </span>
+              </div>
+              <div className="pt-2.5 border-t border-[#E8EAED]">
+                <span className="text-[10.5px] font-semibold text-[#6B7280] uppercase tracking-[0.07em] block">
+                  Statut Actuel
+                </span>
+                <div className="mt-1">
+                  {selectedDiscrepancy.status === 'pending' && <Badge variant="yellow" size="sm">En attente</Badge>}
+                  {selectedDiscrepancy.status === 'in_review' && <Badge variant="orange" size="sm">En examen</Badge>}
+                  {(selectedDiscrepancy.status === 'approved' || selectedDiscrepancy.status === 'resolved') && <Badge variant="success" size="sm">Régularisé</Badge>}
+                  {selectedDiscrepancy.status === 'rejected' && <Badge variant="error" size="sm">Rejeté</Badge>}
+                </div>
+              </div>
+            </div>
+
+            {/* Motif et Justificatif */}
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-[#171717] flex items-center gap-1.5">
+                <WarningIcon className="w-3.5 h-3.5 text-[#F07824]" />
+                Motif de l&apos;écart
+              </span>
+              <div className="p-3.5 bg-white border border-[#E8EAED] rounded-[14px] text-xs text-[#171717] font-medium">
+                {selectedDiscrepancy.reason}
+              </div>
+            </div>
+
+            {selectedDiscrepancy.justification && (
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold text-[#171717] flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-[#6B7280]" />
+                  Justificatif fourni par le vendeur
+                </span>
+                <div className="p-3.5 bg-[#F5F6F8] border border-[#E8EAED] rounded-[14px] text-xs text-[#52525B] italic">
+                  {selectedDiscrepancy.justification}
+                </div>
+              </div>
+            )}
+
+            {/* Saisie de l'Observation Admin */}
+            <div className="space-y-1.5 pt-1">
+              <label className="text-[12.5px] font-semibold text-[#171717] block">
+                Observation / Explication destinée au vendeur
+              </label>
+              <p className="text-[11.5px] text-[#6B7280]">
+                Ce message sera notifié au vendeur et conservé dans l&apos;audit de traçabilité.
+              </p>
+              <textarea
+                rows={3}
+                value={reviewNotes}
+                onChange={(e) => setReviewNotes(e.target.value)}
+                placeholder="Ex : Constaté avec le superviseur terrain, tickets détruits lors du transfert..."
+                className="w-full p-3.5 text-[13px] bg-[#F7F8FA] border border-[#E8EAED] rounded-[14px] text-[#171717] placeholder:text-[#9CA3AF] focus:bg-white focus:outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#171717]/10 transition-all"
+              />
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

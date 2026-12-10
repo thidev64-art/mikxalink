@@ -22,7 +22,11 @@ import {
   Edit,
   Trash2,
   Eye,
-  RefreshCw,
+  RotateCw,
+  Clock,
+  Phone,
+  LogOut,
+  Wallet,
   Download,
   Upload,
   Copy,
@@ -86,8 +90,8 @@ export const PlusIcon = Plus;
 export const EditIcon = Edit;
 export const DeleteIcon = Trash2;
 export const ViewIcon = Eye;
-export const SyncIcon = RefreshCw;
-export const RefreshIcon = RefreshCw;
+export const SyncIcon = RotateCw;
+export const RefreshIcon = RotateCw;
 export const DownloadIcon = Download;
 export const UploadIcon = Upload;
 export const CopyIcon = Copy;
@@ -104,11 +108,11 @@ export const ChevronDownIcon = ChevronDown;
 export const ChevronRightIcon = ChevronRight;
 export const ChevronLeftIcon = ChevronLeft;
 export const ChevronUpIcon = ChevronUp;
-export const PhoneIcon = Users;
+export const PhoneIcon = Phone;
 export const MailIcon = Receipt;
-export const LogOutIcon = ArrowLeft;
-export const ClockIcon = RefreshCw;
-export const CoinsIcon = Calculator;
+export const LogOutIcon = LogOut;
+export const ClockIcon = Clock;
+export const CoinsIcon = Wallet;
 
 // -------------------------------------------------------------
 // ÉTATS DE SYSTÈME & STATUTS

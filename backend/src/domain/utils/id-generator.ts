@@ -1,10 +1,37 @@
 import crypto from 'crypto';
+import type { TicketCodeCharset } from '../types/common';
 
 // Caractères lisibles évitant les confusions visuelles (0/O, 1/I/l)
 export const UNAMBIGUOUS_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 // Chiffres excluant 0 et 1 (conforme à randN de Mikhmon pour éviter toute confusion sur ticket thermique)
 export const UNAMBIGUOUS_NUMERIC_CHARS = '23456789';
 export const NUMERIC_CHARS = '0123456789';
+export const LOWERCASE_UNAMBIGUOUS_CHARS = 'abcdefghjkmnpqrstuvwxyz';
+export const UPPERCASE_UNAMBIGUOUS_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+export const TICKET_CODE_CHARSET_VALUES: readonly TicketCodeCharset[] = [
+  'digits',
+  'lowercase',
+  'uppercase',
+  'letters_mixed',
+  'alphanumeric_lower',
+  'alphanumeric_upper',
+  'alphanumeric_mixed',
+] as const;
+
+const CHARSET_BUCKETS: Record<TicketCodeCharset, readonly string[]> = {
+  digits: [NUMERIC_CHARS],
+  lowercase: [LOWERCASE_UNAMBIGUOUS_CHARS],
+  uppercase: [UPPERCASE_UNAMBIGUOUS_CHARS],
+  letters_mixed: [LOWERCASE_UNAMBIGUOUS_CHARS, UPPERCASE_UNAMBIGUOUS_CHARS],
+  alphanumeric_lower: [UNAMBIGUOUS_NUMERIC_CHARS, LOWERCASE_UNAMBIGUOUS_CHARS],
+  alphanumeric_upper: [UNAMBIGUOUS_NUMERIC_CHARS, UPPERCASE_UNAMBIGUOUS_CHARS],
+  alphanumeric_mixed: [
+    UNAMBIGUOUS_NUMERIC_CHARS,
+    LOWERCASE_UNAMBIGUOUS_CHARS,
+    UPPERCASE_UNAMBIGUOUS_CHARS,
+  ],
+};
 
 export const generateEntityId = (prefix: string): string => {
   const uuid = crypto.randomUUID().replace(/-/g, '').substring(0, 16);
@@ -32,16 +59,40 @@ export const generateCommissionReference = (sequenceNumber: number, year = new D
 };
 
 /**
- * Génère un identifiant Hotspot alphanumérique sécurisé et sans ambiguïté visuelle.
- * Supporte une longueur personnalisée et un préfixe optionnel.
+ * Génère un identifiant Hotspot sécurisé selon la longueur, le préfixe et la combinaison de caractères choisis.
+ * Pour les combinaisons multi-groupes (ex: lettres + chiffres), garantit la présence d'au moins
+ * un caractère de chaque groupe avec mélange cryptographique (Fisher-Yates + crypto.randomInt).
  */
-export const generateTicketCode = (length = 8, prefix = ''): string => {
-  const effectiveLength = Math.max(3, length);
-  const bytes = crypto.randomBytes(effectiveLength);
-  let result = '';
-  for (let i = 0; i < effectiveLength; i++) {
-    result += UNAMBIGUOUS_CHARS[bytes[i] % UNAMBIGUOUS_CHARS.length];
+export const generateTicketCode = (
+  length = 8,
+  prefix = '',
+  charset: TicketCodeCharset = 'alphanumeric_upper'
+): string => {
+  const effectiveLength = Math.max(3, Math.min(16, Math.trunc(length) || 8));
+  const buckets = CHARSET_BUCKETS[charset] ?? CHARSET_BUCKETS.alphanumeric_upper;
+  const combinedPool = buckets.join('');
+
+  const chars: string[] = [];
+
+  if (buckets.length > 1 && effectiveLength >= buckets.length) {
+    for (const bucket of buckets) {
+      chars.push(bucket[crypto.randomInt(0, bucket.length)]);
+    }
   }
+
+  while (chars.length < effectiveLength) {
+    chars.push(combinedPool[crypto.randomInt(0, combinedPool.length)]);
+  }
+
+  // Mélange cryptographique Fisher-Yates
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+
+  const result = chars.join('');
   return prefix ? `${prefix}${result}` : result;
 };
 
@@ -53,10 +104,9 @@ export const generateTicketCode = (length = 8, prefix = ''): string => {
 export const generateTicketPassword = (length = 6, unambiguous = true): string => {
   const effectiveLength = Math.max(3, length);
   const chars = unambiguous ? UNAMBIGUOUS_NUMERIC_CHARS : NUMERIC_CHARS;
-  const bytes = crypto.randomBytes(effectiveLength);
   let result = '';
   for (let i = 0; i < effectiveLength; i++) {
-    result += chars[bytes[i] % chars.length];
+    result += chars[crypto.randomInt(0, chars.length)];
   }
   return result;
 };

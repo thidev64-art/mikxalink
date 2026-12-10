@@ -14,10 +14,18 @@ export interface StatCardProps extends React.HTMLAttributes<HTMLDivElement> {
     period?: string;
   };
   icon?: React.ReactNode | React.ComponentType<{ className?: string }>;
-  iconVariant?: 'yellow' | 'black' | 'gray';
+  iconVariant?: 'orange' | 'black' | 'yellow' | 'soft' | 'cobalt' | 'navy' | 'cyan' | 'gray';
   highlight?: boolean;
+  tone?: 'white' | 'inner' | 'orange' | 'black' | 'cobalt' | 'navy';
 }
 
+/**
+ * Carte KPI harmonisée sur la référence maître Finexy (`e691f8a6`) :
+ * - `highlight` / `tone="orange"` : tuile vedette Orange `#F07824`
+ * - `tone="black"` / `"navy"` : tuile contrastée Noir `#171717`
+ * - `tone="inner"` : tuile interne gris doux `#F5F6F8` avec badge icône circulaire blanc
+ * - Par défaut (`white`) : carte Bento blanche `22px` bordure fine `#E8EAED`
+ */
 export function StatCard({
   className,
   title,
@@ -27,25 +35,34 @@ export function StatCard({
   trendDirection = 'neutral',
   change,
   icon,
-  iconVariant = 'yellow',
+  iconVariant = 'soft',
   highlight = false,
+  tone,
   ...props
 }: StatCardProps): React.JSX.Element {
-  const iconVariants = {
-    yellow: 'bg-tikwifi-yellow text-tikwifi-black border border-amber-300/40',
-    black: 'bg-tikwifi-black text-white shadow-sm',
-    gray: 'bg-tikwifi-gray-bg text-tikwifi-black border border-tikwifi-gray-border',
+  const effectiveTone = tone ?? (highlight ? 'orange' : 'white');
+  const isOrange = effectiveTone === 'orange' || effectiveTone === 'cobalt';
+  const isBlack = effectiveTone === 'black' || effectiveTone === 'navy';
+  const isDarkSurface = isOrange || isBlack;
+
+  const iconVariants: Record<NonNullable<StatCardProps['iconVariant']>, string> = {
+    orange: 'bg-[#FFF4EB] text-[#F07824] border border-[#FBC9A2]/70',
+    cobalt: 'bg-[#FFF4EB] text-[#F07824] border border-[#FBC9A2]/70',
+    black: 'bg-[#171717] text-white',
+    navy: 'bg-[#171717] text-white',
+    yellow: 'bg-[#FFF9E8] text-[#8A5B00] border border-[#FDE097]',
+    cyan: 'bg-[#FFF9E8] text-[#8A5B00] border border-[#FDE097]',
+    soft: 'bg-[#F5F6F8] text-[#171717] border border-[#E8EAED]',
+    gray: 'bg-[#F5F6F8] text-[#52525B] border border-[#E8EAED]',
   };
 
   const renderIcon = () => {
     if (!icon) return null;
     if (React.isValidElement(icon)) return icon;
-    // Pour les composants Lucide (fonctions ou objets forwardRef { $$typeof, render })
     const Comp = icon as React.ComponentType<{ className?: string }>;
-    return <Comp className="h-5 w-5" />;
+    return <Comp className="h-[17px] w-[17px]" />;
   };
 
-  // Compute trend badge text and state
   const trendText = trend || (change ? `${change.positive !== false ? '+' : ''}${change.value}` : null);
   const isUp = trendDirection === 'up' || (change && change.positive);
   const isDown = trendDirection === 'down' || (change && change.positive === false);
@@ -53,28 +70,46 @@ export function StatCard({
   return (
     <div
       className={cn(
-        'rounded-2xl border bg-white p-5 shadow-card transition-all duration-200 hover:shadow-card-hover flex flex-col justify-between text-left',
-        highlight
-          ? 'border-amber-300 ring-2 ring-amber-100'
-          : 'border-tikwifi-gray-border',
+        'group relative overflow-hidden p-5 transition-all duration-150 flex flex-col justify-between text-left',
+        isOrange
+          ? 'hero-orange-card rounded-[22px]'
+          : isBlack
+            ? 'hero-black-card rounded-[22px]'
+            : effectiveTone === 'inner'
+              ? 'rounded-[16px] bg-[#F5F6F8] hover:bg-[#ECEEF2]'
+              : 'rounded-[22px] border border-[#E8EAED] bg-white shadow-bento hover:border-[#D5D9E0]',
         className
       )}
       {...props}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
-          <span className="text-xs font-semibold uppercase tracking-wider text-tikwifi-gray-text block">
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="space-y-1.5 min-w-0">
+          <span
+            className={cn(
+              'text-[12.5px] font-medium block truncate',
+              isDarkSurface ? 'text-white/85' : 'text-[#6B7280]'
+            )}
+          >
             {title}
           </span>
-          <div className="text-2xl font-black tracking-tight text-tikwifi-black">
+          <div
+            className={cn(
+              'font-display text-2xl sm:text-[26px] font-bold tracking-[-0.03em] tabular-nums leading-tight truncate',
+              isDarkSurface ? 'text-white' : 'text-[#171717]'
+            )}
+          >
             {value}
           </div>
         </div>
         {icon && (
           <div
             className={cn(
-              'flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition-transform duration-200 group-hover:scale-105',
-              iconVariants[iconVariant]
+              'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors',
+              isDarkSurface
+                ? 'bg-white/20 text-white'
+                : effectiveTone === 'inner'
+                  ? 'bg-white border border-[#E8EAED] text-[#171717]'
+                  : iconVariants[iconVariant]
             )}
           >
             {renderIcon()}
@@ -83,16 +118,18 @@ export function StatCard({
       </div>
 
       {(subtitle || trendText) && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 pt-3 border-t border-tikwifi-gray-border/60">
+        <div className="relative mt-4 flex flex-wrap items-center gap-2">
           {trendText && (
             <span
               className={cn(
-                'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-bold',
-                isUp
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : isDown
-                  ? 'bg-rose-50 text-rose-700'
-                  : 'bg-neutral-100 text-neutral-700'
+                'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums',
+                isDarkSurface
+                  ? 'bg-white/20 text-white'
+                  : isUp
+                    ? 'bg-[#ECFDF3] text-[#15803D]'
+                    : isDown
+                      ? 'bg-rose-50 text-rose-700'
+                      : 'bg-[#FFF9E8] text-[#8A5B00]'
               )}
             >
               {isUp && <ArrowUpRight className="h-3 w-3 stroke-[2.5]" />}
@@ -101,7 +138,12 @@ export function StatCard({
             </span>
           )}
           {subtitle && (
-            <span className="text-xs text-tikwifi-gray-text font-normal truncate">
+            <span
+              className={cn(
+                'text-[12px] font-normal truncate',
+                isDarkSurface ? 'text-white/80' : 'text-[#6B7280]'
+              )}
+            >
               {subtitle}
             </span>
           )}

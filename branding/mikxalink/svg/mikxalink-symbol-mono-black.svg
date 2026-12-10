@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512" fill="none">
+  
+  <defs>
+    <!-- Masque espace négatif pour les feuillets en éventail -->
+    <mask id="sym-mb-sheets-mask">
+      <rect width="256" height="256" fill="black"/>
+      <!-- Feuillets visibles au-dessus du rabat -->
+      <g transform="rotate(8 164 134)">
+        <rect x="128" y="68" width="74" height="114" rx="10" fill="white"/>
+      </g>
+      <rect x="96" y="57" width="80" height="122" rx="10" fill="white" stroke="black" stroke-width="7"/>
+      <g transform="rotate(-8.5 104 122)">
+        <rect x="61" y="54" width="82" height="124" rx="11" fill="white" stroke="black" stroke-width="7"/>
+      </g>
+      <!-- Découpe nette du canal entre les feuillets et la pochette avant -->
+      <path fill="black" stroke="black" stroke-width="14" stroke-linejoin="round" d="
+        M 54 86 L 103 86 C 118 86 123 114 140 114 L 202 114
+        C 214 114 220 121 219 133 L 210 192 C 208 203 200 209 189 209
+        L 67 209 C 56 209 48 203 46 192 L 37 104 C 36 93 43 86 54 86 Z
+      "/>
+    </mask>
+
+    <!-- Masque du contour arrière du dossier (cadre fin autour des feuillets) -->
+    <mask id="sym-mb-back-mask">
+      <rect width="256" height="256" fill="black"/>
+      <rect x="49" y="52" width="158" height="150" rx="19" fill="white"/>
+      <rect x="56" y="59" width="144" height="136" rx="13" fill="black"/>
+      <!-- Effacer le dos derrière les feuillets et le rabat -->
+      <g transform="rotate(8 164 134)">
+        <rect x="128" y="68" width="74" height="114" rx="10" fill="black" stroke="black" stroke-width="8"/>
+      </g>
+      <rect x="96" y="57" width="80" height="122" rx="10" fill="black" stroke="black" stroke-width="8"/>
+      <g transform="rotate(-8.5 104 122)">
+        <rect x="61" y="54" width="82" height="124" rx="11" fill="black" stroke="black" stroke-width="8"/>
+      </g>
+      <path fill="black" stroke="black" stroke-width="10" stroke-linejoin="round" d="
+        M 54 86 L 103 86 C 118 86 123 114 140 114 L 202 114
+        C 214 114 220 121 219 133 L 210 192 C 208 203 200 209 189 209
+        L 67 209 C 56 209 48 203 46 192 L 37 104 C 36 93 43 86 54 86 Z
+      "/>
+    </mask>
+  </defs>
+
+  <!-- 1. Dos du dossier (cadre géométrique pur) -->
+  <rect width="256" height="256" fill="#0B0B0E" mask="url(#sym-mb-back-mask)"/>
+
+  <!-- 2. Les 3 feuillets en éventail (100% encre pure avec espaces négatifs nets) -->
+  <rect width="256" height="256" fill="#0B0B0E" mask="url(#sym-mb-sheets-mask)"/>
+
+  <!-- 3. Rabat avant asymétrique iconique -->
+  <path fill="#0B0B0E" d="
+    M 54 86
+    L 103 86
+    C 118 86 123 114 140 114
+    L 202 114
+    C 214 114 220 121 219 133
+    L 210 192
+    C 208 203 200 209 189 209
+    L 67 209
+    C 56 209 48 203 46 192
+    L 37 104
+    C 36 93 43 86 54 86
+    Z
+  "/>
+  
+</svg>

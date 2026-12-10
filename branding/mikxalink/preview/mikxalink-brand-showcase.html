@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MIKXALINK — Planche d'Identité de Marque</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@144,800,0,0&family=JetBrains+Mono:wght@500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      background: #E4E7EC;
+      color: #0B0B0E;
+      padding: 32px 20px 64px;
+      -webkit-font-smoothing: antialiased;
+    }
+    .sheet {
+      max-width: 1220px;
+      margin: 0 auto;
+      background: #F7F8FA;
+      border: 1px solid #D8DDE5;
+      border-radius: 32px;
+      padding: 40px;
+      box-shadow: 0 20px 60px -24px rgba(11,11,14,0.18);
+    }
+    h1, h2, h3 { font-family: 'Outfit', sans-serif; margin: 0; letter-spacing: -0.025em; }
+    .brand-wordmark {
+      font-family: 'Fraunces', Georgia, serif;
+      font-weight: 800;
+      font-variation-settings: "opsz" 144, "SOFT" 0, "WONK" 0;
+      letter-spacing: -0.025em;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: #0B0B0E;
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .section { margin-top: 40px; }
+    .section-title { font-size: 13px; text-transform: uppercase; letter-spacing: 0.09em; color: #525866; font-weight: 700; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #E4E7EC;
+      border-radius: 24px;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .card.dark {
+      background: #0B0B0E;
+      border-color: rgba(255,255,255,0.1);
+      color: #FFFFFF;
+    }
+    .card.accent {
+      background: linear-gradient(145deg, #F07A2E 0%, #E86A1C 58%, #CC5711 100%);
+      border-color: transparent;
+      color: #FFFFFF;
+    }
+    .logo-stage {
+      min-height: 120px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .logo-stage img { max-width: 100%; max-height: 110px; object-fit: contain; }
+    .logo-stage.tall img { max-height: 190px; }
+    .caption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: #525866;
+      border-top: 1px solid #ECEEF2;
+      padding-top: 12px;
+    }
+    .card.dark .caption { color: #A1A7B3; border-top-color: rgba(255,255,255,0.1); }
+    .card.accent .caption { color: rgba(255,255,255,0.85); border-top-color: rgba(255,255,255,0.2); }
+    .swatch {
+      border-radius: 20px;
+      overflow: hidden;
+      background: #FFFFFF;
+      border: 1px solid #E4E7EC;
+    }
+    .swatch-fill { height: 84px; }
+    .swatch-meta { padding: 12px 14px; }
+    .swatch-name { font-family: 'Outfit', sans-serif; font-weight: 600; font-size: 14px; }
+    .swatch-hex { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #525866; margin-top: 2px; }
+    .typo-row {
+      background: #FFFFFF;
+      border: 1px solid #E4E7EC;
+      border-radius: 20px;
+      padding: 20px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:20px; padding-bottom:28px; border-bottom:1px solid #E4E7EC;">
+      <div>
+        <span class="badge"><span style="width:7px;height:7px;border-radius:999px;background:#E86A1C;"></span>Brand Identity System v1.0</span>
+        <h1 class="brand-wordmark" style="font-size:52px; margin-top:14px; line-height:1;">MIKXALINK</h1>
+        <p style="color:#525866; margin:10px 0 0; max-width:640px; font-size:14px; line-height:1.6;">
+          Identité visuelle complète : symbole dossier obsidienne dépoli reconstruit en vectoriel, logotype <strong>Fraunces Sharp Display</strong>, palette clair/sombre et système typographique produit.
+        </p>
+      </div>
+      <div style="display:flex; gap:12px; align-items:center;">
+        <img src="../png/mikxalink-app-icon-512.png" alt="App Icon" style="width:72px;height:72px;border-radius:18px;box-shadow:0 10px 28px -10px rgba(0,0,0,0.22);" />
+        <img src="../png/mikxalink-favicon-48.png" alt="Favicon" style="width:44px;height:44px;border-radius:11px;box-shadow:0 8px 20px -8px rgba(0,0,0,0.3);" />
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">01 — Déclinaisons du Logo (Clair, Sombre, Monochrome &amp; Vertical)</div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="logo-stage"><img src="../png/mikxalink-logo-primary.png" alt="Logo principal MIKXALINK" /></div>
+          <div class="caption"><span>Logo Principal — Fond Clair</span><span class="mono">SVG + PNG 1600×420</span></div>
+        </div>
+        <div class="card dark">
+          <div class="logo-stage"><img src="../png/mikxalink-logo-horizontal-dark.png" alt="Logo sombre MIKXALINK" /></div>
+          <div class="caption"><span>Logo Horizontal — Fond Sombre</span><span class="mono">SVG + PNG 1600×420</span></div>
+        </div>
+        <div class="card">
+          <div class="logo-stage"><img src="../png/mikxalink-logo-mono-black.png" alt="Logo monochrome noir" /></div>
+          <div class="caption"><span>Version Monochrome Noire</span><span class="mono">#0B0B0E — 100% encre pure</span></div>
+        </div>
+        <div class="card dark">
+          <div class="logo-stage"><img src="../png/mikxalink-logo-mono-white.png" alt="Logo monochrome blanc" /></div>
+          <div class="caption"><span>Version Monochrome Blanche</span><span class="mono">#FFFFFF — 100% encre pure</span></div>
+        </div>
+        <div class="card">
+          <div class="logo-stage tall"><img src="../png/mikxalink-logo-vertical-light.png" alt="Logo vertical clair" /></div>
+          <div class="caption"><span>Verrouillage Vertical — Clair</span><span class="mono">1024×1024 transparent</span></div>
+        </div>
+        <div class="card dark">
+          <div class="logo-stage tall"><img src="../png/mikxalink-logo-vertical-dark.png" alt="Logo vertical sombre" /></div>
+          <div class="caption"><span>Verrouillage Vertical — Sombre</span><span class="mono">1024×1024 transparent</span></div>
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-top:18px;">
+        <div class="card">
+          <div class="logo-stage"><img src="../png/mikxalink-symbol.png" alt="Symbole seul" style="max-height:120px;" /></div>
+          <div class="caption"><span>Symbole Riche</span><span class="mono">1024 px</span></div>
+        </div>
+        <div class="card">
+          <div class="logo-stage"><img src="../png/mikxalink-symbol-mono-black.png" alt="Symbole monochrome noir" style="max-height:110px;" /></div>
+          <div class="caption"><span>Symbole Mono Noir</span><span class="mono">Espace négatif</span></div>
+        </div>
+        <div class="card dark">
+          <div class="logo-stage"><img src="../png/mikxalink-symbol-mono-white.png" alt="Symbole monochrome blanc" style="max-height:110px;" /></div>
+          <div class="caption"><span>Symbole Mono Blanc</span><span class="mono">Espace négatif</span></div>
+        </div>
+        <div class="card accent">
+          <div class="logo-stage"><img src="../png/mikxalink-symbol-mono-white.png" alt="Symbole sur cuivre" style="max-height:110px;" /></div>
+          <div class="caption"><span>Sur Accent Cuivre</span><span class="mono">#E86A1C</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">02 — Palette Officielle (Obsidienne, Blanc Perle &amp; Accent Cuivre Signal)</div>
+      <div class="grid-4">
+        <div class="swatch"><div class="swatch-fill" style="background:#0B0B0E;"></div><div class="swatch-meta"><div class="swatch-name">Obsidian Black</div><div class="swatch-hex">#0B0B0E • Primaire</div></div></div>
+        <div class="swatch"><div class="swatch-fill" style="background:#16161A;"></div><div class="swatch-meta"><div class="swatch-name">Carbon Slate</div><div class="swatch-hex">#16161A • Structurel</div></div></div>
+        <div class="swatch"><div class="swatch-fill" style="background:#E86A1C;"></div><div class="swatch-meta"><div class="swatch-name">Mikxa Copper</div><div class="swatch-hex">#E86A1C • Accent Signature</div></div></div>
+        <div class="swatch"><div class="swatch-fill" style="background:#F5B841;"></div><div class="swatch-meta"><div class="swatch-name">Champagne Gold</div><div class="swatch-hex">#F5B841 • Secondaire</div></div></div>
+        <div class="swatch"><div class="swatch-fill" style="background:#FFFFFF; border-bottom:1px solid #ECEEF2;"></div><div class="swatch-meta"><div class="swatch-name">Pure White</div><div class="swatch-hex">#FFFFFF • Cartes Bento</div></div></div>
+        <div class="swatch"><div class="swatch-fill" style="background:#F7F8FA; border-bottom:1px solid #ECEEF2;"></div><div class="swatch-meta"><div class="swatch-name">Alabaster Canvas</div><div class="swatch-hex">#F7F8FA • Workspace</div></div></div>
+        <div class="swatch"><div class="swatch-fill" style="background:#E4E7EC;"></div><div class="swatch-meta"><div class="swatch-name">Mist Frame</div><div class="swatch-hex">#E4E7EC • Cadre Externe</div></div></div>
+        <div class="swatch"><div class="swatch-fill" style="background:#18181C;"></div><div class="swatch-meta"><div class="swatch-name">Dark Surface Card</div><div class="swatch-hex">#18181C • Mode Sombre</div></div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">03 — Système Typographique (Séparation Logotype vs Interface)</div>
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        <div class="typo-row">
+          <div>
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#E86A1C;">Logotype de Marque Uniquement</div>
+            <div class="brand-wordmark" style="font-size:38px; margin-top:4px;">MIKXALINK</div>
+          </div>
+          <div class="mono" style="font-size:12px;color:#525866;">Fraunces • wght 800 • opsz 144 • SOFT 0 • SIL OFL 1.1</div>
+        </div>
+        <div class="typo-row">
+          <div>
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#525866;">Titres &amp; Chiffres Clés UI</div>
+            <div style="font-family:'Outfit',sans-serif; font-size:28px; font-weight:600; margin-top:4px; letter-spacing:-0.03em;">Orchestration MikroTik — 1 482 500 FCFA</div>
+          </div>
+          <div class="mono" style="font-size:12px;color:#525866;">Outfit • 500–800 • tabular-nums</div>
+        </div>
+        <div class="typo-row">
+          <div>
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#525866;">Interface, Tableaux &amp; Formulaires</div>
+            <div style="font-size:15px; color:#0B0B0E; margin-top:4px;">Supervision en temps réel, distribution automatisée et encaissements vérifiés sur l'ensemble du réseau.</div>
+          </div>
+          <div class="mono" style="font-size:12px;color:#525866;">Plus Jakarta Sans • 400–700</div>
+        </div>
+        <div class="typo-row">
+          <div>
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#525866;">Données Techniques &amp; Codes Vouchers</div>
+            <div class="mono" style="font-size:15px; font-weight:600; margin-top:4px;">RTR-230A61 • 10.200.1.10:8728 • ONL-7K9P2M8A • SHA-256 OK</div>
+          </div>
+          <div class="mono" style="font-size:12px;color:#525866;">JetBrains Mono • 500–700</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -216,8 +216,8 @@ export function PublicCheckoutPage(): React.JSX.Element {
         data-testid="checkout-loading"
         className="p-8 text-center space-y-3"
       >
-        <RefreshCw className="w-6 h-6 animate-spin text-amber-500 mx-auto" />
-        <p className="text-sm font-medium text-slate-600">
+        <RefreshCw className="w-6 h-6 animate-spin text-brand-cobalt mx-auto" />
+        <p className="text-sm font-medium text-ink-secondary">
           Vérification du forfait sélectionné auprès du serveur...
         </p>
       </Card>
@@ -260,14 +260,14 @@ export function PublicCheckoutPage(): React.JSX.Element {
         <button
           type="button"
           onClick={() => navigate('/buy')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-tikwifi-black transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary hover:text-brand-cobalt transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Changer de forfait</span>
         </button>
 
         {selectedZoneName && (
-          <Badge variant="yellow" size="sm" className="gap-1" data-testid="checkout-zone-badge">
+          <Badge variant="info" size="sm" className="gap-1" data-testid="checkout-zone-badge">
             <MapPin className="w-3 h-3" />
             <span>{selectedZoneName}</span>
           </Badge>
@@ -275,32 +275,32 @@ export function PublicCheckoutPage(): React.JSX.Element {
       </div>
 
       <div className="space-y-1">
-        <h1 className="text-xl sm:text-2xl font-extrabold text-tikwifi-black tracking-tight">
+        <h1 className="font-display text-xl sm:text-2xl font-extrabold text-ink-primary tracking-tight">
           Confirmez votre commande
         </h1>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-ink-secondary">
           Vérifiez le forfait choisi et indiquez votre numéro de téléphone pour passer au paiement.
         </p>
       </div>
 
       {/* Récapitulatif du forfait lu depuis le backend */}
-      <Card className="p-5 border-amber-300 bg-amber-50/40 space-y-3">
+      <div className="hero-orange-card rounded-[22px] p-5 text-white space-y-3.5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-white/85">
               Forfait sélectionné
             </span>
-            <h2 className="text-lg font-bold text-tikwifi-black" data-testid="checkout-plan-name">
+            <h2 className="font-display text-lg font-bold text-white mt-0.5" data-testid="checkout-plan-name">
               {plan.name}
             </h2>
             {plan.description && (
-              <p className="text-xs text-slate-600 mt-0.5">{plan.description}</p>
+              <p className="text-xs text-white/85 mt-0.5">{plan.description}</p>
             )}
           </div>
           <div className="text-right shrink-0">
-            <span className="text-[11px] text-slate-500 block">Montant officiel</span>
+            <span className="text-[11px] text-white/80 block">Montant officiel</span>
             <span
-              className="text-xl font-black text-tikwifi-black"
+              className="font-display text-xl font-bold text-white tabular-nums"
               data-testid="checkout-plan-price"
             >
               {formatPriceXOF(plan.priceAmountXOF)}
@@ -308,31 +308,31 @@ export function PublicCheckoutPage(): React.JSX.Element {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-amber-200/60 text-xs text-slate-700">
-          <span className="inline-flex items-center gap-1 font-semibold">
-            <Clock className="w-3.5 h-3.5 text-amber-600" />
+        <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-white/20 text-xs text-white/95">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+            <Clock className="w-3.5 h-3.5 text-[#FFC247]" />
             <span>Durée : {formatPlanDuration(plan.durationMinutes)}</span>
           </span>
           {plan.rateLimit && (
-            <span className="inline-flex items-center gap-1 font-medium">
-              <Gauge className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <Gauge className="w-3.5 h-3.5 text-[#FFC247]" />
               <span>Débit : {plan.rateLimit}</span>
             </span>
           )}
           {dataCap && <span className="font-medium">• Volume : {dataCap}</span>}
         </div>
-      </Card>
+      </div>
 
       {/* Sélecteur de zone de secours si plusieurs zones sont actives et qu'aucune n'a encore été choisie */}
       {zones.length > 1 && !ctx.routerId && (
         <Card
           data-testid="checkout-zone-selector"
-          className="p-4 sm:p-5 border-slate-200 bg-white space-y-3"
+          className="p-4 sm:p-5 border-surface-border bg-white space-y-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-amber-600 shrink-0" />
-              <h2 className="text-sm font-bold text-tikwifi-black">
+              <MapPin className="w-4 h-4 text-brand-cobalt shrink-0" />
+              <h2 className="text-sm font-bold text-ink-primary">
                 Zone Wi-Fi de connexion
               </h2>
             </div>
@@ -351,14 +351,14 @@ export function PublicCheckoutPage(): React.JSX.Element {
                   type="button"
                   onClick={() => handleSelectZoneOnCheckout(zone)}
                   data-testid={`checkout-select-zone-${zone.id}`}
-                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                  className={`text-left p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
                     isSelected
-                      ? 'bg-tikwifi-black text-white border-tikwifi-black font-bold'
-                      : 'bg-slate-50 text-slate-900 border-slate-200 hover:border-amber-400'
+                      ? 'bg-brand-navy text-white border-brand-navy font-bold shadow-navy'
+                      : 'bg-surface-canvas text-ink-primary border-surface-border hover:border-brand-cobalt/60'
                   }`}
                 >
                   <span className="text-xs sm:text-sm">{zone.name}</span>
-                  {isSelected && <CheckCircle2 className="w-4 h-4 text-tikwifi-yellow shrink-0" />}
+                  {isSelected && <CheckCircle2 className="w-4 h-4 text-[#FFC247] shrink-0" />}
                 </button>
               );
             })}
@@ -414,7 +414,7 @@ export function PublicCheckoutPage(): React.JSX.Element {
               disabled={testingPayment}
               rightIcon={<ArrowRight className="w-4 h-4" />}
               data-testid="checkout-submit-btn"
-              className="w-full font-bold"
+              className="w-full rounded-full font-bold"
             >
               Payer {formatPriceXOF(plan.priceAmountXOF)}
             </Button>
@@ -427,9 +427,9 @@ export function PublicCheckoutPage(): React.JSX.Element {
                 isLoading={testingPayment}
                 disabled={submitting}
                 onClick={handleTestPayment}
-                leftIcon={<FlaskConical className="w-4 h-4 text-amber-600" />}
+                leftIcon={<FlaskConical className="w-4 h-4 text-[#F07824]" />}
                 data-testid="checkout-test-pay-btn"
-                className="w-full border-dashed border-amber-400 bg-amber-50/70 text-amber-900 hover:bg-amber-100 font-semibold"
+                className="w-full rounded-full border-dashed border-[#FBC9A2] bg-[#FFF4EB] text-[#171717] hover:bg-[#FFE4CE] font-semibold"
               >
                 Tester le paiement
               </Button>

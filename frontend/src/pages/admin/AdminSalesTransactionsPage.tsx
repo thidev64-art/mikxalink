@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import {
   adminCommerceService,
   AdminSaleItem,
@@ -240,7 +242,7 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-amber-400 text-neutral-950 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-xl bg-brand-cobalt text-white shadow-2xs flex items-center justify-center">
               <ShoppingCart className="w-5 h-5" />
             </span>
             <span>Ventes &amp; Transactions</span>
@@ -257,19 +259,14 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
             size="sm"
             onClick={activeTab === 'sales' ? handleExportSalesCsv : handleExportTxCsv}
             disabled={activeTab === 'sales' ? !salesData?.items.length : !txData?.items.length}
-            leftIcon={<Download className="w-4 h-4" />}
+            leftIcon={<Download className="w-3.5 h-3.5" />}
           >
             Export CSV
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
+          <RefreshButton
             onClick={activeTab === 'sales' ? fetchSales : fetchTransactions}
-            disabled={loading}
-            leftIcon={<RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />}
-          >
-            Actualiser
-          </Button>
+            loading={loading}
+          />
         </div>
       </div>
 
@@ -279,10 +276,10 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
           type="button"
           onClick={() => setActiveTab('sales')}
           data-testid="tab-sales"
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+          className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
             activeTab === 'sales'
-              ? 'bg-neutral-950 text-white shadow-xs'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-brand-navy text-white shadow-navy'
+              : 'bg-white text-ink-secondary border border-surface-border hover:bg-surface-subtle'
           }`}
         >
           <ShoppingCart className="w-3.5 h-3.5" />
@@ -292,10 +289,10 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
           type="button"
           onClick={() => setActiveTab('transactions')}
           data-testid="tab-transactions"
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+          className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
             activeTab === 'transactions'
-              ? 'bg-neutral-950 text-white shadow-xs'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-brand-navy text-white shadow-navy'
+              : 'bg-white text-ink-secondary border border-surface-border hover:bg-surface-subtle'
           }`}
         >
           <CreditCard className="w-3.5 h-3.5" />
@@ -309,21 +306,25 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
       </div>
 
       {error && (
-        <div role="alert" className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
-          {error}
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={activeTab === 'sales' ? fetchSales : fetchTransactions}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       {/* ==================== ONGLET VENTES ==================== */}
       {activeTab === 'sales' && (
-        <div className="space-y-4">
+        <div key="tab-sales" className="space-y-4 animate-tab-enter">
           {/* KPIs */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-slate-950 text-white p-4 rounded-2xl border border-slate-900">
+            <div className="hero-cobalt-card p-5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 Chiffre d&apos;affaires brut
               </span>
-              <div className="text-2xl font-black text-amber-400 mt-1">
+              <div className="text-2xl font-black text-[#FFC247] mt-1">
                 {formatXOF(salesData?.summary.grossAmountXOF)}
               </div>
               <div className="text-[11px] text-slate-400 mt-1">
@@ -587,7 +588,7 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
 
       {/* ==================== ONGLET TRANSACTIONS ==================== */}
       {activeTab === 'transactions' && (
-        <div className="space-y-4">
+        <div key="tab-transactions" className="space-y-4 animate-tab-enter">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Card className="p-4">
               <span className="text-[11px] font-bold uppercase text-slate-500">Confirmées</span>

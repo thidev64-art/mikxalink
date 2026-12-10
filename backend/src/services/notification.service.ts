@@ -8,6 +8,9 @@ import {
 } from '../domain/types';
 import { INotificationRepository } from '../repositories/interfaces/repository.interfaces';
 import { generateEntityId } from '../domain/utils/id-generator';
+import { sharedReadCache, resolveReadCacheTtlMs } from '../domain/utils/memory-ttl-cache';
+
+const NOTIF_LIST_CACHE_TTL_MS = 45_000;
 
 export class NotificationService {
   constructor(private notificationRepo: INotificationRepository) {}
@@ -38,7 +41,9 @@ export class NotificationService {
       eventKey: input.eventKey || null,
     };
 
-    return this.notificationRepo.create(entity as any, notifId);
+    const created = await this.notificationRepo.create(entity as any, notifId);
+    sharedReadCache.invalidatePrefix('notif:');
+    return created;
   }
 
   /**
@@ -431,13 +436,21 @@ export class NotificationService {
     user: { userId: string; vendorId?: string | null; role: UserRole },
     options: { unreadOnly?: boolean; limit?: number } = {}
   ): Promise<NotificationEntity[]> {
-    return this.notificationRepo.findForUser({
-      userId: user.userId,
-      vendorId: user.vendorId,
-      role: user.role,
-      unreadOnly: options.unreadOnly,
-      limit: options.limit || 50,
-    });
+    const limit = options.limit || 50;
+    const unreadOnly = Boolean(options.unreadOnly);
+    const cacheKey = `notif:list:${user.role}:${user.userId}:${user.vendorId || ''}:${unreadOnly ? 1 : 0}:${limit}`;
+    return sharedReadCache.getOrLoad(
+      cacheKey,
+      resolveReadCacheTtlMs(NOTIF_LIST_CACHE_TTL_MS),
+      () =>
+        this.notificationRepo.findForUser({
+          userId: user.userId,
+          vendorId: user.vendorId,
+          role: user.role,
+          unreadOnly: options.unreadOnly,
+          limit,
+        })
+    );
   }
 
   /**
@@ -464,18 +477,22 @@ export class NotificationService {
       }
     }
 
-    return this.notificationRepo.markAsRead(notificationId, user.userId);
+    const updated = await this.notificationRepo.markAsRead(notificationId, user.userId);
+    sharedReadCache.invalidatePrefix('notif:');
+    return updated;
   }
 
   /**
    * Marque toutes les notifications non lues comme lues.
    */
   async markAllAsRead(user: { userId: string; vendorId?: string | null; role: UserRole }): Promise<number> {
-    return this.notificationRepo.markAllAsRead({
+    const count = await this.notificationRepo.markAllAsRead({
       userId: user.userId,
       vendorId: user.vendorId,
       role: user.role,
     });
+    sharedReadCache.invalidatePrefix('notif:');
+    return count;
   }
 
   /**

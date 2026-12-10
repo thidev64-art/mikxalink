@@ -24,9 +24,12 @@ import {
   History,
   AlertTriangle,
   Loader2,
+  X,
   XCircle,
 } from 'lucide-react';
 import { useAuthUser } from '@/hooks/useAuthUser';
+import { Modal } from '@/components/ui/Modal';
+import { Button } from '@/components/ui/Button';
 import {
   captivePortalService,
   type CaptivePortalRouterSummary,
@@ -366,7 +369,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
       const updated = await captivePortalEditorService.createDraftFile(
         selectedRouterId,
         trimmed,
-        '/* Nouveau fichier créé dans TikWiFi */\n'
+        '/* Nouveau fichier créé dans MIKXALINK */\n'
       );
       setDraft(updated);
       setActiveFile(trimmed);
@@ -424,7 +427,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
     }
   };
 
-  // Initialiser avec le modèle de démarrage TikWiFi
+  // Initialiser avec le modèle de démarrage MIKXALINK
   const handleInitTemplate = async () => {
     if (!selectedRouterId) return;
     setIsLoading(true);
@@ -436,7 +439,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
       setActiveFile('login.html');
       setPreviewKey(Date.now());
       setStatusMessage({
-        text: 'Modèle standard TikWiFi initialisé avec succès ! Vous pouvez maintenant le personnaliser.',
+        text: 'Modèle standard MIKXALINK initialisé avec succès ! Vous pouvez maintenant le personnaliser.',
         type: 'success',
       });
     } catch (err: any) {
@@ -637,7 +640,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
   const renderStateBadge = () => {
     if (isPublishing || publicationSummary?.effectiveState === 'publishing') {
       return (
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 border border-indigo-200 text-indigo-700">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#F5F6F8] border border-[#E8EAED] text-[#171717]">
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
           <span>Publication en cours…</span>
         </div>
@@ -661,15 +664,15 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
     }
     if (draft?.isDirty || publicationSummary?.effectiveState === 'draft_unsaved') {
       return (
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-yellow-50 border border-yellow-200 text-yellow-800">
-          <span className="w-2 h-2 rounded-full bg-yellow-500 animate-pulse" />
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-brand-cobalt-soft border border-brand-cobalt-border text-brand-navy">
+          <span className="w-2 h-2 rounded-full bg-brand-cobalt animate-pulse" />
           <span>Modifications non enregistrées (brouillon)</span>
         </div>
       );
     }
     if (draft) {
       return (
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 border border-blue-200 text-blue-700">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[#FFF4EB] border border-[#FBC9A2] text-[#C2550E]">
           <Save className="w-3.5 h-3.5" />
           <span>Brouillon enregistré (non publié)</span>
         </div>
@@ -685,7 +688,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="p-2 rounded-lg bg-yellow-50 text-yellow-700">
+              <span className="p-2 rounded-lg bg-brand-cobalt-soft text-brand-cobalt">
                 <Palette className="w-5 h-5" />
               </span>
               <div>
@@ -709,7 +712,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                 id="router-select"
                 value={selectedRouterId}
                 onChange={(e) => setSelectedRouterId(e.target.value)}
-                className="text-xs font-medium bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-1.5 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                className="text-xs font-medium bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-1.5 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30"
               >
                 {routers.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -729,7 +732,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                 disabled={isSaving || !draft?.isDirty}
                 className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${
                   draft?.isDirty
-                    ? 'bg-yellow-400 hover:bg-yellow-500 text-neutral-900'
+                    ? 'bg-brand-cobalt hover:bg-brand-cobalt-hover text-white shadow-sm'
                     : 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
                 }`}
               >
@@ -788,7 +791,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                 ? 'bg-red-50 text-red-800 border border-red-200'
                 : statusMessage.type === 'success'
                 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                : 'bg-blue-50 text-blue-800 border border-blue-200'
+                : 'bg-[#FFF4EB] text-[#C2550E] border border-[#FBC9A2]'
             }`}
           >
             <div className="flex-1">
@@ -800,7 +803,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                   type="button"
                   onClick={handleFetchFromMikrotik}
                   disabled={isLoading}
-                  className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 font-semibold text-yellow-400 inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-brand-navy hover:bg-brand-navy-elevated font-semibold text-white inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>{isLoading ? 'Récupération...' : 'Récupérer depuis le MikroTik'}</span>
@@ -809,9 +812,10 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
             )}
             <button
               onClick={() => setStatusMessage(null)}
-              className="text-neutral-400 hover:text-neutral-700 font-bold self-start sm:self-auto"
+              aria-label="Fermer le message"
+              className="text-neutral-400 hover:text-neutral-700 p-1 rounded-md hover:bg-neutral-100 transition-colors self-start sm:self-auto"
             >
-              ✕
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
@@ -833,7 +837,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                     ? 'text-emerald-700 font-bold'
                     : publicationSummary.lastPublication.status === 'failed'
                     ? 'text-red-700 font-bold'
-                    : 'text-indigo-700 font-bold'
+                    : 'text-[#171717] font-bold'
                 }
               >
                 {publicationSummary.lastPublication.operation === 'restore'
@@ -901,7 +905,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                     setSimError(e.target.checked);
                     setPreviewKey(Date.now());
                   }}
-                  className="rounded text-yellow-500 focus:ring-yellow-400"
+                  className="rounded text-brand-cobalt focus:ring-brand-cobalt/30"
                 />
                 <span>Simuler $(error)</span>
               </label>
@@ -957,7 +961,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                 onClick={() => setActiveTab('visual')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   activeTab === 'visual'
-                    ? 'bg-yellow-400 text-neutral-900'
+                    ? 'bg-brand-cobalt text-white'
                     : 'text-neutral-600 hover:bg-neutral-200/60'
                 }`}
               >
@@ -970,7 +974,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                 onClick={() => setActiveTab('code')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   activeTab === 'code'
-                    ? 'bg-yellow-400 text-neutral-900'
+                    ? 'bg-brand-cobalt text-white'
                     : 'text-neutral-600 hover:bg-neutral-200/60'
                 }`}
               >
@@ -1011,24 +1015,24 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
           <div className="flex-1 overflow-y-auto p-4 space-y-6">
             {!draft && selectedRouterId && (
               <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4 my-auto">
-                <div className="w-14 h-14 rounded-2xl bg-yellow-100 text-yellow-800 flex items-center justify-center shadow-xs">
+                <div className="w-14 h-14 rounded-2xl bg-brand-cobalt-soft text-brand-navy flex items-center justify-center shadow-xs">
                   <Palette className="w-7 h-7" />
                 </div>
                 <h3 className="text-sm font-bold text-neutral-900">
                   Aucun portail captif chargé pour {selectedRouter?.name || 'ce routeur'}
                 </h3>
                 <p className="text-xs text-neutral-500 max-w-sm leading-relaxed">
-                  Vous pouvez démarrer immédiatement avec le modèle de portail TikWiFi standard ou récupérer les fichiers existants directement depuis ce MikroTik.
+                  Vous pouvez démarrer immédiatement avec le modèle de portail MIKXALINK standard ou récupérer les fichiers existants directement depuis ce MikroTik.
                 </p>
                 <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-2">
                   <button
                     type="button"
                     onClick={handleInitTemplate}
                     disabled={isLoading}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 text-xs font-semibold px-4 py-2 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-neutral-900 shadow-xs transition-colors"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 text-xs font-semibold px-4 py-2 rounded-lg bg-brand-cobalt hover:bg-brand-cobalt-hover text-white shadow-sm shadow-xs transition-colors"
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>Démarrer avec le modèle TikWiFi</span>
+                    <span>Démarrer avec le modèle MIKXALINK</span>
                   </button>
                   <button
                     type="button"
@@ -1063,7 +1067,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                         type="text"
                         value={visualConfig.brandName}
                         onChange={(e) => handleVisualConfigChange({ brandName: e.target.value })}
-                        className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-yellow-400 focus:outline-none"
+                        className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-brand-cobalt/30 focus:outline-none"
                       />
                     </div>
 
@@ -1075,7 +1079,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                         type="text"
                         value={visualConfig.networkSsid}
                         onChange={(e) => handleVisualConfigChange({ networkSsid: e.target.value })}
-                        className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-yellow-400 focus:outline-none"
+                        className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-brand-cobalt/30 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1088,7 +1092,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                       type="text"
                       value={visualConfig.title}
                       onChange={(e) => handleVisualConfigChange({ title: e.target.value })}
-                      className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-yellow-400 focus:outline-none"
+                      className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-brand-cobalt/30 focus:outline-none"
                     />
                   </div>
 
@@ -1100,7 +1104,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                       type="text"
                       value={visualConfig.subtitle}
                       onChange={(e) => handleVisualConfigChange({ subtitle: e.target.value })}
-                      className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-yellow-400 focus:outline-none"
+                      className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-brand-cobalt/30 focus:outline-none"
                     />
                   </div>
 
@@ -1112,7 +1116,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                       rows={2}
                       value={visualConfig.welcomeText}
                       onChange={(e) => handleVisualConfigChange({ welcomeText: e.target.value })}
-                      className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-yellow-400 focus:outline-none"
+                      className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:ring-1 focus:ring-brand-cobalt/30 focus:outline-none"
                     />
                   </div>
 
@@ -1134,7 +1138,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                             onChange={(e) =>
                               handleVisualConfigChange({ selectedZoneId: e.target.value || null })
                             }
-                            className="w-full text-xs font-medium bg-neutral-50 border border-neutral-300 rounded-lg px-2.5 py-1.5 text-neutral-900 focus:outline-none focus:ring-1 focus:ring-yellow-400"
+                            className="w-full text-xs font-medium bg-neutral-50 border border-neutral-300 rounded-lg px-2.5 py-1.5 text-neutral-900 focus:outline-none focus:ring-1 focus:ring-brand-cobalt/30"
                           >
                             {selectedRouter.zoneIds.length > 1 && (
                               <option value="">— Sélectionner une zone spécifique (contexte ambigu) —</option>
@@ -1146,14 +1150,20 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                             ))}
                           </select>
                           {selectedRouter.zoneIds.length > 1 && !visualConfig.selectedZoneId && (
-                            <p className="text-[11px] text-amber-700 font-medium">
-                              ⚠️ Attention : Ce routeur est rattaché à plusieurs zones. Veuillez choisir la zone spécifique pour ce portail afin d'éviter toute ambiguïté.
+                            <p className="flex items-start gap-1.5 text-[11px] text-amber-700 font-medium">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <span>
+                                Attention : Ce routeur est rattaché à plusieurs zones. Veuillez choisir la zone spécifique pour ce portail afin d&apos;éviter toute ambiguïté.
+                              </span>
                             </p>
                           )}
                         </div>
                       ) : (
-                        <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
-                          ⚠️ Aucune zone Wi-Fi commerciale n'est rattachée à ce routeur MikroTik. Le bouton d'achat indiquera une absence de zone.
+                        <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>
+                            Aucune zone Wi-Fi commerciale n&apos;est rattachée à ce routeur MikroTik. Le bouton d&apos;achat indiquera une absence de zone.
+                          </span>
                         </div>
                       )}
                     </div>
@@ -1344,7 +1354,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                     <button
                       type="button"
                       onClick={handleAddCustomButton}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-yellow-800 bg-yellow-100 hover:bg-yellow-200 px-2 py-1 rounded"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-navy bg-brand-cobalt-soft hover:bg-brand-cobalt-muted px-2 py-1 rounded"
                     >
                       <Plus className="w-3 h-3" />
                       Ajouter un bouton
@@ -1383,7 +1393,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                               type="checkbox"
                               checked={btn.enabled}
                               onChange={(e) => handleUpdateButton(idx, { enabled: e.target.checked })}
-                              className="rounded text-yellow-500 focus:ring-yellow-400"
+                              className="rounded text-brand-cobalt focus:ring-brand-cobalt/30"
                               title="Activer / Désactiver ce bouton"
                             />
                             <input
@@ -1477,7 +1487,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                         onClick={() => setActiveFile(file.relativePath)}
                         className={`text-xs px-2.5 py-1 rounded-md font-mono shrink-0 transition-colors ${
                           activeFile === file.relativePath
-                            ? 'bg-neutral-900 text-white font-semibold'
+                            ? 'bg-brand-navy text-white font-semibold'
                             : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
                         }`}
                       >
@@ -1509,7 +1519,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                         key={macro}
                         type="button"
                         onClick={() => handleInsertMacro(macro)}
-                        className="text-[10px] font-mono px-2 py-0.5 rounded bg-white border border-neutral-300 hover:border-yellow-400 text-neutral-800 transition-colors"
+                        className="text-[10px] font-mono px-2 py-0.5 rounded bg-white border border-neutral-300 hover:border-brand-cobalt text-neutral-800 transition-colors"
                         title={`Insérer ${macro}`}
                       >
                         {macro}
@@ -1532,7 +1542,7 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
                         setIsCodeDirty(true);
                       }}
                       rows={20}
-                      className="w-full font-mono text-xs p-3.5 bg-neutral-950 text-neutral-100 rounded-lg border border-neutral-800 focus:outline-none focus:ring-1 focus:ring-yellow-400 leading-relaxed resize-y"
+                      className="w-full font-mono text-xs p-3.5 bg-neutral-950 text-neutral-100 rounded-lg border border-neutral-800 focus:outline-none focus:ring-1 focus:ring-brand-cobalt/30 leading-relaxed resize-y"
                       placeholder="Contenu du fichier source..."
                     />
                   )}
@@ -1543,474 +1553,473 @@ export function AdminCaptivePortalEditorPage(): React.JSX.Element {
         </div>
       </div>
 
-      {/* Modal de création d'un nouveau fichier */}
-      {showNewFileModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-neutral-200 max-w-md w-full p-5 space-y-4">
-            <h3 className="text-sm font-bold text-neutral-900">
-              Créer un nouveau fichier dans le portail captif
-            </h3>
-            <p className="text-xs text-neutral-500">
-              Spécifiez le chemin relatif du fichier (ex: <code>css/custom.css</code> ou <code>alogin.html</code>).
-            </p>
-            <input
-              type="text"
-              value={newFileName}
-              onChange={(e) => setNewFileName(e.target.value)}
-              placeholder="ex: css/custom-theme.css"
-              className="w-full text-xs font-mono px-3 py-2 border border-neutral-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-yellow-400"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowNewFileModal(false)}
-                className="text-xs px-3 py-1.5 rounded-lg border border-neutral-300 text-neutral-700 hover:bg-neutral-50"
-              >
-                Annuler
-              </button>
-              <button
-                type="button"
-                onClick={handleCreateFile}
-                disabled={!newFileName.trim()}
-                className="text-xs px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 font-semibold text-neutral-900 disabled:opacity-50"
-              >
-                Créer le fichier
-              </button>
-            </div>
-          </div>
+      {/* Modal unifiée de création d'un nouveau fichier */}
+      <Modal
+        isOpen={showNewFileModal}
+        onClose={() => setShowNewFileModal(false)}
+        size="sm"
+        title="Créer un fichier dans le portail"
+        description="Spécifiez le chemin relatif du fichier à ajouter (ex: css/custom.css ou alogin.html)."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              pill
+              onClick={() => setShowNewFileModal(false)}
+            >
+              Annuler
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              pill
+              onClick={handleCreateFile}
+              disabled={!newFileName.trim()}
+            >
+              Créer le fichier
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-1.5">
+          <label className="block text-[12.5px] font-semibold text-[#171717]">
+            Chemin relatif du fichier <span className="text-[#F07824] font-bold">*</span>
+          </label>
+          <input
+            type="text"
+            value={newFileName}
+            onChange={(e) => setNewFileName(e.target.value)}
+            placeholder="ex: css/custom-theme.css"
+            className="w-full text-[13px] font-mono px-3.5 py-2.5 bg-[#F7F8FA] border border-[#E8EAED] rounded-[14px] text-[#171717] placeholder:text-[#9CA3AF] focus:bg-white focus:outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#171717]/10 transition-all"
+          />
         </div>
-      )}
+      </Modal>
 
-      {/* Modal de publication réelle sur MikroTik (vérification -> diff -> confirmation -> résultat) */}
-      {showPublishModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-neutral-200 max-w-2xl w-full p-5 space-y-4 my-auto">
-            <div className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-3">
-              <div className="flex items-center gap-2.5">
-                <span className="p-2 rounded-lg bg-emerald-50 text-emerald-700">
-                  <Upload className="w-5 h-5" />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-neutral-900">
-                    Publier le portail captif sur MikroTik
-                  </h3>
-                  <p className="text-xs text-neutral-500">
-                    Routeur cible : {selectedRouter?.name || selectedRouterId}
-                  </p>
-                </div>
-              </div>
-              <button
+      {/* Modal unifiée de publication réelle sur MikroTik */}
+      <Modal
+        isOpen={showPublishModal}
+        onClose={() => !isPublishing && setShowPublishModal(false)}
+        size="lg"
+        title="Publier le portail captif sur MikroTik"
+        description={`Routeur cible : ${selectedRouter?.name || selectedRouterId}`}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              pill
+              onClick={() => setShowPublishModal(false)}
+              disabled={isPublishing}
+            >
+              {publishResult ? 'Fermer' : 'Annuler'}
+            </Button>
+
+            {preflight && !publishResult && (
+              <Button
                 type="button"
-                onClick={() => !isPublishing && setShowPublishModal(false)}
-                disabled={isPublishing}
-                className="text-neutral-400 hover:text-neutral-700 text-sm font-bold"
+                variant="primary"
+                size="sm"
+                pill
+                onClick={handleConfirmPublish}
+                disabled={!publishConfirmedCheckbox || isPublishing || preflight.concurrency.isLocked}
               >
-                ✕
-              </button>
+                {isPublishing ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Publication &amp; vérification en cours…</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Confirmer et publier sur MikroTik</span>
+                  </>
+                )}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {isPreflightLoading && (
+            <div className="py-10 flex flex-col items-center justify-center gap-3 text-[#6B7280]">
+              <Loader2 className="w-7 h-7 animate-spin text-[#F07824]" />
+              <p className="text-xs font-medium text-[#171717]">
+                Vérification de l’accessibilité du routeur et inspection des fichiers Hotspot…
+              </p>
             </div>
+          )}
 
-            {isPreflightLoading && (
-              <div className="py-10 flex flex-col items-center justify-center gap-3 text-neutral-600">
-                <Loader2 className="w-7 h-7 animate-spin text-emerald-600" />
-                <p className="text-xs font-medium">
-                  Vérification de l’accessibilité du routeur et inspection des fichiers Hotspot…
+          {preflightError && !isPreflightLoading && (
+            <div className="p-4 rounded-[16px] bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-1.5">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                <span>Impossible de préparer la publication</span>
+              </div>
+              <p>{preflightError}</p>
+            </div>
+          )}
+
+          {publishResult && (
+            <div className="p-4 rounded-[18px] bg-[#ECFDF3] border border-emerald-200 text-emerald-950 text-xs space-y-2">
+              <div className="font-display font-semibold flex items-center gap-1.5 text-sm">
+                <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
+                <span>Publication réussie et vérifiée sur {publishResult.routerName}</span>
+              </div>
+              <p>
+                {publishResult.filesVerifiedCount}/{publishResult.filesPlannedCount} fichier(s) transféré(s) et vérifié(s) par empreinte SHA-256 dans{' '}
+                <code className="font-mono bg-white border border-emerald-200 px-1.5 py-0.5 rounded-md">{publishResult.hotspotDirectory}</code>.
+              </p>
+              {publishResult.preOperationBackupVersion && (
+                <p className="text-[#15803D]">
+                  Sauvegarde préalable de sécurité créée : <strong>version v{publishResult.preOperationBackupVersion}</strong> ({publishResult.preOperationBackupId}).
                 </p>
+              )}
+            </div>
+          )}
+
+          {publishError && (
+            <div className="p-4 rounded-[16px] bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-1.5">
+              <div className="font-semibold flex items-center gap-1.5">
+                <XCircle className="w-4 h-4 text-rose-600" />
+                <span>Publication échouée</span>
               </div>
-            )}
+              <p>{publishError}</p>
+            </div>
+          )}
 
-            {preflightError && !isPreflightLoading && (
-              <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs space-y-2">
-                <div className="font-bold flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4" />
-                  <span>Impossible de préparer la publication</span>
-                </div>
-                <p>{preflightError}</p>
-              </div>
-            )}
-
-            {publishResult && (
-              <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-2">
-                <div className="font-bold flex items-center gap-1.5 text-sm">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Publication réussie et vérifiée sur {publishResult.routerName}</span>
-                </div>
-                <p>
-                  {publishResult.filesVerifiedCount}/{publishResult.filesPlannedCount} fichier(s) transféré(s) et vérifié(s) par empreinte SHA-256 dans{' '}
-                  <code className="font-mono bg-white px-1 py-0.5 rounded">{publishResult.hotspotDirectory}</code>.
-                </p>
-                {publishResult.preOperationBackupVersion && (
-                  <p className="text-emerald-800">
-                    Sauvegarde préalable de sécurité créée : <strong>version v{publishResult.preOperationBackupVersion}</strong> ({publishResult.preOperationBackupId}).
-                  </p>
-                )}
-              </div>
-            )}
-
-            {publishError && (
-              <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs space-y-1.5">
-                <div className="font-bold flex items-center gap-1.5">
-                  <XCircle className="w-4 h-4" />
-                  <span>Publication échouée</span>
-                </div>
-                <p>{publishError}</p>
-              </div>
-            )}
-
-            {preflight && !isPreflightLoading && !publishResult && (
-              <div className="space-y-3 text-xs">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-neutral-50 border border-neutral-200 rounded-lg p-3">
-                  <div>
-                    <div className="text-[10px] text-neutral-500">Identité MikroTik</div>
-                    <div className="font-semibold text-neutral-900">{preflight.router.identity}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-neutral-500">Version RouterOS</div>
-                    <div className="font-semibold text-neutral-900">
-                      {preflight.router.rosVersion.toUpperCase()} ({preflight.router.rawVersion})
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-neutral-500">Dossier Hotspot</div>
-                    <div className="font-mono font-semibold text-neutral-900">
-                      {preflight.hotspot.directory}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-neutral-500">Latence API</div>
-                    <div className="font-semibold text-emerald-700">{preflight.router.latencyMs} ms</div>
-                  </div>
-                </div>
-
-                {preflight.validation.warnings.length > 0 && (
-                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
-                    {preflight.validation.warnings.map((w, i) => (
-                      <div key={i} className="flex items-start gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
-                        <span>{w}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between font-semibold text-neutral-700">
-                    <span>
-                      Fichiers à transférer ({preflight.validation.totalFiles} fichier(s),{' '}
-                      {(preflight.validation.totalBytes / 1024).toFixed(1)} Ko)
-                    </span>
-                    <span className="text-[11px] font-normal text-neutral-500">
-                      +{preflight.diff.toCreateCount} créé(s) &bull; ~{preflight.diff.toUpdateCount} mis à jour &bull;{' '}
-                      {preflight.diff.preservedRemoteFilesCount} fichier(s) tiers préservé(s)
-                    </span>
-                  </div>
-                  <div className="max-h-44 overflow-y-auto border border-neutral-200 rounded-lg divide-y divide-neutral-100">
-                    {preflight.diff.files.map((f) => (
-                      <div
-                        key={f.relativePath}
-                        className="flex items-center justify-between px-3 py-1.5 font-mono text-[11px]"
-                      >
-                        <span className="truncate">{f.fullRouterPath}</span>
-                        <span className="flex items-center gap-2 shrink-0">
-                          <span className="text-neutral-500">
-                            {(f.localSizeBytes / 1024).toFixed(1)} Ko
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold ${
-                              f.action === 'create'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-blue-100 text-blue-800'
-                            }`}
-                          >
-                            {f.action === 'create' ? 'Nouveau' : 'Remplacer'}
-                          </span>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
+          {preflight && !isPreflightLoading && !publishResult && (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#F5F6F8] border border-[#E8EAED] rounded-[18px] p-4">
                 <div>
-                  <label className="block text-[11px] font-medium text-neutral-600 mb-1">
-                    Note de publication (optionnelle)
-                  </label>
-                  <input
-                    type="text"
-                    value={publishNotes}
-                    onChange={(e) => setPublishNotes(e.target.value)}
-                    placeholder="Ex: Mise à jour tarifs & logo zone Nord"
-                    disabled={isPublishing}
-                    className="w-full text-xs px-3 py-1.5 border border-neutral-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
+                  <div className="text-[10.5px] font-medium text-[#6B7280]">Identité MikroTik</div>
+                  <div className="font-semibold text-[#171717] mt-0.5">{preflight.router.identity}</div>
                 </div>
-
-                <label className="flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={publishConfirmedCheckbox}
-                    onChange={(e) => setPublishConfirmedCheckbox(e.target.checked)}
-                    disabled={isPublishing}
-                    className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span className="text-emerald-950">
-                    Je confirme vouloir publier ces fichiers sur le routeur MikroTik{' '}
-                    <strong>{preflight.router.name}</strong> ({preflight.hotspot.directory}). Une sauvegarde complète du portail actuel sera réalisée automatiquement avant le transfert.
-                  </span>
-                </label>
+                <div>
+                  <div className="text-[10.5px] font-medium text-[#6B7280]">Version RouterOS</div>
+                  <div className="font-semibold text-[#171717] mt-0.5">
+                    {preflight.router.rosVersion.toUpperCase()} ({preflight.router.rawVersion})
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10.5px] font-medium text-[#6B7280]">Dossier Hotspot</div>
+                  <div className="font-mono font-semibold text-[#171717] mt-0.5">
+                    {preflight.hotspot.directory}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10.5px] font-medium text-[#6B7280]">Latence API</div>
+                  <div className="font-semibold text-[#15803D] mt-0.5 tabular-nums">{preflight.router.latencyMs} ms</div>
+                </div>
               </div>
-            )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-neutral-200">
-              <button
-                type="button"
-                onClick={() => setShowPublishModal(false)}
-                disabled={isPublishing}
-                className="text-xs px-3 py-1.5 rounded-lg border border-neutral-300 text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
-              >
-                {publishResult ? 'Fermer' : 'Annuler'}
-              </button>
+              {preflight.validation.warnings.length > 0 && (
+                <div className="p-3.5 rounded-[16px] bg-[#FFF9E8] border border-[#FDE097] text-[#8A5B00] space-y-1.5">
+                  {preflight.validation.warnings.map((w, i) => (
+                    <div key={i} className="flex items-start gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{w}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-              {preflight && !publishResult && (
-                <button
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1 font-semibold text-[#171717]">
+                  <span>
+                    Fichiers à transférer ({preflight.validation.totalFiles} fichier(s),{' '}
+                    {(preflight.validation.totalBytes / 1024).toFixed(1)} Ko)
+                  </span>
+                  <span className="text-[11px] font-normal text-[#6B7280]">
+                    +{preflight.diff.toCreateCount} créé(s) &bull; ~{preflight.diff.toUpdateCount} mis à jour &bull;{' '}
+                    {preflight.diff.preservedRemoteFilesCount} fichier(s) tiers préservé(s)
+                  </span>
+                </div>
+                <div className="max-h-44 overflow-y-auto no-scrollbar border border-[#E8EAED] rounded-[16px] divide-y divide-[#F1F2F4]">
+                  {preflight.diff.files.map((f) => (
+                    <div
+                      key={f.relativePath}
+                      className="flex items-center justify-between px-3.5 py-2 font-mono text-[11px]"
+                    >
+                      <span className="truncate text-[#171717]">{f.fullRouterPath}</span>
+                      <span className="flex items-center gap-2 shrink-0">
+                        <span className="text-[#6B7280]">
+                          {(f.localSizeBytes / 1024).toFixed(1)} Ko
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-sans font-semibold ${
+                            f.action === 'create'
+                              ? 'bg-[#ECFDF3] text-[#15803D]'
+                              : 'bg-[#FFF4EB] text-[#C2550E]'
+                          }`}
+                        >
+                          {f.action === 'create' ? 'Nouveau' : 'Remplacer'}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[12px] font-semibold text-[#171717]">
+                  Note de publication (optionnelle)
+                </label>
+                <input
+                  type="text"
+                  value={publishNotes}
+                  onChange={(e) => setPublishNotes(e.target.value)}
+                  placeholder="Ex: Mise à jour tarifs & logo zone Nord"
+                  disabled={isPublishing}
+                  className="w-full text-[13px] px-3.5 py-2.5 bg-[#F7F8FA] border border-[#E8EAED] rounded-[14px] text-[#171717] placeholder:text-[#9CA3AF] focus:bg-white focus:outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#171717]/10 transition-all"
+                />
+              </div>
+
+              <label className="flex items-start gap-2.5 p-3.5 rounded-[16px] bg-[#FFF4EB]/70 border border-[#FBC9A2] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={publishConfirmedCheckbox}
+                  onChange={(e) => setPublishConfirmedCheckbox(e.target.checked)}
+                  disabled={isPublishing}
+                  className="mt-0.5 rounded accent-[#F07824] h-3.5 w-3.5"
+                />
+                <span className="text-[#171717] leading-relaxed">
+                  Je confirme vouloir publier ces fichiers sur le routeur MikroTik{' '}
+                  <strong>{preflight.router.name}</strong> ({preflight.hotspot.directory}). Une sauvegarde complète du portail actuel sera réalisée automatiquement avant le transfert.
+                </span>
+              </label>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Modal unifiée Historique des publications & Restauration de sauvegardes */}
+      <Modal
+        isOpen={showHistoryModal}
+        onClose={() => {
+          setShowHistoryModal(false);
+          setRestoreTargetBackup(null);
+          setRestoreError(null);
+        }}
+        size="xl"
+        title={`Historique & Sauvegardes — ${selectedRouter?.name || selectedRouterId}`}
+        description="Restaurez à tout moment une sauvegarde vérifiée sur le MikroTik cible."
+        footer={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            pill
+            onClick={() => {
+              setShowHistoryModal(false);
+              setRestoreTargetBackup(null);
+              setRestoreError(null);
+            }}
+          >
+            Fermer
+          </Button>
+        }
+      >
+        <div className="space-y-5">
+          {restoreTargetBackup && (
+            <div className="p-4 rounded-[18px] bg-[#FFF9E8] border border-[#FDE097] space-y-3 text-xs">
+              <div className="font-display font-semibold text-[#171717] flex items-center gap-2 text-[13.5px]">
+                <AlertTriangle className="w-4 h-4 text-[#8A5B00]" />
+                <span>
+                  Confirmer la restauration de la sauvegarde v{restoreTargetBackup.version} sur {selectedRouter?.name}
+                </span>
+              </div>
+              <p className="text-[#8A5B00] leading-relaxed">
+                Cette action retransférera {restoreTargetBackup.filesSavedCount} fichier(s) vers{' '}
+                <code className="font-mono bg-white border border-[#FDE097] px-1.5 py-0.5 rounded-md text-[#171717]">
+                  {restoreTargetBackup.hotspotDirectory}
+                </code>{' '}
+                après sauvegarde de l’état courant.
+              </p>
+              {restoreError && (
+                <div className="p-3 rounded-[12px] bg-rose-50 text-rose-800 border border-rose-200">
+                  {restoreError}
+                </div>
+              )}
+              <label className="flex items-center gap-2.5 cursor-pointer text-[#171717]">
+                <input
+                  type="checkbox"
+                  checked={restoreConfirmedCheckbox}
+                  onChange={(e) => setRestoreConfirmedCheckbox(e.target.checked)}
+                  disabled={isRestoring}
+                  className="rounded accent-[#F07824] h-3.5 w-3.5"
+                />
+                <span>Je confirme vouloir restaurer cette sauvegarde sur le routeur MikroTik.</span>
+              </label>
+              <div className="flex justify-end gap-2">
+                <Button
                   type="button"
-                  onClick={handleConfirmPublish}
-                  disabled={!publishConfirmedCheckbox || isPublishing || preflight.concurrency.isLocked}
-                  className="inline-flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 font-semibold text-white disabled:opacity-50 cursor-pointer"
+                  variant="secondary"
+                  size="sm"
+                  pill
+                  onClick={() => {
+                    setRestoreTargetBackup(null);
+                    setRestoreConfirmedCheckbox(false);
+                    setRestoreError(null);
+                  }}
+                  disabled={isRestoring}
                 >
-                  {isPublishing ? (
+                  Annuler
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  pill
+                  onClick={handleConfirmRestore}
+                  disabled={!restoreConfirmedCheckbox || isRestoring}
+                >
+                  {isRestoring ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Publication & vérification en cours…</span>
+                      <span>Restauration en cours…</span>
                     </>
                   ) : (
                     <>
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Confirmer et publier sur MikroTik</span>
+                      <Undo2 className="w-3.5 h-3.5" />
+                      <span>Confirmer la restauration</span>
                     </>
                   )}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Historique des publications & Restauration de sauvegardes */}
-      {showHistoryModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-neutral-200 max-w-3xl w-full p-5 space-y-5 my-auto max-h-[88vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-              <div className="flex items-center gap-2">
-                <History className="w-5 h-5 text-neutral-700" />
-                <div>
-                  <h3 className="text-sm font-bold text-neutral-900">
-                    Historique des publications & Sauvegardes ({selectedRouter?.name || selectedRouterId})
-                  </h3>
-                  <p className="text-xs text-neutral-500">
-                    Restaurez à tout moment une sauvegarde vérifiée sur le MikroTik cible.
-                  </p>
-                </div>
+                </Button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowHistoryModal(false);
-                  setRestoreTargetBackup(null);
-                  setRestoreError(null);
-                }}
-                className="text-neutral-400 hover:text-neutral-700 text-sm font-bold"
-              >
-                ✕
-              </button>
             </div>
+          )}
 
-            <div className="flex-1 overflow-y-auto space-y-5 pr-1">
-              {restoreTargetBackup && (
-                <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 space-y-3 text-xs">
-                  <div className="font-bold text-amber-950 flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4 text-amber-600" />
-                    <span>
-                      Confirmer la restauration de la sauvegarde v{restoreTargetBackup.version} sur {selectedRouter?.name}
-                    </span>
-                  </div>
-                  <p className="text-amber-900">
-                    Cette action retransférera {restoreTargetBackup.filesSavedCount} fichier(s) vers{' '}
-                    <code className="font-mono bg-white px-1 rounded">{restoreTargetBackup.hotspotDirectory}</code> après sauvegarde de l’état courant.
-                  </p>
-                  {restoreError && (
-                    <div className="p-2 rounded bg-red-100 text-red-800 border border-red-200">
-                      {restoreError}
-                    </div>
-                  )}
-                  <label className="flex items-center gap-2 cursor-pointer text-amber-950">
-                    <input
-                      type="checkbox"
-                      checked={restoreConfirmedCheckbox}
-                      onChange={(e) => setRestoreConfirmedCheckbox(e.target.checked)}
-                      disabled={isRestoring}
-                      className="rounded text-amber-600"
-                    />
-                    <span>Je confirme vouloir restaurer cette sauvegarde sur le routeur MikroTik.</span>
-                  </label>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRestoreTargetBackup(null);
-                        setRestoreConfirmedCheckbox(false);
-                        setRestoreError(null);
-                      }}
-                      disabled={isRestoring}
-                      className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-neutral-700 hover:bg-neutral-50"
-                    >
-                      Annuler
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleConfirmRestore}
-                      disabled={!restoreConfirmedCheckbox || isRestoring}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 font-semibold text-white disabled:opacity-50"
-                    >
-                      {isRestoring ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>Restauration en cours…</span>
-                        </>
-                      ) : (
-                        <>
-                          <Undo2 className="w-3.5 h-3.5" />
-                          <span>Confirmer la restauration</span>
-                        </>
+          {/* Section 1 : Journal des publications & restaurations */}
+          <div className="space-y-2.5">
+            <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6B7280] flex items-center gap-1.5">
+              <History className="w-3.5 h-3.5 text-[#F07824]" />
+              <span>Journal des publications &amp; restaurations</span>
+            </h4>
+            {!publicationSummary || publicationSummary.history.length === 0 ? (
+              <p className="text-xs text-[#6B7280] italic p-4 bg-[#F5F6F8] rounded-[16px] border border-[#E8EAED]">
+                Aucune publication ou restauration enregistrée pour ce routeur.
+              </p>
+            ) : (
+              <div className="border border-[#E8EAED] rounded-[18px] divide-y divide-[#F1F2F4] text-xs overflow-hidden bg-white">
+                {publicationSummary.history.map((pub) => (
+                  <div key={pub.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-[#FAFAFB] transition-colors">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 font-semibold text-[#171717]">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                            pub.status === 'succeeded'
+                              ? 'bg-[#ECFDF3] text-[#15803D]'
+                              : pub.status === 'failed'
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-[#F5F6F8] text-[#171717]'
+                          }`}
+                        >
+                          {pub.operation === 'restore' ? 'Restauration' : 'Publication'}{' '}
+                          {pub.status === 'succeeded'
+                            ? 'réussie'
+                            : pub.status === 'failed'
+                            ? 'échouée'
+                            : 'en cours'}
+                        </span>
+                        <span>{pub.routerName}</span>
+                        <span className="font-mono text-[11px] text-[#6B7280]">
+                          ({pub.hotspotDirectory})
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#6B7280]">
+                        {formatDateTimeFr(pub.completedAt || pub.startedAt)} &bull;{' '}
+                        {pub.filesVerifiedCount}/{pub.filesPlannedCount} fichier(s) vérifié(s)
+                        {pub.preOperationBackupVersion
+                          ? ` • Backup préalable v${pub.preOperationBackupVersion}`
+                          : ''}
+                        {pub.notes ? ` • « ${pub.notes} »` : ''}
+                      </div>
+                      {pub.errorMessage && (
+                        <div className="text-[11px] text-rose-700">
+                          Erreur : {pub.errorMessage}
+                          {pub.rollbackMessage ? ` — ${pub.rollbackMessage}` : ''}
+                        </div>
                       )}
-                    </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                ))}
+              </div>
+            )}
+          </div>
 
-              {/* Section 1 : Journal des publications & restaurations */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                  Journal des publications & restaurations
-                </h4>
-                {!publicationSummary || publicationSummary.history.length === 0 ? (
-                  <p className="text-xs text-neutral-500 italic p-3 bg-neutral-50 rounded-lg border border-neutral-200">
-                    Aucune publication ou restauration enregistrée pour ce routeur.
-                  </p>
-                ) : (
-                  <div className="border border-neutral-200 rounded-lg divide-y divide-neutral-100 text-xs">
-                    {publicationSummary.history.map((pub) => (
-                      <div key={pub.id} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2 font-semibold text-neutral-900">
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                pub.status === 'succeeded'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : pub.status === 'failed'
-                                  ? 'bg-red-100 text-red-800'
-                                  : 'bg-indigo-100 text-indigo-800'
-                              }`}
-                            >
-                              {pub.operation === 'restore' ? 'Restauration' : 'Publication'}{' '}
-                              {pub.status === 'succeeded'
-                                ? 'réussie'
-                                : pub.status === 'failed'
-                                ? 'échouée'
-                                : 'en cours'}
-                            </span>
-                            <span>{pub.routerName}</span>
-                            <span className="font-mono text-[11px] text-neutral-500">
-                              ({pub.hotspotDirectory})
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-neutral-500">
-                            {formatDateTimeFr(pub.completedAt || pub.startedAt)} &bull;{' '}
-                            {pub.filesVerifiedCount}/{pub.filesPlannedCount} fichier(s) vérifié(s)
-                            {pub.preOperationBackupVersion
-                              ? ` • Backup préalable v${pub.preOperationBackupVersion}`
-                              : ''}
-                            {pub.notes ? ` • « ${pub.notes} »` : ''}
-                          </div>
-                          {pub.errorMessage && (
-                            <div className="text-[11px] text-red-700">
-                              Erreur : {pub.errorMessage}
-                              {pub.rollbackMessage ? ` — ${pub.rollbackMessage}` : ''}
-                            </div>
-                          )}
+          {/* Section 2 : Sauvegardes versionnées restaurables */}
+          <div className="space-y-2.5">
+            <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6B7280]">
+              Sauvegardes disponibles ({backups.length})
+            </h4>
+            {backups.length === 0 ? (
+              <p className="text-xs text-[#6B7280] italic p-4 bg-[#F5F6F8] rounded-[16px] border border-[#E8EAED]">
+                Aucune sauvegarde enregistrée pour ce routeur.
+              </p>
+            ) : (
+              <div className="border border-[#E8EAED] rounded-[18px] divide-y divide-[#F1F2F4] text-xs overflow-hidden bg-white">
+                {backups.map((b) => {
+                  const canRestore =
+                    isAdmin &&
+                    (b.status === 'completed' || b.status === 'completed_with_warnings') &&
+                    b.filesSavedCount > 0;
+                  return (
+                    <div key={b.id} className="p-3.5 flex items-center justify-between gap-3 hover:bg-[#FAFAFB] transition-colors">
+                      <div className="space-y-1">
+                        <div className="font-semibold text-[#171717] flex flex-wrap items-center gap-2">
+                          <span>Version v{b.version}</span>
+                          <span className="font-mono text-[11px] text-[#6B7280]">{b.id}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              b.status === 'completed'
+                                ? 'bg-[#ECFDF3] text-[#15803D]'
+                                : b.status === 'failed'
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'bg-[#FFF9E8] text-[#8A5B00]'
+                            }`}
+                          >
+                            {b.status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#6B7280]">
+                          Récupérée le {formatDateTimeFr(b.retrievedAt)} &bull;{' '}
+                          {b.filesSavedCount} fichier(s) sauvegardé(s) ({(b.totalBytesSaved / 1024).toFixed(1)} Ko) &bull;{' '}
+                          <code className="font-mono">{b.hotspotDirectory}</code>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        pill
+                        disabled={!canRestore || isRestoring}
+                        onClick={() => {
+                          setRestoreTargetBackup(b);
+                          setRestoreConfirmedCheckbox(false);
+                          setRestoreError(null);
+                        }}
+                        title={
+                          !isAdmin
+                            ? 'Restauration réservée aux administrateurs'
+                            : 'Restaurer cette version sur le routeur MikroTik'
+                        }
+                        className="shrink-0"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                        <span>Restaurer</span>
+                      </Button>
+                    </div>
+                  );
+                })}
               </div>
-
-              {/* Section 2 : Sauvegardes versionnées restaurables */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                  Sauvegardes disponibles ({backups.length})
-                </h4>
-                {backups.length === 0 ? (
-                  <p className="text-xs text-neutral-500 italic p-3 bg-neutral-50 rounded-lg border border-neutral-200">
-                    Aucune sauvegarde enregistrée pour ce routeur.
-                  </p>
-                ) : (
-                  <div className="border border-neutral-200 rounded-lg divide-y divide-neutral-100 text-xs">
-                    {backups.map((b) => {
-                      const canRestore =
-                        isAdmin &&
-                        (b.status === 'completed' || b.status === 'completed_with_warnings') &&
-                        b.filesSavedCount > 0;
-                      return (
-                        <div key={b.id} className="p-3 flex items-center justify-between gap-3">
-                          <div className="space-y-0.5">
-                            <div className="font-semibold text-neutral-900 flex items-center gap-2">
-                              <span>Version v{b.version}</span>
-                              <span className="font-mono text-[11px] text-neutral-500">{b.id}</span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] ${
-                                  b.status === 'completed'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : b.status === 'failed'
-                                    ? 'bg-red-100 text-red-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                {b.status}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-neutral-500">
-                              Récupérée le {formatDateTimeFr(b.retrievedAt)} &bull;{' '}
-                              {b.filesSavedCount} fichier(s) sauvegardé(s) ({(b.totalBytesSaved / 1024).toFixed(1)} Ko) &bull;{' '}
-                              <code className="font-mono">{b.hotspotDirectory}</code>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={!canRestore || isRestoring}
-                            onClick={() => {
-                              setRestoreTargetBackup(b);
-                              setRestoreConfirmedCheckbox(false);
-                              setRestoreError(null);
-                            }}
-                            title={
-                              !isAdmin
-                                ? 'Restauration réservée aux administrateurs'
-                                : 'Restaurer cette version sur le routeur MikroTik'
-                            }
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 hover:bg-neutral-50 font-semibold text-neutral-800 disabled:opacity-40 shrink-0"
-                          >
-                            <Undo2 className="w-3.5 h-3.5" />
-                            <span>Restaurer</span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
+            )}
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

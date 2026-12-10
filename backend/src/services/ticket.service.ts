@@ -18,6 +18,7 @@ import {
   SaleEntity,
   PlanSnapshot,
   VoucherMode,
+  TicketCodeCharset,
   TicketStatus,
   TicketSyncStatus,
   TicketSyncOperationType,
@@ -78,6 +79,7 @@ import {
 
 export interface GenerateTicketsInput {
   codeLength?: number;
+  codeCharset?: TicketCodeCharset;
   ticketPrefix?: string | null;
   voucherMode?: VoucherMode;
   targetRouterId?: string;
@@ -457,9 +459,13 @@ export class TicketService {
       options?.codeLength ??
       batch.batchGenerationOptions?.codeLength ??
       6;
+    const codeCharset: TicketCodeCharset =
+      options?.codeCharset ??
+      batch.batchGenerationOptions?.codeCharset ??
+      'alphanumeric_upper';
     const ticketPrefix =
       options?.ticketPrefix !== undefined
-        ? (options.ticketPrefix ? options.ticketPrefix.trim().toUpperCase() : null)
+        ? (options.ticketPrefix ? options.ticketPrefix.trim() : null)
         : (batch.batchGenerationOptions?.ticketPrefix ?? null);
     const voucherMode: VoucherMode =
       options?.voucherMode ??
@@ -510,6 +516,7 @@ export class TicketService {
             status: 'generated',
             batchGenerationOptions: {
               codeLength,
+              codeCharset,
               ticketPrefix,
               voucherMode,
             },
@@ -540,7 +547,7 @@ export class TicketService {
 
             // Boucle de réessai cryptographique anti-collision (jusqu'à 10 tentatives par ticket)
             for (let attempt = 0; attempt < 10; attempt++) {
-              code = generateTicketCode(codeLength, ticketPrefix || '');
+              code = generateTicketCode(codeLength, ticketPrefix || '', codeCharset);
               ticketId = generateEntityId('TCK');
 
               // Vérification préalable en mémoire/repo pour fail-fast
@@ -624,6 +631,7 @@ export class TicketService {
             status: 'generated',
             batchGenerationOptions: {
               codeLength,
+              codeCharset,
               ticketPrefix,
               voucherMode,
             },
@@ -639,6 +647,7 @@ export class TicketService {
               after: {
                 ticketsGeneratedCount: createdTickets.length,
                 codeLength,
+                codeCharset,
                 ticketPrefix,
                 voucherMode,
                 status: 'generated',
@@ -709,7 +718,8 @@ export class TicketService {
     }
 
     const codeLength = options?.codeLength ?? 8;
-    const ticketPrefix = options?.ticketPrefix ? options.ticketPrefix.trim().toUpperCase() : 'ONL-';
+    const codeCharset: TicketCodeCharset = options?.codeCharset ?? 'alphanumeric_upper';
+    const ticketPrefix = options?.ticketPrefix ? options.ticketPrefix.trim() : 'ONL-';
     const voucherMode = options?.voucherMode ?? 'vc';
 
     let code = '';
@@ -717,7 +727,7 @@ export class TicketService {
     let lockAcquired = false;
 
     for (let attempt = 0; attempt < 10; attempt++) {
-      code = generateTicketCode(codeLength, ticketPrefix);
+      code = generateTicketCode(codeLength, ticketPrefix, codeCharset);
       ticketId = generateEntityId('TCK');
 
       const existing = await this.ticketRepo.findByCode(code);

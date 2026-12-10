@@ -7,8 +7,7 @@ import {
   HardDrive,
   MapPin,
   ArrowRight,
-  RefreshCw,
-  AlertCircle,
+  RotateCw,
   Check,
   Store,
   ShieldCheck,
@@ -21,6 +20,7 @@ import {
   formatDataLimit,
   formatPriceXOF,
 } from '@/services/publicBuyService';
+import { useRevealOnScroll } from '@/hooks/useRevealOnScroll';
 import { cn } from '@/lib/utils';
 
 export interface LandingPlansSectionProps {
@@ -45,9 +45,9 @@ export function LandingPlansSection({
   onRetry,
 }: LandingPlansSectionProps): React.JSX.Element {
   const navigate = useNavigate();
+  const { ref, isVisible } = useRevealOnScroll<HTMLElement>({ threshold: 0.06 });
 
   const handleChoosePlan = (plan: PublicPlanDto) => {
-    // Si plusieurs zones existent et qu'aucune n'est sélectionnée, orienter vers /buy pour le choix explicite
     if (zones.length > 1 && !selectedZoneId) {
       publicBuyService.selectPlan(plan.id);
       navigate('/buy');
@@ -72,55 +72,62 @@ export function LandingPlansSection({
   };
 
   return (
-    <section id="forfaits" className="bg-[#FAFAFA] py-20 sm:py-24 border-b border-neutral-200/80">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-        {/* En-tête de section */}
+    <section
+      id="forfaits"
+      ref={ref}
+      className="relative bg-[#0B0C0F] py-20 sm:py-28 border-t border-white/[0.06]"
+    >
+      <div
+        className={cn(
+          'max-w-[1200px] mx-auto px-5 sm:px-8 space-y-10 landing-reveal',
+          isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'
+        )}
+      >
+        {/* En-tête éditorial */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="space-y-3 max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-100/90 text-amber-900 border border-amber-200">
-              <Wifi className="w-3.5 h-3.5" />
-              Forfaits Wi-Fi en direct
-            </span>
-            <h2 className="font-display font-extrabold text-3xl sm:text-4xl tracking-tight text-tikwifi-black">
-              Choisissez votre pass Internet en FCFA
+            <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#E86A1C]">
+              Catalogue synchronisé en direct
+            </p>
+            <h2 className="font-display font-semibold text-3xl sm:text-4xl lg:text-[42px] tracking-[-0.036em] leading-[1.08] text-[#F7F8F8]">
+              Forfaits Wi-Fi disponibles{' '}
+              <span className="text-[#8A8F98]">en FCFA.</span>
             </h2>
-            <p className="text-sm sm:text-base text-neutral-600 leading-relaxed">
-              Tous les tarifs ci-dessous proviennent en temps réel de votre réseau TikWiFi. Réglez
-              par paiement mobile et recevez immédiatement vos identifiants Hotspot.
+            <p className="text-sm sm:text-[15px] text-[#8A8F98] leading-relaxed">
+              Les tarifs affichés ci-dessous proviennent directement du réseau actif. Choisissez
+              votre pass, réglez par Mobile Money et recevez votre code immédiatement.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              to="/buy"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-tikwifi-black hover:bg-neutral-800 text-white text-xs sm:text-sm font-semibold transition-colors"
-            >
-              <span>Ouvrir le portail d&apos;achat</span>
-              <ArrowRight className="w-4 h-4 text-tikwifi-yellow" />
-            </Link>
-          </div>
+          <Link
+            to="/buy"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/[0.05] hover:bg-white/[0.10] border border-white/[0.11] text-[#F7F8F8] text-xs sm:text-[13px] font-semibold transition-colors self-start lg:self-auto"
+          >
+            <span>Ouvrir le portail d&apos;achat</span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#E86A1C]" />
+          </Link>
         </div>
 
-        {/* Bannière de reprise de commande en cours si présente en session */}
+        {/* Bandeau reprise de commande si une commande est en cours */}
         {activeOrderRef && (
-          <div className="rounded-2xl bg-tikwifi-black text-white p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-neutral-800 shadow-sm">
+          <div className="rounded-[20px] bg-[#12141A] border border-[#E86A1C]/35 p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-tikwifi-yellow/15 border border-tikwifi-yellow/30 text-tikwifi-yellow flex items-center justify-center shrink-0">
-                <Clock className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-xl bg-[#E86A1C]/15 border border-[#E86A1C]/35 text-[#F5B841] flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wider text-tikwifi-yellow">
+                <p className="text-[11px] font-mono uppercase tracking-[0.1em] text-[#F5B841]">
                   Commande en cours détectée
                 </p>
-                <p className="text-sm text-neutral-200 truncate">
+                <p className="text-sm text-[#D0D4DC] truncate">
                   Référence :{' '}
-                  <span className="font-mono font-bold text-white">{activeOrderRef}</span>
+                  <span className="font-mono font-semibold text-white">{activeOrderRef}</span>
                 </p>
               </div>
             </div>
             <Link
               to={`/buy/order/${encodeURIComponent(activeOrderRef)}`}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-tikwifi-yellow hover:bg-amber-400 text-tikwifi-black font-bold text-xs shrink-0 transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#E86A1C] hover:bg-[#F07B30] text-white font-semibold text-xs shrink-0 transition-colors"
             >
               <span>Reprendre ma commande</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -128,12 +135,12 @@ export function LandingPlansSection({
           </div>
         )}
 
-        {/* Sélecteur des zones Wi-Fi actives (si >= 1 zone retournée par l'API) */}
+        {/* Sélecteur de zones réelles */}
         {!loading && !error && zones.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 mr-1">
-              <MapPin className="w-4 h-4 text-amber-600" />
-              <span>{zones.length > 1 ? 'Zones Wi-Fi actives :' : 'Zone Wi-Fi active :'}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#7C828E] mr-1">
+              <MapPin className="w-3.5 h-3.5 text-[#E86A1C]" />
+              <span>{zones.length > 1 ? 'Zones Wi-Fi :' : 'Zone Wi-Fi :'}</span>
             </span>
 
             {zones.length > 1 && (
@@ -141,10 +148,10 @@ export function LandingPlansSection({
                 type="button"
                 onClick={() => onSelectZone(null)}
                 className={cn(
-                  'px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer',
+                  'px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer',
                   selectedZoneId === null
-                    ? 'bg-tikwifi-black text-white border-tikwifi-black'
-                    : 'bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400'
+                    ? 'bg-[#F7F8F8] text-[#08090A] border-[#F7F8F8]'
+                    : 'bg-white/[0.03] text-[#9CA3AF] border-white/[0.09] hover:border-white/25 hover:text-white'
                 )}
               >
                 Toutes les zones
@@ -152,20 +159,21 @@ export function LandingPlansSection({
             )}
 
             {zones.map((zone) => {
-              const isSelected = selectedZoneId === zone.id || (zones.length === 1 && !selectedZoneId);
+              const isSelected =
+                selectedZoneId === zone.id || (zones.length === 1 && !selectedZoneId);
               return (
                 <button
                   key={zone.id}
                   type="button"
                   onClick={() => onSelectZone(zone)}
                   className={cn(
-                    'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer',
+                    'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer',
                     isSelected
-                      ? 'bg-tikwifi-black text-white border-tikwifi-black shadow-xs'
-                      : 'bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400'
+                      ? 'bg-[#F7F8F8] text-[#08090A] border-[#F7F8F8]'
+                      : 'bg-white/[0.03] text-[#9CA3AF] border-white/[0.09] hover:border-white/25 hover:text-white'
                   )}
                 >
-                  {isSelected && <Check className="w-3.5 h-3.5 text-tikwifi-yellow" />}
+                  {isSelected && <Check className="w-3 h-3 text-[#E86A1C]" />}
                   <span>{zone.name}</span>
                 </button>
               );
@@ -173,95 +181,104 @@ export function LandingPlansSection({
           </div>
         )}
 
-        {/* État 1 : Chargement */}
+        {/* État de chargement */}
         {loading && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" aria-busy="true">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" aria-busy="true">
             {[1, 2, 3].map((idx) => (
               <div
                 key={idx}
-                className="rounded-2xl bg-white border border-neutral-200 p-6 space-y-5 animate-pulse"
+                className="rounded-[20px] bg-white/[0.025] border border-white/[0.07] p-6 space-y-5 animate-pulse"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-2 flex-1">
-                    <div className="h-5 w-36 bg-neutral-200 rounded-md" />
-                    <div className="h-3.5 w-48 bg-neutral-100 rounded-md" />
+                    <div className="h-5 w-32 bg-white/[0.08] rounded" />
+                    <div className="h-3.5 w-44 bg-white/[0.05] rounded" />
                   </div>
-                  <div className="h-8 w-24 bg-amber-100 rounded-xl" />
+                  <div className="h-7 w-20 bg-white/[0.08] rounded-full" />
                 </div>
-                <div className="space-y-2 pt-2">
-                  <div className="h-3.5 w-32 bg-neutral-100 rounded" />
-                  <div className="h-3.5 w-28 bg-neutral-100 rounded" />
-                </div>
-                <div className="h-11 w-full bg-neutral-200 rounded-xl" />
+                <div className="h-10 w-full bg-white/[0.06] rounded-full" />
               </div>
             ))}
           </div>
         )}
 
-        {/* État 2 : Erreur API */}
+        {/* État temporairement indisponible — sobre et élégant */}
         {!loading && error && (
           <div
-            role="alert"
-            className="rounded-2xl bg-white border border-rose-200 p-8 text-center max-w-xl mx-auto space-y-4 shadow-card"
+            role="status"
+            className="landing-hairline-card rounded-[22px] p-7 sm:p-9 flex flex-col sm:flex-row sm:items-center justify-between gap-6"
           >
-            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto border border-rose-100">
-              <AlertCircle className="w-6 h-6" />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-tikwifi-black">
-                Impossible de charger le catalogue des forfaits
+            <div className="space-y-1.5 max-w-xl">
+              <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#F5B841]">
+                Catalogue momentanément hors ligne
+              </p>
+              <h3 className="font-display text-lg font-semibold text-[#F7F8F8]">
+                Les offres en direct n&apos;ont pas pu être récupérées pour l&apos;instant.
               </h3>
-              <p className="text-xs sm:text-sm text-neutral-600">{error}</p>
-            </div>
-            <button
-              type="button"
-              onClick={onRetry}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-tikwifi-black hover:bg-neutral-800 text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Réessayer</span>
-            </button>
-          </div>
-        )}
-
-        {/* État 3 : Aucun forfait public configuré */}
-        {!loading && !error && plans.length === 0 && (
-          <div className="rounded-2xl bg-white border border-neutral-200 p-8 sm:p-10 text-center max-w-2xl mx-auto space-y-4 shadow-card">
-            <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200">
-              <Wifi className="w-6 h-6" />
-            </div>
-            <div className="space-y-1.5">
-              <h3 className="text-lg font-bold text-tikwifi-black">
-                Aucun forfait ouvert à la vente en ligne pour cette sélection
-              </h3>
-              <p className="text-sm text-neutral-600 max-w-md mx-auto">
-                Les pass Wi-Fi sont publiés dès qu&apos;ils sont activés par l&apos;administrateur de la
-                zone. Vous pouvez actualiser ou consulter les points de vente physiques.
+              <p className="text-xs sm:text-sm text-[#8A8F98] leading-relaxed">
+                Vous pouvez relancer la synchronisation, ouvrir le portail d&apos;achat dédié ou
+                consulter les points de vente physiques.
               </p>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={onRetry}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-tikwifi-black text-xs font-bold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.12] text-[#F7F8F8] text-xs font-semibold transition-colors cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
+                <RotateCw className="w-3.5 h-3.5" />
                 <span>Actualiser</span>
               </button>
               <Link
-                to="/points-de-vente"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-tikwifi-yellow hover:bg-amber-400 text-tikwifi-black text-xs font-bold transition-colors"
+                to="/buy"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#E86A1C] hover:bg-[#F07B30] text-white text-xs font-semibold transition-colors"
               >
-                <Store className="w-3.5 h-3.5" />
-                <span>Voir les points de vente</span>
+                <span>Aller sur /buy</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
           </div>
         )}
 
-        {/* État 4 : Grille des vrais forfaits */}
+        {/* Aucun forfait publié */}
+        {!loading && !error && plans.length === 0 && (
+          <div className="landing-hairline-card rounded-[22px] p-8 sm:p-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div className="space-y-1.5 max-w-xl">
+              <div className="inline-flex items-center gap-2 text-xs font-mono text-[#E86A1C]">
+                <Wifi className="w-3.5 h-3.5" />
+                <span>Catalogue en attente de publication</span>
+              </div>
+              <h3 className="font-display text-lg font-semibold text-[#F7F8F8]">
+                Aucun forfait ouvert à la vente en ligne pour cette sélection.
+              </h3>
+              <p className="text-xs sm:text-sm text-[#8A8F98]">
+                Les forfaits apparaissent automatiquement dès leur activation depuis la console
+                d&apos;administration.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/[0.05] hover:bg-white/[0.10] border border-white/[0.11] text-[#F7F8F8] text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Actualiser</span>
+              </button>
+              <Link
+                to="/points-de-vente"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#F7F8F8] hover:bg-white text-[#08090A] text-xs font-semibold transition-colors"
+              >
+                <Store className="w-3.5 h-3.5" />
+                <span>Points de vente</span>
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* Grille des forfaits réels */}
         {!loading && !error && plans.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {plans.map((plan, index) => {
               const dataCap = formatDataLimit(plan.dataLimitBytes);
               const isHighlighted = plans.length >= 3 && index === 1;
@@ -270,31 +287,20 @@ export function LandingPlansSection({
                 <div
                   key={plan.id}
                   className={cn(
-                    'group relative rounded-2xl p-6 flex flex-col justify-between transition-all duration-200 border',
+                    'relative rounded-[20px] p-6 flex flex-col justify-between transition-all duration-200 border',
                     isHighlighted
-                      ? 'bg-tikwifi-black text-white border-neutral-800 shadow-[0_16px_44px_rgba(0,0,0,0.16)]'
-                      : 'bg-white text-tikwifi-black border-neutral-200/90 hover:border-amber-400 shadow-card hover:shadow-card-hover'
+                      ? 'bg-[#12141A] border-[#E86A1C]/50 shadow-[inset_0_1px_0_rgba(232,106,28,0.28)]'
+                      : 'bg-[#0E1015] border-white/[0.08] hover:border-white/[0.16]'
                   )}
                 >
                   <div className="space-y-5">
-                    {/* En-tête carte */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <h3
-                          className={cn(
-                            'font-display text-lg font-extrabold tracking-tight',
-                            isHighlighted ? 'text-white' : 'text-tikwifi-black'
-                          )}
-                        >
+                        <h3 className="font-display text-lg font-semibold tracking-tight text-[#F7F8F8]">
                           {plan.name}
                         </h3>
                         {plan.description && (
-                          <p
-                            className={cn(
-                              'text-xs mt-1 line-clamp-2 leading-relaxed',
-                              isHighlighted ? 'text-neutral-300' : 'text-neutral-500'
-                            )}
-                          >
+                          <p className="text-xs text-[#8A8F98] mt-1 line-clamp-2 leading-relaxed">
                             {plan.description}
                           </p>
                         )}
@@ -302,98 +308,71 @@ export function LandingPlansSection({
 
                       <div
                         className={cn(
-                          'shrink-0 px-3 py-1.5 rounded-xl font-display font-extrabold text-base tracking-tight',
+                          'shrink-0 px-3 py-1 rounded-full font-display font-semibold text-sm tracking-tight tabular-nums',
                           isHighlighted
-                            ? 'bg-tikwifi-yellow text-tikwifi-black'
-                            : 'bg-amber-50 text-tikwifi-black border border-amber-200/80'
+                            ? 'bg-[#E86A1C] text-white'
+                            : 'bg-white/[0.06] border border-white/[0.10] text-[#F7F8F8]'
                         )}
                       >
                         {formatPriceXOF(plan.priceAmountXOF)}
                       </div>
                     </div>
 
-                    {/* Caractéristiques réelles du forfait */}
-                    <div
-                      className={cn(
-                        'space-y-2.5 pt-4 border-t text-xs',
-                        isHighlighted
-                          ? 'border-white/10 text-neutral-200'
-                          : 'border-neutral-100 text-neutral-700'
-                      )}
-                    >
+                    <div className="space-y-2.5 pt-4 border-t border-white/[0.07] text-xs text-[#8A8F98]">
                       <div className="flex items-center justify-between">
                         <span className="inline-flex items-center gap-2">
-                          <Clock
-                            className={cn(
-                              'w-4 h-4 shrink-0',
-                              isHighlighted ? 'text-tikwifi-yellow' : 'text-amber-600'
-                            )}
-                          />
+                          <Clock className="w-3.5 h-3.5 text-[#E86A1C] shrink-0" />
                           <span>Durée du pass</span>
                         </span>
-                        <span className="font-bold">{formatPlanDuration(plan.durationMinutes)}</span>
+                        <span className="font-medium text-[#F7F8F8] tabular-nums">
+                          {formatPlanDuration(plan.durationMinutes)}
+                        </span>
                       </div>
 
                       <div className="flex items-center justify-between">
                         <span className="inline-flex items-center gap-2">
-                          <HardDrive
-                            className={cn(
-                              'w-4 h-4 shrink-0',
-                              isHighlighted ? 'text-neutral-400' : 'text-neutral-400'
-                            )}
-                          />
+                          <HardDrive className="w-3.5 h-3.5 text-[#6E7480] shrink-0" />
                           <span>Volume data</span>
                         </span>
-                        <span className="font-bold">{dataCap ?? 'Illimité'}</span>
+                        <span className="font-medium text-[#F7F8F8]">{dataCap ?? 'Illimité'}</span>
                       </div>
 
                       {plan.rateLimit && (
                         <div className="flex items-center justify-between">
                           <span className="inline-flex items-center gap-2">
-                            <Gauge
-                              className={cn(
-                                'w-4 h-4 shrink-0',
-                                isHighlighted ? 'text-emerald-400' : 'text-emerald-600'
-                              )}
-                            />
+                            <Gauge className="w-3.5 h-3.5 text-[#F5B841] shrink-0" />
                             <span>Débit profil</span>
                           </span>
-                          <span className="font-mono font-semibold">{plan.rateLimit}</span>
+                          <span className="font-mono font-medium text-[#F7F8F8]">
+                            {plan.rateLimit}
+                          </span>
                         </div>
                       )}
 
                       <div className="flex items-center justify-between">
                         <span className="inline-flex items-center gap-2">
-                          <ShieldCheck
-                            className={cn(
-                              'w-4 h-4 shrink-0',
-                              isHighlighted ? 'text-emerald-400' : 'text-emerald-600'
-                            )}
-                          />
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           <span>Appareils simultanés</span>
                         </span>
-                        <span className="font-bold">
-                          {plan.sharedUsers > 1
-                            ? `${plan.sharedUsers} appareils`
-                            : '1 appareil'}
+                        <span className="font-medium text-[#F7F8F8]">
+                          {plan.sharedUsers > 1 ? `${plan.sharedUsers} appareils` : '1 appareil'}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  {/* Bouton d'achat */}
                   <button
                     type="button"
                     onClick={() => handleChoosePlan(plan)}
                     className={cn(
-                      'mt-6 w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-bold transition-all cursor-pointer active:scale-[0.98]',
+                      'mt-6 w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-full text-[13px] font-semibold transition-all cursor-pointer active:scale-[0.98]',
                       isHighlighted
-                        ? 'bg-tikwifi-yellow hover:bg-amber-400 text-tikwifi-black'
-                        : 'bg-tikwifi-black hover:bg-neutral-800 text-white group-hover:bg-tikwifi-yellow group-hover:text-tikwifi-black'
+                        ? 'bg-[#E86A1C] hover:bg-[#F07B30] text-white'
+                        : 'bg-[#F7F8F8] hover:bg-white text-[#08090A]'
                     )}
                   >
-                    <span>Acheter ce forfait</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <span>Choisir ce forfait</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               );
@@ -401,26 +380,20 @@ export function LandingPlansSection({
           </div>
         )}
 
-        {/* Barre inférieure réassurance & points de vente */}
-        <div className="rounded-2xl bg-white border border-neutral-200/90 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center shrink-0">
-              <Store className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-sm font-bold text-tikwifi-black">
-                Vous préférez acheter un ticket physique en espèces ?
-              </p>
-              <p className="text-xs text-neutral-500 mt-0.5">
-                Consultez les informations des points de vente partenaires et l&apos;assistance locale.
-              </p>
-            </div>
+        {/* Passerelle discrète vers les points de vente physiques */}
+        <div className="pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-[#8A8F98]">
+          <div className="flex items-center gap-2.5">
+            <Store className="w-4 h-4 text-[#F5B841] shrink-0" />
+            <span>
+              Vous préférez un ticket physique en espèces ? Retrouvez les points de vente
+              partenaires et l&apos;assistance locale.
+            </span>
           </div>
           <Link
             to="/points-de-vente"
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-neutral-300 hover:border-tikwifi-black text-xs font-bold text-tikwifi-black transition-colors shrink-0"
+            className="inline-flex items-center gap-1.5 text-[#F7F8F8] hover:text-[#E86A1C] font-medium transition-colors shrink-0"
           >
-            <span>Points de vente & contact</span>
+            <span>Voir les points de vente</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>

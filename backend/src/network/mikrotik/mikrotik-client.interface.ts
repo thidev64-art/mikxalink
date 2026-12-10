@@ -219,6 +219,19 @@ export interface MikrotikHotspotDirectoryInfo {
   exists: boolean;
 }
 
+export interface MikrotikHotspotInspection {
+  hasActiveHotspot: boolean;
+  serversCount: number;
+  serverName: string | null;
+  interfaceName: string | null;
+  serverProfileName: string | null;
+  htmlDirectory: string | null;
+  hotspotAddress: string | null;
+  dnsName: string | null;
+  loginBy: string | null;
+  recommendedLoginUrl: string | null;
+}
+
 export interface MikrotikHotspotFileEntry {
   id: string;
   name: string;
@@ -383,6 +396,9 @@ export interface IMikrotikClient {
   createWalledGardenIpRule(input: CreateMikrotikWalledGardenIpRuleInput): Promise<MikrotikWalledGardenIpRule>;
   updateWalledGardenIpRule(id: string, update: UpdateMikrotikWalledGardenIpRuleInput): Promise<MikrotikWalledGardenIpRule>;
   removeWalledGardenIpRule(id: string): Promise<void>;
+  updateApiUserPassword?(username: string, newPassword: string): Promise<void>;
+  updateSstpClientPassword?(interfaceName: string, newPassword: string): Promise<void>;
+  inspectHotspotConfig?(): Promise<MikrotikHotspotInspection>;
 }
 
 export interface IMikrotikClientFactory {

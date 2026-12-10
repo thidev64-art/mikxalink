@@ -22,11 +22,16 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   // Chargement de l'état de session Clerk
   if (!isLoaded) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-50">
-        <Spinner size="lg" />
-        <span className="mt-4 text-sm font-medium text-slate-500">
-          Vérification de la session sécurisée...
-        </span>
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-surface-canvas">
+        <div className="rounded-[22px] border border-surface-border bg-white px-8 py-7 shadow-bento flex flex-col items-center">
+          <Spinner size="lg" />
+          <span className="mt-4 text-sm font-semibold text-ink-primary">
+            Vérification de la session sécurisée...
+          </span>
+          <span className="mt-1 text-xs text-ink-secondary">
+            MIKXALINK Cloud Authentication
+          </span>
+        </div>
       </div>
     );
   }

@@ -10,6 +10,24 @@ export const batchStatusEnum = z.enum([
   'cancelled',
 ]);
 
+export const ticketCodeCharsetEnum = z.enum(
+  [
+    'digits',
+    'lowercase',
+    'uppercase',
+    'letters_mixed',
+    'alphanumeric_lower',
+    'alphanumeric_upper',
+    'alphanumeric_mixed',
+  ],
+  {
+    errorMap: () => ({
+      message:
+        'Type de caractères invalide (valeurs supportées : digits, lowercase, uppercase, letters_mixed, alphanumeric_lower, alphanumeric_upper, alphanumeric_mixed)',
+    }),
+  }
+);
+
 export const commissionRuleSchema = z.object({
   ruleType: z.enum(['fixed_per_batch', 'percentage', 'fixed_per_ticket'], {
     errorMap: () => ({ message: 'Type de règle de commission invalide' }),
@@ -83,6 +101,7 @@ export const createTicketBatchSchema = z.object({
     .max(16, 'La longueur maximale du code est de 16 caractères')
     .optional()
     .default(6),
+  codeCharset: ticketCodeCharsetEnum.optional(),
   ticketPrefix: z
     .string()
     .max(10, 'Le préfixe ne peut excéder 10 caractères')
@@ -234,6 +253,7 @@ export type ReturnUnsoldTicketsInput = z.infer<typeof returnUnsoldTicketsSchema>
 
 export const generateTicketsSchema = z.object({
   codeLength: z.number().int('La longueur du code doit être un nombre entier').min(3, 'La longueur minimale du code est de 3 caractères').max(16, 'La longueur maximale du code est de 16 caractères').optional(),
+  codeCharset: ticketCodeCharsetEnum.optional(),
   ticketPrefix: z.string().max(10, 'Le préfixe ne peut excéder 10 caractères').regex(/^[a-zA-Z0-9_-]*$/, 'Le préfixe ne doit contenir que des caractères alphanumériques').nullable().optional(),
   voucherMode: z.enum(['vc', 'up'], { errorMap: () => ({ message: 'Le mode doit être vc ou up' }) }).optional(),
   targetRouterId: z.string().trim().min(1).optional(),

@@ -58,10 +58,11 @@ export interface SyncRouterUsageOptions {
   preloadedCandidates?: TicketEntity[];
 }
 
-const ACTIVE_CANDIDATE_STATUSES: TicketStatus[] = ['available', 'assigned', 'active', 'sold'];
+const ACTIVE_ONLY_STATUSES: TicketStatus[] = ['active'];
 const FLEET_CANDIDATE_LIMIT = 500;
-const UNREACHABLE_BASE_BACKOFF_MS = 2 * 60 * 1000; // 2 min
-const UNREACHABLE_MAX_BACKOFF_MS = 15 * 60 * 1000; // 15 min
+const UNREACHABLE_BASE_BACKOFF_MS = 3 * 60 * 1000; // 3 min
+const UNREACHABLE_MAX_BACKOFF_MS = 30 * 60 * 1000; // 30 min
+const NON_CANDIDATE_CODE_TTL_MS = 15 * 60 * 1000; // 15 min de cache négatif/terminal
 const PERIODIC_UPTIME_WRITE_MIN_DELTA_SEC = 120; // Évite d'écrire toutes les quelques secondes sur session stable
 const PERIODIC_BYTES_WRITE_MIN_DELTA = 100_000; // 100 Ko
 
@@ -91,11 +92,13 @@ function isCandidateStatus(status: TicketStatus): boolean {
 /**
  * Service de synchronisation réelle de l'utilisation des tickets Hotspot depuis MikroTik RouterOS.
  *
- * Architecture & Maîtrise du quota Firestore :
+ * Architecture & Maîtrise stricte du quota Firestore (MikroTik-First + Active-Only) :
  * - Communique EXCLUSIVEMENT via IMikrotikClientFactory (Relais mTLS VPS -> Tunnel SSTP -> MikroTik).
- * - Charge les tickets candidats UNE SEULE FOIS par cycle global via filtre statut
- *   (`where('status', 'in', ['available', 'assigned', 'active', 'sold'])`), sans jamais relire
- *   les tickets expirés/désactivés ni scanner plusieurs fois les mêmes lots.
+ * - Interroge le routeur MikroTik EN PREMIER (0 lecture Firestore) puis ne charge depuis Firestore
+ *   QUE les tickets déjà `active` + les codes précis présentant une preuve réelle d'utilisation
+ *   sur le routeur — ne scanne JAMAIS le stock inactif (`available`, `assigned`, `sold`).
+ * - Maintient un cache négatif/terminal de 15 min pour ne pas relire les comptes RouterOS non-TikWiFi
+ *   ou les tickets déjà expirés/épuisés.
  * - Évalue `isTicketExpired` en mémoire avant d'ouvrir une transaction Firestore.
  * - Applique un backoff exponentiel par routeur injoignable et respecte le circuit breaker
  *   `firestoreQuotaGuard` dès la moindre erreur `RESOURCE_EXHAUSTED`.
@@ -105,6 +108,7 @@ export class MikrotikTicketUsageSyncService {
   private readonly lastSyncMsByRouter = new Map<string, number>();
   private readonly unreachableFailuresByRouter = new Map<string, number>();
   private readonly nextAllowedAttemptMsByRouter = new Map<string, number>();
+  private readonly knownNonCandidateCodeExpiryMs = new Map<string, number>();
 
   constructor(
     private readonly routerRepo: IRouterRepository,
@@ -252,30 +256,7 @@ export class MikrotikTicketUsageSyncService {
       };
     }
 
-    const candidates =
-      options?.preloadedCandidates !== undefined
-        ? options.preloadedCandidates
-        : await this.collectCandidateTicketsForRouter(router);
-
-    if (candidates.length === 0) {
-      this.lastSyncMsByRouter.set(router.id, nowMs);
-      return {
-        routerId: router.id,
-        routerName: router.name,
-        skipped: true,
-        skipReason: 'no_candidate_tickets',
-        reachable: true,
-        candidatesChecked: 0,
-        activeSessionsObserved: 0,
-        hotspotUsersObserved: 0,
-        firstLoginsRecorded: 0,
-        sessionsUpdated: 0,
-        expiredOrExhausted: 0,
-        syncedAt: now.toISOString(),
-      };
-    }
-
-    // Lecture RouterOS via le transport autorisé (Relais mTLS -> SSTP)
+    // 4. Lecture RouterOS EN PREMIER via le transport autorisé (0 lecture Firestore si inactif/injoignable)
     let activeSessions: MikrotikActiveSession[] = [];
     let hotspotUsers: MikrotikHotspotUser[] = [];
     try {
@@ -309,9 +290,14 @@ export class MikrotikTicketUsageSyncService {
       );
       this.nextAllowedAttemptMsByRouter.set(router.id, nowMs + backoffMs);
 
-      // Même hors ligne, évaluer EN MÉMOIRE les expirations calendaires déjà échues avant d'ouvrir une transaction
+      // Même hors ligne, évaluer EN MÉMOIRE uniquement les tickets déjà `active` pour expiration calendaire
+      const offlineActiveCandidates =
+        options?.preloadedCandidates !== undefined
+          ? options.preloadedCandidates
+          : await this.collectActiveTicketsForRouter(router);
+
       let offlineExpired = 0;
-      for (const ticket of candidates) {
+      for (const ticket of offlineActiveCandidates) {
         if (ticket.status === 'active' && ticket.firstLoginAt) {
           const alreadyExpired = isTicketExpired(
             ticket.planSnapshot,
@@ -329,6 +315,7 @@ export class MikrotikTicketUsageSyncService {
             if (expRes.transitioned) {
               offlineExpired++;
               await this.safeUpdateTelemetry(ticket.id, { isSessionActive: false });
+              this.rememberNonCandidateCode(ticket.code, nowMs);
             }
           } catch (expErr: unknown) {
             if (isFirestoreQuotaExceededError(expErr)) {
@@ -345,7 +332,7 @@ export class MikrotikTicketUsageSyncService {
         skipped: false,
         reachable: false,
         error: safeError,
-        candidatesChecked: candidates.length,
+        candidatesChecked: offlineActiveCandidates.length,
         activeSessionsObserved: 0,
         hotspotUsersObserved: 0,
         firstLoginsRecorded: 0,
@@ -361,15 +348,105 @@ export class MikrotikTicketUsageSyncService {
     this.nextAllowedAttemptMsByRouter.delete(router.id);
 
     const activeSessionByUser = new Map<string, MikrotikActiveSession>();
+    const usedRawCodeByKey = new Map<string, string>();
     for (const s of activeSessions) {
-      const key = (s.user || '').trim().toUpperCase();
-      if (key) activeSessionByUser.set(key, s);
+      const raw = (s.user || '').trim();
+      const key = raw.toUpperCase();
+      if (key) {
+        activeSessionByUser.set(key, s);
+        usedRawCodeByKey.set(key, raw);
+      }
     }
 
     const hotspotUserByName = new Map<string, MikrotikHotspotUser>();
     for (const u of hotspotUsers) {
-      const key = (u.name || '').trim().toUpperCase();
-      if (key) hotspotUserByName.set(key, u);
+      const raw = (u.name || '').trim();
+      const key = raw.toUpperCase();
+      if (!key) continue;
+      hotspotUserByName.set(key, u);
+
+      const userHasUsageEvidence =
+        (u.uptimeSeconds || 0) > 0 ||
+        (u.bytesIn || 0) > 0 ||
+        (u.bytesOut || 0) > 0 ||
+        Boolean(normalizeMac(u.macAddress));
+      if (userHasUsageEvidence && !usedRawCodeByKey.has(key)) {
+        usedRawCodeByKey.set(key, raw);
+      }
+    }
+
+    // 5. Assembler l'ensemble minimal de tickets Firestore :
+    //    (a) tickets déjà `active` pour ce routeur + (b) lookup ciblé UNIQUEMENT des codes
+    //    présentant une preuve réelle d'utilisation sur MikroTik et non encore `active`.
+    const baseActiveTickets =
+      options?.preloadedCandidates !== undefined
+        ? options.preloadedCandidates
+        : await this.collectActiveTicketsForRouter(router);
+
+    const candidateById = new Map<string, TicketEntity>();
+    const knownCodeKeys = new Set<string>();
+    for (const t of baseActiveTickets) {
+      candidateById.set(t.id, t);
+      const k = (t.code || '').trim().toUpperCase();
+      if (k) knownCodeKeys.add(k);
+    }
+
+    const newlyObservedCodesToLookup: Array<{ key: string; raw: string }> = [];
+    for (const [key, raw] of usedRawCodeByKey.entries()) {
+      if (knownCodeKeys.has(key)) continue;
+      if (!options?.force && this.isKnownNonCandidateCode(key, nowMs)) continue;
+      newlyObservedCodesToLookup.push({ key, raw });
+    }
+
+    if (newlyObservedCodesToLookup.length > 0) {
+      const fetchedTickets = await this.loadTicketsByCodes(
+        newlyObservedCodesToLookup.map((item) => item.raw)
+      );
+      const fetchedBatchMap =
+        fetchedTickets.length > 0
+          ? await this.loadBatchesForUnroutedTickets(fetchedTickets)
+          : new Map<string, TicketBatchEntity>();
+
+      const fetchedByKey = new Map<string, TicketEntity>();
+      for (const t of fetchedTickets) {
+        const k = (t.code || '').trim().toUpperCase();
+        if (k) fetchedByKey.set(k, t);
+      }
+
+      for (const { key } of newlyObservedCodesToLookup) {
+        const matched = fetchedByKey.get(key);
+        if (!matched) {
+          // Compte RouterOS non-TikWiFi (ex: compte admin/test manuel) -> cache négatif 15 min
+          this.rememberNonCandidateCode(key, nowMs);
+          continue;
+        }
+        if (!isCandidateStatus(matched.status)) {
+          // Ticket déjà expired/exhausted/disabled -> ne pas relire pendant 15 min
+          this.rememberNonCandidateCode(key, nowMs);
+          continue;
+        }
+        if (this.ticketBelongsToRouter(matched, router, fetchedBatchMap)) {
+          candidateById.set(matched.id, matched);
+        }
+      }
+    }
+
+    const candidates = Array.from(candidateById.values());
+    if (candidates.length === 0) {
+      return {
+        routerId: router.id,
+        routerName: router.name,
+        skipped: false,
+        reachable: true,
+        error: null,
+        candidatesChecked: 0,
+        activeSessionsObserved: activeSessions.length,
+        hotspotUsersObserved: hotspotUsers.length,
+        firstLoginsRecorded: 0,
+        sessionsUpdated: 0,
+        expiredOrExhausted: 0,
+        syncedAt: now.toISOString(),
+      };
     }
 
     let firstLoginsRecorded = 0;
@@ -482,6 +559,7 @@ export class MikrotikTicketUsageSyncService {
             if (expRes.transitioned) {
               expiredOrExhausted++;
               transitionedToExpired = true;
+              this.rememberNonCandidateCode(ticket.code, nowMs);
             }
           }
 
@@ -560,6 +638,7 @@ export class MikrotikTicketUsageSyncService {
             if (expRes.transitioned) {
               expiredOrExhausted++;
               transitionedToExpired = true;
+              this.rememberNonCandidateCode(ticket.code, nowMs);
             }
           }
 
@@ -636,16 +715,60 @@ export class MikrotikTicketUsageSyncService {
     }
   }
 
+  private rememberNonCandidateCode(code: string, nowMs: number): void {
+    const key = (code || '').trim().toUpperCase();
+    if (!key) return;
+    // Borne mémoire de sécurité
+    if (this.knownNonCandidateCodeExpiryMs.size > 2000) {
+      for (const [k, exp] of this.knownNonCandidateCodeExpiryMs.entries()) {
+        if (exp <= nowMs) this.knownNonCandidateCodeExpiryMs.delete(k);
+      }
+      if (this.knownNonCandidateCodeExpiryMs.size > 2000) {
+        this.knownNonCandidateCodeExpiryMs.clear();
+      }
+    }
+    this.knownNonCandidateCodeExpiryMs.set(key, nowMs + NON_CANDIDATE_CODE_TTL_MS);
+  }
+
+  private isKnownNonCandidateCode(codeKey: string, nowMs: number): boolean {
+    const exp = this.knownNonCandidateCodeExpiryMs.get(codeKey);
+    if (exp === undefined) return false;
+    if (exp <= nowMs) {
+      this.knownNonCandidateCodeExpiryMs.delete(codeKey);
+      return false;
+    }
+    return true;
+  }
+
   /**
-   * Charge UNE SEULE FOIS les tickets encore susceptibles de changer d'état
-   * (exclut définitivement `expired`, `exhausted` et `disabled` au niveau de la requête Firestore).
+   * Charge UNIQUEMENT les tickets déjà en statut `active` (sessions en cours susceptibles
+   * d'expirer ou de cumuler de l'uptime). Ne relit JAMAIS les stocks dormants (`available`/`assigned`/`sold`)
+   * ni les tickets terminaux (`expired`/`exhausted`/`disabled`).
    */
-  private async loadActiveCandidateTickets(): Promise<TicketEntity[]> {
+  private async loadCurrentlyActiveTickets(): Promise<TicketEntity[]> {
     if (typeof this.ticketRepo.findByStatuses === 'function') {
-      return this.ticketRepo.findByStatuses(ACTIVE_CANDIDATE_STATUSES, FLEET_CANDIDATE_LIMIT);
+      return this.ticketRepo.findByStatuses(ACTIVE_ONLY_STATUSES, FLEET_CANDIDATE_LIMIT);
     }
     const all = await this.ticketRepo.findAll(FLEET_CANDIDATE_LIMIT);
-    return all.filter((t) => isCandidateStatus(t.status));
+    return all.filter((t) => t.status === 'active');
+  }
+
+  /**
+   * Charge de façon ciblée uniquement les tickets correspondant aux codes réellement observés
+   * en cours d'utilisation sur MikroTik (batch `in` par paquets de 30, 0 lecture si vide).
+   */
+  private async loadTicketsByCodes(codes: string[]): Promise<TicketEntity[]> {
+    const unique = Array.from(new Set(codes.map((c) => (c || '').trim()).filter(Boolean)));
+    if (unique.length === 0) return [];
+    if (typeof this.ticketRepo.findByCodes === 'function') {
+      return this.ticketRepo.findByCodes(unique);
+    }
+    const results: TicketEntity[] = [];
+    for (const code of unique) {
+      const found = await this.ticketRepo.findByCode(code);
+      if (found) results.push(found);
+    }
+    return results;
   }
 
   /**
@@ -699,14 +822,13 @@ export class MikrotikTicketUsageSyncService {
   }
 
   /**
-   * Collecte les tickets candidats pour un routeur isolé en UNE seule requête filtrée par statut
-   * (sans jamais relire toute la collection `batches` ni relire chaque lot séparément).
+   * Collecte uniquement les tickets `active` pour un routeur isolé (0 lecture du stock `available`/`assigned`).
    */
-  private async collectCandidateTicketsForRouter(router: RouterEntity): Promise<TicketEntity[]> {
-    const allCandidates = await this.loadActiveCandidateTickets();
-    if (allCandidates.length === 0) return [];
-    const batchById = await this.loadBatchesForUnroutedTickets(allCandidates);
-    return allCandidates.filter((t) => this.ticketBelongsToRouter(t, router, batchById));
+  private async collectActiveTicketsForRouter(router: RouterEntity): Promise<TicketEntity[]> {
+    const activeTickets = await this.loadCurrentlyActiveTickets();
+    if (activeTickets.length === 0) return [];
+    const batchById = await this.loadBatchesForUnroutedTickets(activeTickets);
+    return activeTickets.filter((t) => this.ticketBelongsToRouter(t, router, batchById));
   }
 
   /**
@@ -779,8 +901,8 @@ export class MikrotikTicketUsageSyncService {
       };
     }
 
-    // Ne lire les tickets candidats qu'une seule fois pour tous les routeurs du vendeur
-    const allCandidates = await this.loadActiveCandidateTickets();
+    // Ne lire que les tickets déjà `active` (0 lecture du stock dormant `available`/`assigned`)
+    const activeTickets = await this.loadCurrentlyActiveTickets();
     const batchById = new Map<string, TicketBatchEntity>();
     for (const b of activeBatches) {
       batchById.set(b.id, b);
@@ -790,7 +912,7 @@ export class MikrotikTicketUsageSyncService {
     for (const rId of routerIds) {
       const router = preloadedRouters.get(rId) ?? (await this.routerRepo.findById(rId));
       if (!router) continue;
-      const routerCandidates = allCandidates.filter((t) =>
+      const routerActiveTickets = activeTickets.filter((t) =>
         this.ticketBelongsToRouter(t, router, batchById)
       );
       const report = await this.syncRouterUsage(rId, {
@@ -799,7 +921,7 @@ export class MikrotikTicketUsageSyncService {
         timeoutMs: options?.timeoutMs ?? 4_500,
         now,
         preloadedRouter: router,
-        preloadedCandidates: routerCandidates,
+        preloadedCandidates: routerActiveTickets,
       });
       reports.push(report);
     }
@@ -853,16 +975,16 @@ export class MikrotikTicketUsageSyncService {
         };
       }
 
-      // UNE seule lecture globale des tickets candidats pour TOUTE la flotte
-      const allCandidates = await this.loadActiveCandidateTickets();
+      // UNE seule lecture globale limitée aux tickets déjà `active` (0 lecture du stock dormant)
+      const activeTickets = await this.loadCurrentlyActiveTickets();
       const batchById =
-        allCandidates.length > 0
-          ? await this.loadBatchesForUnroutedTickets(allCandidates)
+        activeTickets.length > 0
+          ? await this.loadBatchesForUnroutedTickets(activeTickets)
           : new Map<string, TicketBatchEntity>();
 
       const reports: RouterUsageSyncReport[] = [];
       for (const router of activeRouters) {
-        const routerCandidates = allCandidates.filter((t) =>
+        const routerActiveTickets = activeTickets.filter((t) =>
           this.ticketBelongsToRouter(t, router, batchById)
         );
         const report = await this.syncRouterUsage(router.id, {
@@ -871,7 +993,7 @@ export class MikrotikTicketUsageSyncService {
           timeoutMs: options?.timeoutMs ?? 6_000,
           now,
           preloadedRouter: router,
-          preloadedCandidates: routerCandidates,
+          preloadedCandidates: routerActiveTickets,
         });
         reports.push(report);
       }

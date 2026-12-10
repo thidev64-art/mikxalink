@@ -6,7 +6,7 @@ import {
 } from '../domain/utils/firestore-quota-guard';
 
 export interface OrderCleanupSchedulerOptions {
-  intervalMs?: number; // Défaut : 60 000 ms (1 minute)
+  intervalMs?: number; // Défaut : 300 000 ms (5 minutes)
   enabled?: boolean;
   orderFulfillmentService?: OrderFulfillmentService;
 }
@@ -29,7 +29,7 @@ export class OrderCleanupScheduler {
     private readonly publicOrderService: PublicOrderService,
     options?: OrderCleanupSchedulerOptions
   ) {
-    this.intervalMs = options?.intervalMs ?? 120 * 1000;
+    this.intervalMs = options?.intervalMs ?? 300 * 1000;
     this.orderFulfillmentService = options?.orderFulfillmentService;
   }
 

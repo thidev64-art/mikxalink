@@ -380,11 +380,11 @@ export function PublicOrderStatusPage(): React.JSX.Element {
       return;
     }
     const text = isVoucherMode
-      ? `Ticket Wi-Fi TikWiFi (${deliveredTicket.planName})\nCode Voucher : ${deliveredTicket.code}\nRéf. commande : ${statusData.orderReference}`
-      : `Ticket Wi-Fi TikWiFi (${deliveredTicket.planName})\nIdentifiant : ${deliveredTicket.username}\nMot de passe : ${deliveredTicket.password}\nRéf. commande : ${statusData.orderReference}`;
+      ? `Ticket Wi-Fi MIKXALINK (${deliveredTicket.planName})\nCode Voucher : ${deliveredTicket.code}\nRéf. commande : ${statusData.orderReference}`
+      : `Ticket Wi-Fi MIKXALINK (${deliveredTicket.planName})\nIdentifiant : ${deliveredTicket.username}\nMot de passe : ${deliveredTicket.password}\nRéf. commande : ${statusData.orderReference}`;
     try {
       await navigator.share({
-        title: `Ticket Wi-Fi TikWiFi - ${statusData.orderReference}`,
+        title: `Ticket Wi-Fi MIKXALINK - ${statusData.orderReference}`,
         text,
       });
     } catch {
@@ -400,8 +400,8 @@ export function PublicOrderStatusPage(): React.JSX.Element {
         data-testid="order-status-loading"
         className="p-8 text-center space-y-3"
       >
-        <RefreshCw className="w-6 h-6 animate-spin text-amber-500 mx-auto" />
-        <p className="text-sm font-medium text-slate-600">
+        <RefreshCw className="w-6 h-6 animate-spin text-brand-cobalt mx-auto" />
+        <p className="text-sm font-medium text-ink-secondary">
           Vérification sécurisée de votre commande {orderReference}...
         </p>
       </Card>
@@ -417,13 +417,13 @@ export function PublicOrderStatusPage(): React.JSX.Element {
       <Card
         role="alert"
         data-testid={`order-error-${errorStatus || 'network'}`}
-        className="p-6 space-y-5 border-amber-200 bg-white"
+        className="p-6 space-y-5 border-surface-border bg-white"
       >
         <div className="text-center space-y-2">
           <div
             className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${
               isForbiddenOrMissingToken
-                ? 'bg-amber-100 text-amber-700'
+                ? 'bg-[#FFF4EB] text-[#F07824] border border-[#FBC9A2]'
                 : 'bg-rose-100 text-rose-600'
             }`}
           >
@@ -433,25 +433,25 @@ export function PublicOrderStatusPage(): React.JSX.Element {
               <AlertCircle className="w-6 h-6" />
             )}
           </div>
-          <h1 className="text-lg font-extrabold text-slate-900">
+          <h1 className="font-display text-lg font-extrabold text-ink-primary">
             {isForbiddenOrMissingToken
               ? 'Retrouvez votre ticket Wi-Fi'
               : isNotFound
                 ? 'Commande introuvable (404)'
                 : 'Erreur de connexion'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">{errorMessage}</p>
+          <p className="text-xs sm:text-sm text-ink-secondary max-w-md mx-auto">{errorMessage}</p>
         </div>
 
         {(isForbiddenOrMissingToken || isNotFound) && orderReference && (
           <form
             onSubmit={handlePhoneRecoverySubmit}
-            className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3"
+            className="p-4 rounded-2xl bg-[#FFF4EB] border border-[#FBC9A2] space-y-3"
             data-testid="order-phone-recovery-form"
           >
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-amber-900">Commande :</span>
-              <span className="font-mono font-bold text-tikwifi-black bg-white px-2 py-0.5 rounded border border-amber-200">
+              <span className="font-semibold text-[#171717]">Commande :</span>
+              <span className="font-mono font-bold text-[#171717] bg-white px-2.5 py-0.5 rounded-full border border-[#FBC9A2]">
                 {orderReference}
               </span>
             </div>
@@ -570,7 +570,7 @@ export function PublicOrderStatusPage(): React.JSX.Element {
             type="button"
             onClick={() => handleCopy(statusData.orderReference, 'ref')}
             title="Copier la référence de commande"
-            className="inline-flex items-center gap-1.5 font-mono font-bold text-xs text-tikwifi-black bg-white px-2.5 py-1 rounded-lg border border-slate-200 hover:border-amber-400 cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 font-mono font-bold text-xs text-ink-primary bg-white px-3 py-1.5 rounded-full border border-surface-border hover:border-brand-cobalt cursor-pointer transition-colors"
             data-testid="order-reference-badge"
           >
             <span>{statusData.orderReference}</span>
@@ -601,20 +601,20 @@ export function PublicOrderStatusPage(): React.JSX.Element {
         <div className="space-y-4" data-testid={`order-state-${statusData.status}`}>
           <div
             data-testid="ticket-delivered-card"
-            className="rounded-3xl border-2 border-neutral-950 bg-white shadow-lg overflow-hidden"
+            className="rounded-[26px] border-2 border-[#171717] bg-white shadow-bento overflow-hidden"
           >
-            {/* 1. En-tête officiel noir & jaune du ticket */}
-            <div className="bg-neutral-950 text-white px-5 pt-5 pb-4 border-b-4 border-tikwifi-yellow">
+            {/* 1. En-tête officiel Noir #171717 + Orange #F07824 du ticket */}
+            <div className="bg-[#171717] text-white px-5 pt-5 pb-4 border-b-4 border-[#F07824]">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-tikwifi-yellow text-tikwifi-black flex items-center justify-center font-black text-sm shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-[#F07824] text-white flex items-center justify-center font-display font-bold text-sm shrink-0">
                     TW
                   </div>
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-[#FFC247]">
                       Reçu officiel Wi-Fi
                     </p>
-                    <h1 className="text-base sm:text-lg font-extrabold text-white leading-tight">
+                    <h1 className="font-display text-base sm:text-lg font-bold text-white leading-tight">
                       {deliveredTicket.planName}
                     </h1>
                   </div>
@@ -622,7 +622,7 @@ export function PublicOrderStatusPage(): React.JSX.Element {
 
                 <span
                   data-testid="order-status-badge"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold shrink-0"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Payé &amp; Activé</span>
@@ -631,7 +631,7 @@ export function PublicOrderStatusPage(): React.JSX.Element {
 
               {locationLabel && (
                 <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-neutral-300">
-                  <MapPin className="w-3.5 h-3.5 text-tikwifi-yellow shrink-0" />
+                  <MapPin className="w-3.5 h-3.5 text-[#FFC247] shrink-0" />
                   <span className="truncate">{locationLabel}</span>
                 </div>
               )}
@@ -642,21 +642,21 @@ export function PublicOrderStatusPage(): React.JSX.Element {
               {isVoucherMode ? (
                 <div
                   data-testid="ticket-voucher-block"
-                  className="rounded-2xl bg-neutral-950 text-white p-4 sm:p-5 space-y-3 border border-neutral-800 shadow-inner"
+                  className="rounded-[20px] bg-[#171717] text-white p-4 sm:p-5 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-amber-400">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#FFC247]">
                       <Ticket className="w-3.5 h-3.5" />
                       <span>Code Voucher Wi-Fi</span>
                     </span>
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-neutral-200">
+                    <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-neutral-200">
                       Code unique
                     </span>
                   </div>
 
-                  <div className="rounded-xl bg-neutral-900 border border-amber-400/40 px-3 py-4 text-center">
+                  <div className="rounded-xl bg-[#0F0F0F] border border-[#F07824]/60 px-3 py-4 text-center">
                     <span
-                      className="font-mono text-2xl sm:text-3xl font-black tracking-widest text-tikwifi-yellow select-all break-all block"
+                      className="font-mono text-2xl sm:text-3xl font-black tracking-widest text-[#FFC247] select-all break-all block"
                       data-testid="delivered-ticket-code"
                     >
                       {deliveredTicket.code}
@@ -676,7 +676,7 @@ export function PublicOrderStatusPage(): React.JSX.Element {
                       )
                     }
                     data-testid="copy-ticket-code-btn"
-                    className="w-full font-bold"
+                    className="w-full rounded-full font-bold"
                   >
                     {copiedField === 'code' ? 'Code copié dans le presse-papiers !' : 'Copier le code voucher'}
                   </Button>
@@ -684,18 +684,18 @@ export function PublicOrderStatusPage(): React.JSX.Element {
               ) : (
                 <div data-testid="ticket-userpass-block" className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                      <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
+                      <KeyRound className="w-3.5 h-3.5 text-brand-cobalt" />
                       <span>Identifiants de connexion Hotspot</span>
                     </span>
-                    <Badge variant="default" size="sm">
+                    <Badge variant="info" size="sm">
                       Compte Wi-Fi
                     </Badge>
                   </div>
 
-                  <div className="rounded-2xl bg-neutral-950 text-white p-3.5 flex items-center justify-between gap-3">
+                  <div className="rounded-2xl bg-brand-navy text-white p-3.5 flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 block">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#FFC247] block">
                         Nom d&apos;utilisateur (Login)
                       </span>
                       <span
@@ -727,13 +727,13 @@ export function PublicOrderStatusPage(): React.JSX.Element {
                     </Button>
                   </div>
 
-                  <div className="rounded-2xl bg-slate-50 border-2 border-slate-200 p-3.5 flex items-center justify-between gap-3">
+                  <div className="rounded-2xl bg-surface-canvas border-2 border-surface-border p-3.5 flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-ink-secondary block">
                         Mot de passe Hotspot
                       </span>
                       <span
-                        className="font-mono text-lg sm:text-xl font-black tracking-wider text-slate-900 select-all break-all"
+                        className="font-mono text-lg sm:text-xl font-black tracking-wider text-ink-primary select-all break-all"
                         data-testid="delivered-ticket-password"
                       >
                         {deliveredTicket.password}
@@ -782,8 +782,8 @@ export function PublicOrderStatusPage(): React.JSX.Element {
                       type="submit"
                       variant="black"
                       size="lg"
-                      leftIcon={<LogIn className="w-4 h-4 text-tikwifi-yellow" />}
-                      className="w-full font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                      leftIcon={<LogIn className="w-4 h-4 text-white" />}
+                      className="w-full rounded-full font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
                     >
                       Se connecter automatiquement au Wi-Fi
                     </Button>
@@ -798,9 +798,9 @@ export function PublicOrderStatusPage(): React.JSX.Element {
                   onClick={handleDownloadReceipt}
                   leftIcon={<Download className="w-4 h-4" />}
                   data-testid="download-ticket-png-btn"
-                  className={`w-full font-bold ${
+                  className={`w-full rounded-full font-bold ${
                     deliveredTicket.hotspotLoginForm
-                      ? 'border-neutral-900 text-neutral-950 hover:bg-amber-50'
+                      ? 'border-[#171717] text-[#171717] hover:bg-[#FFF4EB]'
                       : ''
                   }`}
                 >
@@ -863,9 +863,9 @@ export function PublicOrderStatusPage(): React.JSX.Element {
 
             {/* 3. Séparateur perforé avec encoches de ticket */}
             <div className="relative flex items-center py-1" aria-hidden="true">
-              <div className="w-5 h-5 rounded-full bg-neutral-50 border-2 border-neutral-950 -ml-3 shrink-0" />
+              <div className="w-5 h-5 rounded-full bg-surface-canvas border-2 border-brand-navy -ml-3 shrink-0" />
               <div className="flex-1 border-t-2 border-dashed border-slate-300 mx-1" />
-              <div className="w-5 h-5 rounded-full bg-neutral-50 border-2 border-neutral-950 -mr-3 shrink-0" />
+              <div className="w-5 h-5 rounded-full bg-surface-canvas border-2 border-brand-navy -mr-3 shrink-0" />
             </div>
 
             {/* 4. Détails structurés du reçu officiel */}
@@ -912,8 +912,8 @@ export function PublicOrderStatusPage(): React.JSX.Element {
               )}
 
               {/* Rappel de sauvegarde anti-perte sur mobile */}
-              <div className="mt-3 p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-950 leading-relaxed flex items-start gap-2">
-                <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="mt-3 p-3.5 rounded-2xl bg-[#FFF4EB] border border-[#FBC9A2] text-[11px] text-[#171717] leading-relaxed flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#F07824] shrink-0 mt-0.5" />
                 <span>
                   <strong>Astuce mobile :</strong> téléchargez l&apos;image de votre ticket
                   ci-dessus. Si cette page se ferme, vous pourrez toujours la réafficher via{' '}
@@ -929,10 +929,10 @@ export function PublicOrderStatusPage(): React.JSX.Element {
           {!deliveredTicket.hotspotLoginForm?.actionUrl && (
             <div
               data-testid="direct-hotspot-instructions"
-              className="p-4 rounded-2xl bg-white border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-2 print:hidden"
+              className="p-4 rounded-[20px] bg-white border border-surface-border text-xs text-ink-secondary leading-relaxed space-y-2 shadow-bento print:hidden"
             >
-              <div className="flex items-center gap-1.5 font-bold text-tikwifi-black">
-                <Wifi className="w-4 h-4 text-amber-600 shrink-0" />
+              <div className="flex items-center gap-1.5 font-bold text-ink-primary">
+                <Wifi className="w-4 h-4 text-brand-cobalt shrink-0" />
                 <span>Comment vous connecter au Wi-Fi Hotspot :</span>
               </div>
               <ol className="space-y-1 list-decimal list-inside text-slate-600">
@@ -941,7 +941,7 @@ export function PublicOrderStatusPage(): React.JSX.Element {
                   {isVoucherMode ? 'code voucher' : 'identifiant et mot de passe'}.
                 </li>
                 <li>
-                  Rejoignez le réseau Wi-Fi <strong>TikWiFi Hotspot</strong> de votre zone : le
+                  Rejoignez le réseau Wi-Fi <strong>MIKXALINK Hotspot</strong> de votre zone : le
                   portail captif s&apos;ouvrira automatiquement.
                 </li>
                 <li>
@@ -997,15 +997,15 @@ export function PublicOrderStatusPage(): React.JSX.Element {
               >
                 {currentMeta.label}
               </Badge>
-              <h1 className="text-lg sm:text-xl font-extrabold text-tikwifi-black pt-1">
+              <h1 className="font-display text-lg sm:text-xl font-extrabold text-ink-primary pt-1">
                 {statusData.planName}
               </h1>
-              <p className="text-xs sm:text-sm text-slate-600">{currentMeta.description}</p>
+              <p className="text-xs sm:text-sm text-ink-secondary">{currentMeta.description}</p>
             </div>
 
-            <div className="text-right bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80 shrink-0">
-              <span className="text-[11px] text-slate-500 block">Montant</span>
-              <span className="text-lg font-black text-tikwifi-black">
+            <div className="text-right bg-surface-canvas px-3.5 py-2.5 rounded-2xl border border-surface-border shrink-0">
+              <span className="text-[11px] text-ink-muted block">Montant</span>
+              <span className="font-display text-lg font-black text-brand-navy tabular-nums">
                 {formatPriceXOF(statusData.amountXOF)}
               </span>
               <span className="block text-[11px] text-slate-500">
@@ -1068,17 +1068,17 @@ export function PublicOrderStatusPage(): React.JSX.Element {
               role="status"
               aria-live="polite"
               data-testid="state-ticket-provisioning"
-              className="p-5 rounded-2xl bg-amber-50 border border-amber-300 space-y-3"
+              className="p-5 rounded-2xl bg-[#FFF4EB] border border-[#FBC9A2] space-y-3"
             >
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-tikwifi-yellow text-tikwifi-black flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-[#F07824] text-white flex items-center justify-center shrink-0">
                   <ServerCog className="w-5 h-5 animate-spin" />
                 </div>
                 <div className="space-y-1">
-                  <h2 className="text-sm sm:text-base font-bold text-tikwifi-black">
+                  <h2 className="text-sm sm:text-base font-bold text-brand-navy">
                     Votre ticket Wi-Fi est en cours de préparation
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
                     {deliveryData?.message ||
                       'Paiement confirmé ! Nous synchronisons actuellement votre compte Hotspot sur le routeur MikroTik. Votre reçu apparaîtra ici dès la confirmation du routeur.'}
                   </p>
@@ -1103,9 +1103,9 @@ export function PublicOrderStatusPage(): React.JSX.Element {
                 </div>
               )}
 
-              <div className="flex items-center justify-between pt-1 text-xs text-slate-600">
+              <div className="flex items-center justify-between pt-1 text-xs text-ink-secondary">
                 <span className="inline-flex items-center gap-1.5">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-brand-cobalt" />
                   <span>Synchronisation MikroTik en cours...</span>
                 </span>
                 <Button

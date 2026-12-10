@@ -8,7 +8,7 @@ import {
   ITransactionRunner,
   TransactionContext,
 } from '../repositories/interfaces/repository.interfaces';
-import { PublicOrderEntity, TicketEntity, SaleEntity } from '../domain/types';
+import { PublicOrderEntity, TicketEntity, SaleEntity, TicketCodeCharset } from '../domain/types';
 import { TicketService } from './ticket.service';
 import { ExecutionContext } from './interfaces/context.interface';
 import {
@@ -56,6 +56,7 @@ const SYSTEM_FULFILLMENT_CONTEXT: ExecutionContext = {
 
 export interface OrderFulfillmentOptions {
   codeLength?: number;
+  codeCharset?: TicketCodeCharset;
   ticketPrefix?: string;
   voucherMode?: 'vc' | 'up';
   isTest?: boolean;
@@ -220,6 +221,9 @@ export class OrderFulfillmentService {
             : {}),
           ...(options?.codeLength === undefined && routerOnlineConfig?.codeLength !== undefined
             ? { codeLength: routerOnlineConfig.codeLength }
+            : {}),
+          ...(options?.codeCharset === undefined && routerOnlineConfig?.codeCharset !== undefined
+            ? { codeCharset: routerOnlineConfig.codeCharset }
             : {}),
           ...(options?.ticketPrefix === undefined &&
           routerOnlineConfig?.ticketPrefix !== undefined &&
@@ -430,20 +434,20 @@ export class OrderFulfillmentService {
     reusedExistingTicket: boolean;
   }> {
     const codeLength = options?.codeLength ?? this.defaultOptions?.codeLength ?? 8;
+    const codeCharset: TicketCodeCharset =
+      options?.codeCharset ?? this.defaultOptions?.codeCharset ?? 'alphanumeric_upper';
     const isTestOrder = Boolean(options?.isTest);
     const ticketPrefix = (
       options?.ticketPrefix ??
       this.defaultOptions?.ticketPrefix ??
       (isTestOrder ? 'TEST-' : 'ONL-')
-    )
-      .trim()
-      .toUpperCase();
+    ).trim();
     const voucherMode = options?.voucherMode ?? this.defaultOptions?.voucherMode ?? 'vc';
 
     // Pré-génération d'un code candidat unique hors transaction pour minimiser les collisions
     let candidateCode = '';
     for (let i = 0; i < 15; i++) {
-      const generated = generateTicketCode(codeLength, ticketPrefix);
+      const generated = generateTicketCode(codeLength, ticketPrefix, codeCharset);
       const existingByCode = await this.ticketRepo.findByCode(generated);
       const codeOwner = await this.uniqueLockRepo.getLockOwner('ticket_code', generated);
       if (!existingByCode && !codeOwner) {

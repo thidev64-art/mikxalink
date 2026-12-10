@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { PageAlert } from '@/components/ui/PageAlert';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { apiClient } from '@/services/apiClient';
 import { dashboardService, DashboardSystemConfig } from '@/services/dashboardService';
 import { healthService } from '@/services/healthService';
 import type { HealthCheckResponse } from '@/types/api';
-import { Globe, ShieldCheck, Server, CreditCard, RefreshCw } from 'lucide-react';
+import { Globe, ShieldCheck, Server, CreditCard } from 'lucide-react';
 
 export function SystemSettingsPage(): React.JSX.Element {
   const [config, setConfig] = useState<DashboardSystemConfig | null>(null);
@@ -41,23 +42,24 @@ export function SystemSettingsPage(): React.JSX.Element {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <PageHeader
           title="Paramètres Système & Plateforme"
-          description="État réel en lecture seule de l'environnement TikWiFi, du relais mTLS, de la passerelle paiement et de la sécurité (aucun secret exposé)"
+          description="État réel en lecture seule de l'environnement MIKXALINK, du relais mTLS, de la passerelle paiement et de la sécurité (aucun secret exposé)"
           breadcrumbs={[
             { label: 'Accueil', href: '/super-admin/dashboard' },
             { label: 'Système & Config' },
             { label: 'Paramètres Plateforme' },
           ]}
         />
-        <Button variant="outline" size="sm" onClick={loadRuntimeState} disabled={loading} className="self-start sm:self-auto">
-          <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </Button>
+        <RefreshButton onClick={loadRuntimeState} loading={loading} className="self-start sm:self-auto" />
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-          {error}
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={loadRuntimeState}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -106,7 +108,7 @@ export function SystemSettingsPage(): React.JSX.Element {
         <Card className="rounded-2xl border-tikwifi-gray-border shadow-card">
           <CardHeader>
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100 text-blue-900">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF4EB] text-[#171717]">
                 <Server className="h-5 w-5" />
               </div>
               <div>
@@ -205,7 +207,7 @@ export function SystemSettingsPage(): React.JSX.Element {
         <Card className="rounded-2xl border-tikwifi-gray-border shadow-card">
           <CardHeader>
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-900 text-amber-400">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-navy text-[#FFC247]">
                 <ShieldCheck className="h-5 w-5" />
               </div>
               <div>

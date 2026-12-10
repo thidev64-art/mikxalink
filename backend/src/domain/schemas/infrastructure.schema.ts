@@ -28,6 +28,24 @@ export const routerOnlineTicketVoucherModeEnum = z.enum(['vc', 'up'], {
   }),
 });
 
+export const routerOnlineTicketCharsetEnum = z.enum(
+  [
+    'digits',
+    'lowercase',
+    'uppercase',
+    'letters_mixed',
+    'alphanumeric_lower',
+    'alphanumeric_upper',
+    'alphanumeric_mixed',
+  ],
+  {
+    errorMap: () => ({
+      message:
+        'Jeu de caractères invalide : valeurs supportées digits, lowercase, uppercase, letters_mixed, alphanumeric_lower, alphanumeric_upper ou alphanumeric_mixed',
+    }),
+  }
+);
+
 const optionalSanitizedHotspotLoginUrlSchema = z
   .union([z.string(), z.null()])
   .optional()
@@ -49,9 +67,10 @@ export const routerOnlineTicketConfigSchema = z
       .number({ invalid_type_error: 'La longueur du code doit être un entier' })
       .int('La longueur du code doit être un entier')
       .min(4, 'La longueur du code doit comporter au moins 4 caractères')
-      .max(12, 'La longueur du code ne peut pas dépasser 12 caractères')
+      .max(16, 'La longueur du code ne peut pas dépasser 16 caractères')
       .optional()
       .default(8),
+    codeCharset: routerOnlineTicketCharsetEnum.optional(),
     ticketPrefix: z
       .string()
       .trim()
@@ -61,8 +80,7 @@ export const routerOnlineTicketConfigSchema = z
         'Le préfixe ne peut contenir que des lettres, chiffres, tirets (-) ou underscores (_)'
       )
       .optional()
-      .default('ONL-')
-      .transform((val) => val.toUpperCase()),
+      .default('ONL-'),
     hotspotLoginUrl: optionalSanitizedHotspotLoginUrlSchema,
   })
   .strict();

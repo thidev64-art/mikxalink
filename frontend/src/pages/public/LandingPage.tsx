@@ -7,10 +7,11 @@ import {
 } from '@/services/publicBuyService';
 import { LandingNavbar } from '@/components/landing/LandingNavbar';
 import { LandingHero } from '@/components/landing/LandingHero';
+import { LandingMotionShowcase } from '@/components/landing/LandingMotionShowcase';
+import { LandingSolutionSection } from '@/components/landing/LandingSolutionSection';
+import { LandingWorkflowSection } from '@/components/landing/LandingWorkflowSection';
+import { LandingCapabilitiesSection } from '@/components/landing/LandingCapabilitiesSection';
 import { LandingPlansSection } from '@/components/landing/LandingPlansSection';
-import { LandingHowItWorksSection } from '@/components/landing/LandingHowItWorksSection';
-import { LandingPlatformSection } from '@/components/landing/LandingPlatformSection';
-import { LandingSecuritySection } from '@/components/landing/LandingSecuritySection';
 import { LandingFaqAndFooter } from '@/components/landing/LandingFaqAndFooter';
 
 export function LandingPage(): React.JSX.Element {
@@ -107,7 +108,7 @@ export function LandingPage(): React.JSX.Element {
   }, []);
 
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    setScrolled(e.currentTarget.scrollTop > 20);
+    setScrolled(e.currentTarget.scrollTop > 16);
   }, []);
 
   const showSignedInState = isLoaded && isSignedIn;
@@ -116,8 +117,9 @@ export function LandingPage(): React.JSX.Element {
     <div
       ref={scrollContainerRef}
       onScroll={handleScroll}
-      className="h-full min-h-0 overflow-y-auto overflow-x-hidden scroll-smooth bg-[#0B0B0D] text-tikwifi-black antialiased selection:bg-tikwifi-yellow selection:text-tikwifi-black"
+      className="h-full min-h-0 overflow-y-auto overflow-x-hidden scroll-smooth bg-[#08090A] text-[#F7F8F8] antialiased selection:bg-[#E86A1C] selection:text-white"
     >
+      {/* SECTION 1 — Navigation */}
       <LandingNavbar
         scrolled={scrolled}
         isSignedIn={showSignedInState}
@@ -127,6 +129,7 @@ export function LandingPage(): React.JSX.Element {
       />
 
       <main>
+        {/* SECTION 2 — Hero */}
         <LandingHero
           isSignedIn={showSignedInState}
           dashboardPath={dashboardPath}
@@ -135,6 +138,18 @@ export function LandingPage(): React.JSX.Element {
           plansLoading={loadingPlans}
           onNavigateSection={handleNavigateSection}
         />
+
+        {/* SECTION 3 — Grande Zone de Motion Design (16:9) */}
+        <LandingMotionShowcase />
+
+        {/* SECTION 4 — Présentation de la solution */}
+        <LandingSolutionSection />
+
+        {/* SECTION 5 — Comment ça fonctionne (6 étapes) */}
+        <LandingWorkflowSection />
+
+        {/* SECTION 6 — Fonctionnalités & Avantages + Catalogue en direct */}
+        <LandingCapabilitiesSection />
 
         <LandingPlansSection
           plans={plans}
@@ -147,12 +162,7 @@ export function LandingPage(): React.JSX.Element {
           onRetry={() => loadPublicCatalog(selectedZoneId)}
         />
 
-        <LandingHowItWorksSection />
-
-        <LandingPlatformSection />
-
-        <LandingSecuritySection />
-
+        {/* SECTION 7 — Conclusion, CTA fort & Footer minimaliste */}
         <LandingFaqAndFooter
           isSignedIn={showSignedInState}
           dashboardPath={dashboardPath}
@@ -164,4 +174,3 @@ export function LandingPage(): React.JSX.Element {
 }
 
 export default LandingPage;
-

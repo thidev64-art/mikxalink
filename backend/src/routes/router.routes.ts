@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { RouterController } from '../controllers/router.controller';
+import { RouterOnboardingController } from '../controllers/router-onboarding.controller';
 import { RouterService } from '../services/router.service';
+import { RouterOnboardingService } from '../services/router-onboarding.service';
+import { getDefaultRouterOnboardingService } from '../services/default-router-onboarding';
 import {
   FirestoreRouterRepository,
   FirestoreAuditLogRepository,
@@ -29,6 +32,10 @@ import {
 } from '../domain/schemas/infrastructure.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
 import {
+  startRouterOnboardingInputSchema,
+  routerOnboardingScriptQuerySchema,
+} from '../domain/schemas/onboarding.schema';
+import {
   IMikrotikClientFactory,
   getDefaultMikrotikClientFactory,
 } from '../network/mikrotik';
@@ -48,7 +55,8 @@ export function getDefaultMikrotikFactory(): IMikrotikClientFactory {
 export const createRouterRouter = (
   customService?: RouterService,
   customMikrotikFactory?: IMikrotikClientFactory,
-  customWalledGardenService?: MikrotikWalledGardenService
+  customWalledGardenService?: MikrotikWalledGardenService,
+  customOnboardingService?: RouterOnboardingService
 ): Router => {
   const router = Router();
 
@@ -74,6 +82,18 @@ export const createRouterRouter = (
     );
 
   const controller = new RouterController(routerService, getDefaultTicketUsageSyncService());
+  const onboardingController = new RouterOnboardingController(
+    customOnboardingService || getDefaultRouterOnboardingService()
+  );
+
+  // POST /api/v1/routers/onboarding (Démarrer l'onboarding automatique d'un nouveau routeur MikroTik)
+  router.post(
+    '/onboarding',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ body: startRouterOnboardingInputSchema }),
+    onboardingController.startOnboarding
+  );
 
   // GET /api/v1/routers (Liste paginée des routeurs - Super Admin & Admin)
   router.get(
@@ -82,6 +102,45 @@ export const createRouterRouter = (
     requireRole(['super_admin', 'admin']),
     validateRequest({ query: listRoutersQuerySchema }),
     controller.listRouters
+  );
+
+  // GET /api/v1/routers/:id/onboarding (État détaillé de la session d'onboarding - Super Admin & Admin)
+  router.get(
+    '/:id/onboarding',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    onboardingController.getOnboardingStatus
+  );
+
+  // POST /api/v1/routers/:id/onboarding/check (Vérification réelle tunnel + mTLS + API + rotation + auto-config)
+  router.post(
+    '/:id/onboarding/check',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    onboardingController.checkOnboarding
+  );
+
+  // POST /api/v1/routers/:id/onboarding/retry (Relancer le provisionnement VPS ou régénérer un script provisoire)
+  router.post(
+    '/:id/onboarding/retry',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({
+      params: idParamSchema,
+      body: routerOnboardingScriptQuerySchema,
+    }),
+    onboardingController.retryOnboarding
+  );
+
+  // GET /api/v1/routers/:id/onboarding/rollback-script (Script de désinstallation chirurgicale Miksalink)
+  router.get(
+    '/:id/onboarding/rollback-script',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    onboardingController.getRollbackScript
   );
 
   // GET /api/v1/routers/:id (Détail sécurisé d'un routeur - Super Admin & Admin)

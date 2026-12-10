@@ -13,5 +13,5 @@ export function Spinner({ size = 'md', className }: SpinnerProps) {
     lg: 'h-10 w-10',
   };
 
-  return <Loader2 className={cn('animate-spin text-brand-600', sizes[size], className)} />;
+  return <Loader2 className={cn('animate-spin text-brand-cobalt', sizes[size], className)} />;
 }

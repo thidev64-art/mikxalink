@@ -3,6 +3,8 @@ import { batchService, TicketBatchItem, BatchDiscrepancyRecord } from '@/service
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
+import { PageAlert } from '@/components/ui/PageAlert';
 import {
   WarningIcon,
   AlertCircleIcon,
@@ -180,7 +182,7 @@ export function VendorDiscrepanciesPage(): React.JSX.Element {
             setIsModalOpen(true);
           }}
           disabled={eligibleBatches.length === 0}
-          className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold shadow-sm flex items-center gap-2"
+          className="bg-brand-cobalt hover:bg-brand-cobalt-hover text-white font-semibold shadow-sm shadow-sm flex items-center gap-2"
         >
           <PlusIcon className="w-4 h-4" />
           Déclarer un Écart
@@ -188,33 +190,21 @@ export function VendorDiscrepanciesPage(): React.JSX.Element {
       </div>
 
       {successMessage && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-sm flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span>{successMessage}</span>
-          </div>
-          <button
-            onClick={() => setSuccessMessage(null)}
-            className="text-emerald-700 hover:text-emerald-950 text-xs font-bold"
-          >
-            Fermer
-          </button>
-        </div>
+        <PageAlert
+          variant="success"
+          message={successMessage}
+          onClose={() => setSuccessMessage(null)}
+        />
       )}
 
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircleIcon className="w-5 h-5 text-rose-600 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <button
-            onClick={() => fetchBatches()}
-            className="text-xs font-bold text-rose-700 hover:text-rose-950 underline shrink-0 ml-4 cursor-pointer"
-          >
-            Réessayer
-          </button>
-        </div>
+        <PageAlert
+          variant="error"
+          message={error}
+          onRetry={() => fetchBatches()}
+          retrying={loading}
+          onClose={() => setError(null)}
+        />
       )}
 
       {/* KPI Cards */}
@@ -319,7 +309,7 @@ export function VendorDiscrepanciesPage(): React.JSX.Element {
                     <td className="py-3 px-4">
                       <div className="text-xs font-medium text-slate-900">{d.reason}</div>
                       {(d.reviewNotes || d.decisionNotes) && (
-                        <div className="text-[11px] text-blue-800 bg-blue-50/80 p-1.5 rounded-lg border border-blue-100 font-medium mt-1">
+                        <div className="text-[11px] text-[#C2550E] bg-[#FFF4EB] p-1.5 rounded-lg border border-[#FBC9A2] font-medium mt-1">
                           Observation Admin : {d.reviewNotes || d.decisionNotes}
                         </div>
                       )}
@@ -332,7 +322,7 @@ export function VendorDiscrepanciesPage(): React.JSX.Element {
                         <Badge variant="yellow" size="sm">En attente</Badge>
                       )}
                       {d.status === 'in_review' && (
-                        <Badge variant="outline" size="sm" className="text-blue-800 bg-blue-50 border-blue-200">
+                        <Badge variant="outline" size="sm" className="text-[#C2550E] bg-[#FFF4EB] border-[#FBC9A2]">
                           En cours
                         </Badge>
                       )}
@@ -353,153 +343,147 @@ export function VendorDiscrepanciesPage(): React.JSX.Element {
         )}
       </Card>
 
-      {/* Modal Déclarer un Écart */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-xl overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-yellow-400 text-slate-950 flex items-center justify-center font-bold">
-                  <WarningIcon className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Déclarer un Écart d'Inventaire</h3>
-                  <p className="text-xs text-slate-500">Signalement officiel pour réconciliation</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-lg hover:bg-slate-200 flex items-center justify-center text-slate-400 hover:text-slate-700"
-              >
-                ✕
-              </button>
+      {/* Modal unifiée Déclarer un Écart */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => !submitting && setIsModalOpen(false)}
+        size="md"
+        title="Déclarer un Écart d'Inventaire"
+        description="Signalement officiel transmis à l'administration pour réconciliation."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              pill
+              onClick={() => setIsModalOpen(false)}
+              disabled={submitting}
+            >
+              Annuler
+            </Button>
+            <Button
+              type="submit"
+              form="vendor-discrepancy-form"
+              variant="primary"
+              size="sm"
+              pill
+              loading={submitting}
+              disabled={submitting}
+            >
+              {submitting ? 'Enregistrement...' : 'Valider la Déclaration'}
+            </Button>
+          </>
+        }
+      >
+        <form id="vendor-discrepancy-form" onSubmit={handleSubmit} className="space-y-4">
+          {formError && (
+            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-[14px] text-rose-800 text-xs font-medium flex items-center gap-2">
+              <WarningIcon className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{formError}</span>
             </div>
+          )}
 
-            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
-              {formError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs">
-                  {formError}
-                </div>
-              )}
-
-              {/* Sélection du lot */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Lot concerné *
-                </label>
-                <select
-                  value={selectedBatchId}
-                  onChange={(e) => setSelectedBatchId(e.target.value)}
-                  className="w-full text-xs rounded-xl border border-slate-200 py-2.5 px-3 focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
-                  required
-                >
-                  {eligibleBatches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.batchNumber} — {b.planName || 'Forfait'} (Solde dû : {(b.dueAmountXOF ?? 0).toLocaleString('fr-FR')} FCFA)
-                    </option>
-                  ))}
-                </select>
-                {selectedBatch && (
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Solde restant dû sur ce lot : <strong className="text-slate-900 font-mono">{(selectedBatch.dueAmountXOF ?? 0).toLocaleString('fr-FR')} FCFA</strong>.
-                  </p>
-                )}
-              </div>
-
-              {/* Montant de l'écart */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Montant de l'écart (FCFA) *
-                </label>
-                <div className="relative">
-                  <CoinsIcon className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={amountXOF || ''}
-                    onChange={(e) => setAmountXOF(parseInt(e.target.value, 10) || 0)}
-                    placeholder="Ex: 500"
-                    className="w-full text-xs rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 focus:outline-none focus:ring-2 focus:ring-yellow-400 font-mono font-bold"
-                    required
-                  />
-                </div>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Correspond à la valeur faciale des tickets perdus/abîmés ou au déficit d'espèces constaté.
-                </p>
-              </div>
-
-              {/* Motif */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Motif de l'écart *
-                </label>
-                <select
-                  value={reasonCategory}
-                  onChange={(e) => setReasonCategory(e.target.value)}
-                  className="w-full text-xs rounded-xl border border-slate-200 py-2.5 px-3 focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white"
-                >
-                  <option value="damaged_ticket">Ticket(s) abîmé(s) ou illisible(s)</option>
-                  <option value="lost_ticket">Ticket(s) physique(s) égaré(s)</option>
-                  <option value="cash_difference">Différence de caisse lors de l'encaissement</option>
-                  <option value="theft_loss">Perte matérielle / vol constaté</option>
-                  <option value="other">Autre motif personnalisé</option>
-                </select>
-              </div>
-
-              {reasonCategory === 'other' && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Précisez le motif *
-                  </label>
-                  <input
-                    type="text"
-                    value={customReason}
-                    onChange={(e) => setCustomReason(e.target.value)}
-                    placeholder="Ex: Erreur de saisie lors du retour"
-                    className="w-full text-xs rounded-xl border border-slate-200 py-2.5 px-3 focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                    required
-                  />
-                </div>
-              )}
-
-              {/* Justification / Détails */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Détails complémentaires (optionnel)
-                </label>
-                <textarea
-                  value={justification}
-                  onChange={(e) => setJustification(e.target.value)}
-                  rows={2}
-                  placeholder="Numéros de série des tickets concernés, circonstances..."
-                  className="w-full text-xs rounded-xl border border-slate-200 p-2.5 focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setIsModalOpen(false)}
-                  disabled={submitting}
-                >
-                  Annuler
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={submitting}
-                  className="bg-yellow-400 hover:bg-yellow-500 text-slate-950 font-bold"
-                >
-                  {submitting ? 'Enregistrement...' : 'Valider la Déclaration'}
-                </Button>
-              </div>
-            </form>
+          {/* Sélection du lot */}
+          <div className="space-y-1.5">
+            <label className="block text-[12.5px] font-semibold text-[#171717]">
+              Lot concerné <span className="text-[#F07824] font-bold">*</span>
+            </label>
+            <select
+              value={selectedBatchId}
+              onChange={(e) => setSelectedBatchId(e.target.value)}
+              className="w-full text-[13px] rounded-[14px] border border-[#E8EAED] bg-[#F7F8FA] py-2.5 px-3.5 text-[#171717] focus:bg-white focus:outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#171717]/10 transition-all"
+              required
+            >
+              {eligibleBatches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.batchNumber} — {b.planName || 'Forfait'} (Solde dû : {(b.dueAmountXOF ?? 0).toLocaleString('fr-FR')} FCFA)
+                </option>
+              ))}
+            </select>
+            {selectedBatch && (
+              <p className="text-[11.5px] text-[#6B7280]">
+                Solde restant dû sur ce lot :{' '}
+                <strong className="text-[#171717] font-mono">
+                  {(selectedBatch.dueAmountXOF ?? 0).toLocaleString('fr-FR')} FCFA
+                </strong>
+                .
+              </p>
+            )}
           </div>
-        </div>
-      )}
+
+          {/* Montant de l'écart */}
+          <div className="space-y-1.5">
+            <label className="block text-[12.5px] font-semibold text-[#171717]">
+              Montant de l&apos;écart (FCFA) <span className="text-[#F07824] font-bold">*</span>
+            </label>
+            <div className="relative">
+              <CoinsIcon className="w-4 h-4 absolute left-3.5 top-3 text-[#9CA3AF]" />
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={amountXOF || ''}
+                onChange={(e) => setAmountXOF(parseInt(e.target.value, 10) || 0)}
+                placeholder="Ex: 500"
+                className="w-full text-[13.5px] rounded-[14px] border border-[#E8EAED] bg-[#F7F8FA] py-2.5 pl-10 pr-3.5 text-[#171717] focus:bg-white focus:outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#171717]/10 font-mono font-bold transition-all"
+                required
+              />
+            </div>
+            <p className="text-[11.5px] text-[#6B7280]">
+              Correspond à la valeur faciale des tickets perdus/abîmés ou au déficit d&apos;espèces constaté.
+            </p>
+          </div>
+
+          {/* Motif */}
+          <div className="space-y-1.5">
+            <label className="block text-[12.5px] font-semibold text-[#171717]">
+              Motif de l&apos;écart <span className="text-[#F07824] font-bold">*</span>
+            </label>
+            <select
+              value={reasonCategory}
+              onChange={(e) => setReasonCategory(e.target.value)}
+              className="w-full text-[13px] rounded-[14px] border border-[#E8EAED] bg-[#F7F8FA] py-2.5 px-3.5 text-[#171717] focus:bg-white focus:outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#171717]/10 transition-all"
+            >
+              <option value="damaged_ticket">Ticket(s) abîmé(s) ou illisible(s)</option>
+              <option value="lost_ticket">Ticket(s) physique(s) égaré(s)</option>
+              <option value="cash_difference">Différence de caisse lors de l&apos;encaissement</option>
+              <option value="theft_loss">Perte matérielle / vol constaté</option>
+              <option value="other">Autre motif personnalisé</option>
+            </select>
+          </div>
+
+          {reasonCategory === 'other' && (
+            <div className="space-y-1.5">
+              <label className="block text-[12.5px] font-semibold text-[#171717]">
+                Précisez le motif <span className="text-[#F07824] font-bold">*</span>
+              </label>
+              <input
+                type="text"
+                value={customReason}
+                onChange={(e) => setCustomReason(e.target.value)}
+                placeholder="Ex: Erreur de saisie lors du retour"
+                className="w-full text-[13px] rounded-[14px] border border-[#E8EAED] bg-[#F7F8FA] py-2.5 px-3.5 text-[#171717] focus:bg-white focus:outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#171717]/10 transition-all"
+                required
+              />
+            </div>
+          )}
+
+          {/* Justification / Détails */}
+          <div className="space-y-1.5">
+            <label className="block text-[12.5px] font-semibold text-[#171717]">
+              Détails complémentaires (optionnel)
+            </label>
+            <textarea
+              value={justification}
+              onChange={(e) => setJustification(e.target.value)}
+              rows={2}
+              placeholder="Numéros de série des tickets concernés, circonstances..."
+              className="w-full text-[13px] rounded-[14px] border border-[#E8EAED] bg-[#F7F8FA] p-3 text-[#171717] placeholder:text-[#9CA3AF] focus:bg-white focus:outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#171717]/10 transition-all"
+            />
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
