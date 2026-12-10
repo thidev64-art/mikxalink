@@ -48,7 +48,7 @@ import {
   classifyHotspotFile,
   getMaxAllowedSizeForHotspotFile,
 } from './hotspot-file.utils';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError';
+import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError';
 
 export interface RouterOSRawSentence {
   replyType: '!re' | '!done' | '!trap' | '!fatal';
@@ -208,7 +208,10 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         err instanceof MikrotikTimeoutError ||
         err instanceof MikrotikCommandRejectedError ||
         err instanceof MikrotikInvalidResponseError ||
-        err instanceof MikrotikUnsupportedVersionError
+        err instanceof MikrotikUnsupportedVersionError ||
+        // Erreurs métier déjà explicites (fichier introuvable, consigne à l'utilisateur…) : ne pas les
+        // déguiser en « Impossible de joindre le routeur », le routeur a bien répondu.
+        err instanceof AppError
       ) {
         throw err;
       }
@@ -993,6 +996,40 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
     });
   }
 
+  /**
+   * Message destiné à l'administrateur (non technique) quand le relais ne peut pas transférer un fichier.
+   * - Routeur qui refuse le transfert (FTP désactivé/filtré ou droit manquant) : consigne Winbox prête à coller.
+   *   Un routeur déjà installé ne peut pas réémettre son script d'installation, d'où les commandes directes.
+   * - Autre cause (liaison lente ou coupée) : simple invitation à réessayer.
+   */
+  private buildRelayFileTransferUserError(
+    relativePath: string,
+    relayError: string,
+    direction: 'read' | 'write'
+  ): BadRequestError {
+    const action = direction === 'read' ? 'récupérer' : 'envoyer';
+    const isPermissionIssue =
+      /FILE_AUTH_FAILED|Authentification FTP|Service FTP désactivé ou filtré|Transfert de fichier refusé/i.test(
+        relayError
+      );
+    if (!isPermissionIssue) {
+      return new BadRequestError(
+        `Impossible de ${action} le fichier « ${relativePath} » : la liaison avec le routeur est lente ou a été interrompue. Réessayez dans quelques instants.`
+      );
+    }
+    const routerTag = (this.config.routerId || '').replace(/[^A-Za-z0-9_-]/g, '');
+    const commands = [
+      '/user group set miksalink-service policy=api,read,write,password,ftp',
+      '/ip service set ftp disabled=no address=10.200.0.1/32',
+      `/ip firewall filter add chain=input in-interface=miksalink-sstp src-address=10.200.0.1 protocol=tcp action=accept place-before=[:pick [/ip firewall filter find] 0] comment="miksalink:managed:${routerTag}:api-ftp-allow"`,
+    ];
+    return new BadRequestError(
+      `Ce routeur n'autorise pas encore Mikxalink à ${action} les fichiers du portail (« ${relativePath} »). ` +
+        `Pour l'activer une fois pour toutes : ouvrez Winbox sur ce routeur, cliquez sur « New Terminal », collez les 3 lignes ci-dessous puis réessayez.\n` +
+        commands.join('\n')
+    );
+  }
+
   private isDirectFtpAllowed(): boolean {
     if (this.config.ftpPort === -1) return false;
     // En mode mTLS-relay ou gateway, toute ouverture TCP directe vers l'IP privée du routeur (port 21 / PASV) est strictement interdite
@@ -1105,9 +1142,10 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         (!contentBuffer || contentBuffer.length < expectedSizeBytes) &&
         expectedSizeBytes > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES
       ) {
-        const transportLimitationDetail = relayFileError
-          ? `le transfert FTP relayé dans le tunnel a échoué (${relayFileError}) — vérifiez que le service FTP du routeur est actif et que le groupe miksalink-service possède le droit « ftp »`
-          : this.config.connectionMode === 'mtls-relay'
+        if (relayFileError) {
+          throw this.buildRelayFileTransferUserError(resolved.relativePath, relayFileError, 'read');
+        }
+        const transportLimitationDetail = this.config.connectionMode === 'mtls-relay'
             ? 'le transfert FTP (port 21 / PASV) n\'est pas encore relayé à travers le tunnel SSTP/mTLS et aucun accès TCP direct n\'est autorisé'
             : this.config.connectionMode === 'gateway'
               ? 'le transfert FTP (port 21 / PASV) n\'est pas supporté via l\'agent passerelle et aucun accès TCP direct n\'est autorisé'
@@ -1230,9 +1268,17 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       }
 
       // 2. Repli contrôlé via API binaire RouterOS (/file/set ou /file/add sur v7)
-      const ftpUnavailableReason = relayWriteError
-        ? `le transfert FTP relayé dans le tunnel a échoué (${relayWriteError}) — vérifiez que le service FTP du routeur est actif et que le groupe miksalink-service possède le droit « ftp »`
-        : this.config.connectionMode === 'mtls-relay'
+      // Si le relais a échoué et que l'API seule ne peut pas prendre le relais (binaire ou > 4095 octets en v6),
+      // l'utilisateur reçoit une consigne claire plutôt qu'un détail technique.
+      if (
+        relayWriteError &&
+        (classified.isBinary ||
+          (this.config.expectedRosVersion === 'v6' &&
+            contentBuffer.length > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES))
+      ) {
+        throw this.buildRelayFileTransferUserError(resolved.relativePath, relayWriteError, 'write');
+      }
+      const ftpUnavailableReason = this.config.connectionMode === 'mtls-relay'
           ? 'le transfert FTP (port 21 / PASV) n\'est pas encore pris en charge par le relais mTLS (port 8728 uniquement) et le TCP direct est interdit'
           : this.config.connectionMode === 'gateway'
             ? 'le transfert FTP (port 21 / PASV) n\'est pas pris en charge par l\'agent passerelle et le TCP direct est interdit'

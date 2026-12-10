@@ -941,7 +941,7 @@ export function AdminCaptivePortalExplorerPage(): React.JSX.Element {
                       </div>
 
                       {b.errorMessage && (
-                        <p className="mt-1.5 text-[11px] text-red-600 font-medium">
+                        <p className="mt-1.5 text-[11px] text-red-600 font-medium whitespace-pre-line break-words">
                           Erreur : {b.errorMessage}
                         </p>
                       )}

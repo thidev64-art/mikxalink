@@ -250,14 +250,45 @@ describe('Adaptateur RouterOS en mode relais mTLS — fichiers du portail > 4095
     expect(file.contentBuffer.equals(big)).toBe(true);
   });
 
-  it('explique l’échec du relais (FTP désactivé ou droit manquant) au lieu d’un message générique', async () => {
+  it('donne à l’administrateur une consigne Winbox prête à coller quand le routeur refuse le transfert', async () => {
+    const err = await adapter(
+      fakeTransport(async () => {
+        throw new Error('Transfert de fichier via le relais impossible (FILE_TRANSFER_FAILED) : Service FTP désactivé ou filtré sur le routeur (10.200.1.20:21)');
+      })
+    )
+      .readHotspotFile('css/portal.css', { hotspotDirectory: 'hotspot' })
+      .catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    const msg = (err as Error).message;
+    // Pas de jargon ni de faux diagnostic réseau
+    expect(msg).not.toMatch(/Impossible de joindre|PASV|4095|relais|mTLS/);
+    expect(msg).toContain('Ce routeur n\'autorise pas encore Mikxalink à récupérer les fichiers du portail');
+    expect(msg).toContain('« New Terminal »');
+    expect(msg).toContain('\n/user group set miksalink-service policy=api,read,write,password,ftp');
+    expect(msg).toContain('\n/ip service set ftp disabled=no address=10.200.0.1/32');
+    expect(msg).toContain(`comment="miksalink:managed:${ROUTER_ID}:api-ftp-allow"`);
+  });
+
+  it('invite simplement à réessayer quand la liaison a été interrompue', async () => {
     await expect(
       adapter(
         fakeTransport(async () => {
-          throw new Error('Service FTP désactivé ou filtré sur le routeur (10.200.1.20:21)');
+          throw new Error('Délai dépassé lors du transfert de fichier via le relais mTLS');
         })
       ).readHotspotFile('css/portal.css', { hotspotDirectory: 'hotspot' })
-    ).rejects.toThrow(/FTP relayé dans le tunnel a échoué.*droit « ftp »/);
+    ).rejects.toThrow(/liaison avec le routeur est lente ou a été interrompue\. Réessayez/);
+  });
+
+  it('donne la même consigne à l’envoi d’un fichier binaire refusé par le routeur', async () => {
+    const t = fakeTransport(async () => big);
+    t.writeFileViaRelay = async () => {
+      throw new MikrotikAuthenticationError('Transfert de fichier refusé par le routeur : Authentification FTP refusée');
+    };
+    await expect(
+      adapter(t).writeHotspotFile('img/logo.png', Buffer.from([0x89, 0x50, 0x4e, 0x47]), {
+        hotspotDirectory: 'hotspot',
+      })
+    ).rejects.toThrow(/n'autorise pas encore Mikxalink à envoyer les fichiers du portail[\s\S]*policy=api,read,write,password,ftp/);
   });
 });
 

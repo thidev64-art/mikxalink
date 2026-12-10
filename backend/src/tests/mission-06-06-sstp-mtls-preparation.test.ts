@@ -871,7 +871,8 @@ describe('MISSION 06.06 — Préparation technique SSTP + Relais mTLS + Raccorde
         actorId: 'admin-1',
         actorRole: 'super_admin',
       })
-    ).rejects.toThrow(/FTP.*SSTP\/mTLS|4095/);
+      // Le relais tente le FTP dans le tunnel ; le routeur de test n'a pas de FTP -> consigne claire
+    ).rejects.toThrow(/n'autorise pas encore Mikxalink à récupérer les fichiers du portail/);
     expect(directFactoryInvoked).toBe(false);
 
     // E. Vérifie statiquement que les 5 routes métier n'instancient plus RouterOSBinaryClientFactory directement

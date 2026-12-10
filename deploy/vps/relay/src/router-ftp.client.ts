@@ -62,6 +62,19 @@ class FtpControlChannel {
 
   constructor(target: Required<Pick<RouterFtpTarget, 'host' | 'port'>>) {
     this.socket = net.createConnection({ host: target.host, port: target.port });
+    // L'API du même routeur répond déjà : un port 21 muet signifie un service FTP désactivé
+    // ou filtré par le pare-feu, pas une liaison lente. On le signale vite et clairement.
+    const connectTimer = setTimeout(() => {
+      this.fail(
+        new RouterFtpError(
+          `Service FTP désactivé ou filtré sur le routeur (${target.host}:${target.port}) : aucune réponse`,
+          'FTP_UNREACHABLE'
+        )
+      );
+      this.socket.destroy();
+    }, 15_000);
+    this.socket.once('connect', () => clearTimeout(connectTimer));
+    this.socket.once('close', () => clearTimeout(connectTimer));
     this.socket.on('data', (chunk) => this.onData(chunk));
     this.socket.on('error', (err: NodeJS.ErrnoException) => {
       this.fail(
