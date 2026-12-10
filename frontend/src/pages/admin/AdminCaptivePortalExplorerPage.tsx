@@ -916,14 +916,18 @@ export function AdminCaptivePortalExplorerPage(): React.JSX.Element {
                               ? 'bg-emerald-100 text-emerald-800'
                               : b.status === 'completed_with_warnings'
                                 ? 'bg-amber-100 text-amber-900'
-                                : 'bg-red-100 text-red-800'
+                                : b.status === 'in_progress'
+                                  ? 'bg-sky-100 text-sky-800'
+                                  : 'bg-red-100 text-red-800'
                           }`}
                         >
                           {b.status === 'completed'
                             ? 'Complet & Intègre'
                             : b.status === 'completed_with_warnings'
                               ? 'Complet (avec limites API v6)'
-                              : 'Échoué / Annulé'}
+                              : b.status === 'in_progress'
+                                ? 'En cours…'
+                                : 'Échoué / Annulé'}
                         </span>
                       </div>
 

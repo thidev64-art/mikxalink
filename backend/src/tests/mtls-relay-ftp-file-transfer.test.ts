@@ -292,6 +292,66 @@ describe('Adaptateur RouterOS en mode relais mTLS — fichiers du portail > 4095
   });
 });
 
+describe('Récupération du portail — une seule session routeur pour tous les fichiers', () => {
+  it('ne ferme la session qu’une fois et rouvre automatiquement après une coupure', async () => {
+    let closes = 0;
+    let liveSession = false;
+    let opens = 0;
+    let failNext = false;
+    const t: IRouterOSBinaryTransport = {
+      connectAndAuthenticate: async () => {
+        if (!liveSession) {
+          liveSession = true;
+          opens++;
+        }
+      },
+      close: async () => {
+        closes++;
+        liveSession = false;
+      },
+      executeCommand: async (): Promise<RouterOSRawSentence[]> => {
+        if (failNext) {
+          failNext = false;
+          throw new (await import('../network/mikrotik/mikrotik.errors')).MikrotikUnreachableError('coupure');
+        }
+        return [
+          { replyType: '!re', attributes: { '.id': '*A', name: 'hotspot/a.html', type: '.html file', size: '3', contents: 'abc' } },
+          { replyType: '!done', attributes: {} },
+        ];
+      },
+    };
+    const a = new RouterOSBinaryClientAdapter(
+      {
+        routerId: ROUTER_ID,
+        host: '10.200.1.20',
+        port: 8728,
+        username: CREDS.username,
+        password: CREDS.password,
+        expectedRosVersion: 'v6',
+        connectionMode: 'mtls-relay',
+      },
+      t
+    );
+
+    await a.withSharedSession(async () => {
+      for (let i = 0; i < 5; i++) {
+        await a.readHotspotFile('a.html', { hotspotDirectory: 'hotspot' });
+      }
+      failNext = true;
+      await expect(a.readHotspotFile('a.html', { hotspotDirectory: 'hotspot' })).rejects.toThrow(/coupure/);
+      await a.readHotspotFile('a.html', { hotspotDirectory: 'hotspot' });
+    });
+
+    // 1 session pour les 5 premiers fichiers, 1 nouvelle après la coupure ; fermetures : coupure + fin
+    expect(opens).toBe(2);
+    expect(closes).toBe(2);
+
+    // Hors session partagée : comportement historique (une session par appel)
+    await a.readHotspotFile('a.html', { hotspotDirectory: 'hotspot' });
+    expect(closes).toBe(3);
+  });
+});
+
 describe('Script d’installation — transfert de fichiers par FTP réservé au VPS', () => {
   it('donne le droit ftp au groupe restreint et n’ouvre FTP qu’au VPS via le tunnel', () => {
     const bundle = buildRouterBootstrapScripts({

@@ -375,6 +375,8 @@ export interface IMikrotikClient {
   getLiveMonitoringOverview(): Promise<MikrotikLiveMonitoringOverview>;
   getHotspotDirectoryInfo(): Promise<MikrotikHotspotDirectoryInfo>;
   listHotspotFiles(hotspotDirectory?: string): Promise<MikrotikHotspotFileEntry[]>;
+  /** Exécute plusieurs opérations dans une seule session routeur (optionnel). */
+  withSharedSession?<T>(fn: () => Promise<T>): Promise<T>;
   readHotspotFile(
     filePath: string,
     options?: { hotspotDirectory?: string; maxSizeBytes?: number }

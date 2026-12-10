@@ -714,166 +714,173 @@ export class CaptivePortalFileService {
     const nextVersion = maxVersion + 1;
     const backupId = generateEntityId('CPB');
 
-    let createdBackup: HotspotPortalBackupEntity | null = null;
+    // Assigné dans la session partagée : type explicite pour que le catch le voie
+    let createdBackup = null as HotspotPortalBackupEntity | null;
+
+    // Une seule session routeur pour toute la récupération (sinon une reconnexion complète par fichier)
+    const runInSharedSession = <T>(fn: () => Promise<T>): Promise<T> =>
+      client.withSharedSession ? client.withSharedSession(fn) : fn();
 
     try {
-      const connInfo = await client.testConnection();
-      const dirInfo = await client.getHotspotDirectoryInfo();
+      return await runInSharedSession(async () => {
+        const connInfo = await client.testConnection();
+        const dirInfo = await client.getHotspotDirectoryInfo();
 
-      if (!dirInfo.exists) {
-        throw new NotFoundError(
-          `Le répertoire Hotspot configuré ("${dirInfo.hotspotDirectory}") est introuvable sur le routeur "${router.name}"`
+        if (!dirInfo.exists) {
+          throw new NotFoundError(
+            `Le répertoire Hotspot configuré ("${dirInfo.hotspotDirectory}") est introuvable sur le routeur "${router.name}"`
+          );
+        }
+
+        const entries = await client.listHotspotFiles(dirInfo.hotspotDirectory);
+        const allowedFiles = entries.filter((e) => e.type === 'file' && e.isAllowedResource);
+
+        const storageDir = this.fileStorage.getBackupVersionDir(
+          router.id,
+          nextVersion,
+          backupId
         );
-      }
 
-      const entries = await client.listHotspotFiles(dirInfo.hotspotDirectory);
-      const allowedFiles = entries.filter((e) => e.type === 'file' && e.isAllowedResource);
+        createdBackup = await this.backupRepo.create(
+          {
+            routerId: router.id,
+            routerName: router.name,
+            routerIdentity: connInfo.identity || null,
+            rosVersion: connInfo.rosMajorVersion,
+            zoneId: effectiveZoneId,
+            hotspotDirectory: dirInfo.hotspotDirectory,
+            serverProfileName: dirInfo.serverProfileName,
+            version: nextVersion,
+            status: 'in_progress',
+            triggerReason: options?.triggerReason || 'manual_retrieve',
+            totalFilesDiscovered: allowedFiles.length,
+            filesSavedCount: 0,
+            filesSkippedCount: 0,
+            filesFailedCount: 0,
+            totalBytesSaved: 0,
+            hasMainLoginFile: false,
+            storagePath: storageDir,
+            files: [],
+            warnings: [],
+            errorMessage: null,
+            retrievedByUserId: context.actorId,
+            retrievedAt: new Date(),
+          },
+          backupId
+        );
 
-      const storageDir = this.fileStorage.getBackupVersionDir(
-        router.id,
-        nextVersion,
-        backupId
-      );
+        const savedFileRecords: HotspotBackupFileRecord[] = [];
+        const warnings: string[] = [];
+        let filesSavedCount = 0;
+        let filesSkippedCount = 0;
+        let totalBytesSaved = 0;
+        let hasMainLoginFile = false;
 
-      createdBackup = await this.backupRepo.create(
-        {
-          routerId: router.id,
-          routerName: router.name,
-          routerIdentity: connInfo.identity || null,
-          rosVersion: connInfo.rosMajorVersion,
-          zoneId: effectiveZoneId,
-          hotspotDirectory: dirInfo.hotspotDirectory,
-          serverProfileName: dirInfo.serverProfileName,
-          version: nextVersion,
-          status: 'in_progress',
-          triggerReason: options?.triggerReason || 'manual_retrieve',
-          totalFilesDiscovered: allowedFiles.length,
-          filesSavedCount: 0,
-          filesSkippedCount: 0,
-          filesFailedCount: 0,
-          totalBytesSaved: 0,
-          hasMainLoginFile: false,
-          storagePath: storageDir,
-          files: [],
-          warnings: [],
-          errorMessage: null,
-          retrievedByUserId: context.actorId,
-          retrievedAt: new Date(),
-        },
-        backupId
-      );
+        for (const fileEntry of allowedFiles) {
+          if (!fileEntry.apiRetrievable) {
+            filesSkippedCount++;
+            const reason =
+              fileEntry.apiLimitationReason ||
+              'Fichier dépassant la limite de taille de récupération directe par API RouterOS';
+            warnings.push(`${fileEntry.relativePath}: ${reason}`);
+            savedFileRecords.push({
+              relativePath: fileEntry.relativePath,
+              originalRouterPath: fileEntry.name,
+              baseName: fileEntry.baseName,
+              category: fileEntry.category,
+              mimeType: fileEntry.mimeType,
+              sizeBytes: fileEntry.sizeBytes,
+              sha256: null,
+              isMainLoginFile: fileEntry.isMainLoginFile,
+              storageRelativePath: null,
+              status: 'skipped_api_limit',
+              errorMessage: reason,
+            });
+            continue;
+          }
 
-      const savedFileRecords: HotspotBackupFileRecord[] = [];
-      const warnings: string[] = [];
-      let filesSavedCount = 0;
-      let filesSkippedCount = 0;
-      let totalBytesSaved = 0;
-      let hasMainLoginFile = false;
+          const fileContent = await client.readHotspotFile(fileEntry.relativePath, {
+            hotspotDirectory: dirInfo.hotspotDirectory,
+          });
 
-      for (const fileEntry of allowedFiles) {
-        if (!fileEntry.apiRetrievable) {
-          filesSkippedCount++;
-          const reason =
-            fileEntry.apiLimitationReason ||
-            'Fichier dépassant la limite de taille de récupération directe par API RouterOS';
-          warnings.push(`${fileEntry.relativePath}: ${reason}`);
+          // Double contrôle d'intégrité entre l'entrée listée et le buffer transféré
+          if (fileContent.contentBuffer.length !== fileEntry.sizeBytes) {
+            throw new MikrotikInvalidResponseError(
+              `Échec d'intégrité sur "${fileEntry.relativePath}" : ${fileContent.contentBuffer.length} octets transférés au lieu de ${fileEntry.sizeBytes} octets`
+            );
+          }
+
+          const storageRelPath = await this.fileStorage.saveBackupFile(
+            router.id,
+            nextVersion,
+            backupId,
+            fileEntry.relativePath,
+            fileContent.contentBuffer,
+            fileContent.sha256
+          );
+
+          filesSavedCount++;
+          totalBytesSaved += fileContent.sizeBytes;
+          if (fileEntry.isMainLoginFile) {
+            hasMainLoginFile = true;
+          }
+
           savedFileRecords.push({
             relativePath: fileEntry.relativePath,
             originalRouterPath: fileEntry.name,
             baseName: fileEntry.baseName,
             category: fileEntry.category,
             mimeType: fileEntry.mimeType,
-            sizeBytes: fileEntry.sizeBytes,
-            sha256: null,
+            sizeBytes: fileContent.sizeBytes,
+            sha256: fileContent.sha256,
             isMainLoginFile: fileEntry.isMainLoginFile,
-            storageRelativePath: null,
-            status: 'skipped_api_limit',
-            errorMessage: reason,
+            storageRelativePath: storageRelPath,
+            status: 'saved',
+            errorMessage: null,
           });
-          continue;
         }
 
-        const fileContent = await client.readHotspotFile(fileEntry.relativePath, {
-          hotspotDirectory: dirInfo.hotspotDirectory,
-        });
+        const finalStatus =
+          filesSkippedCount > 0 ? 'completed_with_warnings' : 'completed';
 
-        // Double contrôle d'intégrité entre l'entrée listée et le buffer transféré
-        if (fileContent.contentBuffer.length !== fileEntry.sizeBytes) {
-          throw new MikrotikInvalidResponseError(
-            `Échec d'intégrité sur "${fileEntry.relativePath}" : ${fileContent.contentBuffer.length} octets transférés au lieu de ${fileEntry.sizeBytes} octets`
-          );
-        }
-
-        const storageRelPath = await this.fileStorage.saveBackupFile(
-          router.id,
-          nextVersion,
-          backupId,
-          fileEntry.relativePath,
-          fileContent.contentBuffer,
-          fileContent.sha256
-        );
-
-        filesSavedCount++;
-        totalBytesSaved += fileContent.sizeBytes;
-        if (fileEntry.isMainLoginFile) {
-          hasMainLoginFile = true;
-        }
-
-        savedFileRecords.push({
-          relativePath: fileEntry.relativePath,
-          originalRouterPath: fileEntry.name,
-          baseName: fileEntry.baseName,
-          category: fileEntry.category,
-          mimeType: fileEntry.mimeType,
-          sizeBytes: fileContent.sizeBytes,
-          sha256: fileContent.sha256,
-          isMainLoginFile: fileEntry.isMainLoginFile,
-          storageRelativePath: storageRelPath,
-          status: 'saved',
+        const finalizedBackup = await this.backupRepo.update(backupId, {
+          status: finalStatus,
+          filesSavedCount,
+          filesSkippedCount,
+          filesFailedCount: 0,
+          totalBytesSaved,
+          hasMainLoginFile,
+          files: savedFileRecords,
+          warnings,
           errorMessage: null,
         });
-      }
 
-      const finalStatus =
-        filesSkippedCount > 0 ? 'completed_with_warnings' : 'completed';
-
-      const finalizedBackup = await this.backupRepo.update(backupId, {
-        status: finalStatus,
-        filesSavedCount,
-        filesSkippedCount,
-        filesFailedCount: 0,
-        totalBytesSaved,
-        hasMainLoginFile,
-        files: savedFileRecords,
-        warnings,
-        errorMessage: null,
-      });
-
-      await this.auditLogRepo.createLog({
-        action: 'captive_portal.retrieve',
-        actorId: context.actorId,
-        actorRole: context.actorRole,
-        targetEntity: 'hotspot_portal_backups',
-        targetId: finalizedBackup.id,
-        changes: {
-          after: {
-            backupId: finalizedBackup.id,
-            routerId: router.id,
-            zoneId: effectiveZoneId,
-            hotspotDirectory: dirInfo.hotspotDirectory,
-            version: nextVersion,
-            status: finalStatus,
-            filesSavedCount,
-            filesSkippedCount,
-            totalBytesSaved,
-            hasMainLoginFile,
+        await this.auditLogRepo.createLog({
+          action: 'captive_portal.retrieve',
+          actorId: context.actorId,
+          actorRole: context.actorRole,
+          targetEntity: 'hotspot_portal_backups',
+          targetId: finalizedBackup.id,
+          changes: {
+            after: {
+              backupId: finalizedBackup.id,
+              routerId: router.id,
+              zoneId: effectiveZoneId,
+              hotspotDirectory: dirInfo.hotspotDirectory,
+              version: nextVersion,
+              status: finalStatus,
+              filesSavedCount,
+              filesSkippedCount,
+              totalBytesSaved,
+              hasMainLoginFile,
+            },
           },
-        },
-        ipAddress: context.ipAddress ?? null,
-        userAgent: context.userAgent ?? null,
-      });
+          ipAddress: context.ipAddress ?? null,
+          userAgent: context.userAgent ?? null,
+        });
 
-      return finalizedBackup;
+        return finalizedBackup;
+      });
     } catch (err: any) {
       const safeMsg = this.sanitizeError(err, router, decryptedCredentials);
 

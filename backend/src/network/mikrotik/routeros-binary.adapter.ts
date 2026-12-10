@@ -196,12 +196,51 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
     return this.transport;
   }
 
+  /** Vrai pendant withSharedSession : les appels réutilisent la même session au lieu d'en rouvrir une. */
+  private sharedSessionActive = false;
+
+  /**
+   * Exécute plusieurs opérations dans UNE seule session RouterOS (une connexion, une authentification).
+   * Indispensable à travers le tunnel : chaque session coûte plusieurs allers-retours (≈ 400 ms chacun
+   * via Starlink), soit 8 min 30 pour récupérer 77 fichiers avec une session par fichier.
+   * Si la liaison tombe en cours de route, l'appel suivant rouvre automatiquement la session.
+   */
+  async withSharedSession<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.sharedSessionActive) {
+      return fn();
+    }
+    this.sharedSessionActive = true;
+    try {
+      return await fn();
+    } finally {
+      this.sharedSessionActive = false;
+      try {
+        await this.transport?.close();
+      } catch {
+        // Ignorer les erreurs de fermeture de transport
+      }
+    }
+  }
+
   private async runWithSession<T>(fn: (transport: IRouterOSBinaryTransport) => Promise<T>): Promise<T> {
     const transport = this.requireTransport();
     try {
       await transport.connectAndAuthenticate(this.config);
       return await fn(transport);
     } catch (err: any) {
+      // Session partagée : après une coupure ou un délai dépassé, repartir d'une session neuve à l'appel suivant
+      if (
+        this.sharedSessionActive &&
+        (err instanceof MikrotikUnreachableError ||
+          err instanceof MikrotikTimeoutError ||
+          err instanceof MikrotikInvalidResponseError)
+      ) {
+        try {
+          await transport.close();
+        } catch {
+          // ignorer
+        }
+      }
       if (
         err instanceof MikrotikAuthenticationError ||
         err instanceof MikrotikUnreachableError ||
@@ -226,10 +265,12 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         `Impossible de joindre le routeur ${this.config.host}:${this.config.port} : ${err?.message || String(err)}`
       );
     } finally {
-      try {
-        await transport.close();
-      } catch {
-        // Ignorer les erreurs de fermeture de transport
+      if (!this.sharedSessionActive) {
+        try {
+          await transport.close();
+        } catch {
+          // Ignorer les erreurs de fermeture de transport
+        }
       }
     }
   }
