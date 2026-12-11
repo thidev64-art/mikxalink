@@ -649,14 +649,21 @@ export class RouterOnboardingService {
       let failedStepKey: OnboardingStepKey | null = null;
 
       try {
-        const vpsRes = await this.vpsProvisioningClient.provisionRouter({
+        const { vpsRes, vpnIp: provisionedIp } = await this.provisionOnVpsWithIpFallback({
           routerId,
           vpnUsername: allocation.vpnUsername,
           pppSecret: provisionalPppSecret,
           vpnIp: allocation.vpnIp,
           apiPort: 8728,
-          authorizedCertCNs: this.resolveAuthorizedCertCNs(),
         });
+        if (provisionedIp !== allocation.vpnIp) {
+          allocation.vpnIp = provisionedIp;
+          allocatedVpnIp = provisionedIp;
+          steps = updateStepInList(steps, 'vpn_allocated', {
+            status: 'completed',
+            detail: `Adresse privée dédiée : ${provisionedIp}`,
+          });
+        }
 
         if (!vpsRes.chapSecretsVerified || !vpsRes.registryVerified || !vpsRes.relayReloaded) {
           throw new Error(
@@ -786,6 +793,59 @@ export class RouterOnboardingService {
    * Relance le provisionnement VPS ou régénère un nouveau jeton d'enrôlement (avec nouveaux secrets provisoires).
    * Utile en cas de panne temporaire VPS ou d'expiration du jeton.
    */
+  /**
+   * Provisionne le compte VPN sur le VPS. Si le VPS signale que l'adresse est déjà tenue par un
+   * autre routeur (VPN_IP_CONFLICT, ex. base remise à zéro alors que le VPS garde ses comptes),
+   * on ne la lui prend jamais : elle est marquée occupée et une autre adresse est attribuée.
+   */
+  private async provisionOnVpsWithIpFallback(params: {
+    routerId: string;
+    vpnUsername: string;
+    pppSecret: string;
+    vpnIp: string;
+    apiPort: number;
+  }): Promise<{ vpsRes: Awaited<ReturnType<IVpsProvisioningClient['provisionRouter']>>; vpnIp: string }> {
+    let vpnIp = params.vpnIp;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const vpsRes = await this.vpsProvisioningClient.provisionRouter({
+          routerId: params.routerId,
+          vpnUsername: params.vpnUsername,
+          pppSecret: params.pppSecret,
+          vpnIp,
+          apiPort: params.apiPort,
+          authorizedCertCNs: this.resolveAuthorizedCertCNs(),
+        });
+        return { vpsRes, vpnIp };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const code = (err as { code?: string } | null)?.code;
+        const isConflict = code === 'VPN_IP_CONFLICT' || /VPN_IP_CONFLICT/.test(msg);
+        if (!isConflict || attempt >= 4) throw err;
+
+        // Libérer l'adresse refusée pour ce routeur, puis la réserver définitivement comme occupée sur le VPS
+        await this.vpnIpAllocator.releaseVpnIp(vpnIp, params.routerId);
+        if (this.uniqueLockRepo) {
+          try {
+            await this.uniqueLockRepo.releaseLock('router_ip', vpnIp, params.routerId);
+          } catch {}
+          await this.uniqueLockRepo.acquireLock('router_vpn_ip', vpnIp, 'VPS-OCCUPEE');
+        }
+
+        const next = await this.vpnIpAllocator.allocateForRouter(params.routerId);
+        if (this.uniqueLockRepo) {
+          const locked = await this.uniqueLockRepo.acquireLock('router_ip', next.vpnIp, params.routerId);
+          if (!locked) throw new ConflictError(`Conflit d'adresse VPN "${next.vpnIp}"`);
+        }
+        await this.routerRepo.update(params.routerId, { ipAddress: next.vpnIp, vpnIp: next.vpnIp });
+        console.warn(
+          `[Onboarding] ${vpnIp} déjà tenue sur le VPS : nouvelle adresse ${next.vpnIp} pour ${params.routerId}`
+        );
+        vpnIp = next.vpnIp;
+      }
+    }
+  }
+
   async retryOrRegenerateOnboarding(
     routerId: string,
     context: ExecutionContext,
@@ -825,15 +885,23 @@ export class RouterOnboardingService {
     let lastError: string | null = null;
     let failedStepKey: OnboardingStepKey | null = null;
 
+    let sessionVpnIp = session.vpnIp;
     try {
-      const vpsRes = await this.vpsProvisioningClient.provisionRouter({
+      const { vpsRes, vpnIp: provisionedIp } = await this.provisionOnVpsWithIpFallback({
         routerId: session.routerId,
         vpnUsername: session.vpnUsername,
         pppSecret: provisionalPppSecret,
         vpnIp: session.vpnIp,
         apiPort: session.apiPort,
-        authorizedCertCNs: this.resolveAuthorizedCertCNs(),
       });
+      if (provisionedIp !== session.vpnIp) {
+        sessionVpnIp = provisionedIp;
+        steps = updateStepInList(steps, 'vpn_allocated', {
+          status: 'completed',
+          detail: `Adresse privée dédiée : ${provisionedIp}`,
+          error: null,
+        });
+      }
 
       if (!vpsRes.chapSecretsVerified || !vpsRes.registryVerified || !vpsRes.relayReloaded) {
         throw new Error('Vérification incomplète du provisionnement VPS');
@@ -872,6 +940,7 @@ export class RouterOnboardingService {
     });
 
     const updatedSession = await this.sessionRepo.update(session.id, {
+      vpnIp: sessionVpnIp,
       declaredRosVersion,
       provisionalPppSecretEncrypted: RouterCryptoUtil.encryptSecret(
         provisionalPppSecret,

@@ -1,3 +1,4 @@
+import { getDefaultVpsProvisioningClient } from '../network/mikrotik/mikrotik-client-factory.provider';
 import { Router } from 'express';
 import { RouterController } from '../controllers/router.controller';
 import { RouterOnboardingController } from '../controllers/router-onboarding.controller';
@@ -84,6 +85,9 @@ export const createRouterRouter = (
       new FirestoreGatewayAgentRepository(),
       new NotificationService(new FirestoreNotificationRepository())
     );
+  if (!customService) {
+    routerService.setVpsProvisioningClient(getDefaultVpsProvisioningClient());
+  }
 
   const controller = new RouterController(routerService, getDefaultTicketUsageSyncService());
   const onboardingController = new RouterOnboardingController(

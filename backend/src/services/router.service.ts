@@ -1,3 +1,4 @@
+import { IVpsProvisioningClient } from '../network/mikrotik/mtls-relay-control.client';
 import {
   IRouterRepository,
   IAuditLogRepository,
@@ -257,6 +258,13 @@ export class RouterService {
     private gatewayAgentRepo?: IGatewayAgentRepository,
     private notificationService?: NotificationService
   ) {}
+
+  /** Client du VPS : à la suppression d'un routeur, son compte VPN y est révoqué (adresse libérée). */
+  private vpsProvisioningClient: Pick<IVpsProvisioningClient, 'revokeRouter'> | null = null;
+
+  setVpsProvisioningClient(client: Pick<IVpsProvisioningClient, 'revokeRouter'> | null): void {
+    this.vpsProvisioningClient = client;
+  }
 
   private requireSuperAdmin(context: ExecutionContext): void {
     if (!context || (context.actorRole !== 'super_admin' && context.actorRole !== 'admin')) {
@@ -1834,9 +1842,28 @@ export class RouterService {
       );
     }
 
+    // Révoquer le compte VPN sur le VPS : sinon il y garde son adresse et bloque le prochain routeur
+    let vpsRevoked: boolean | null = null;
+    if (existing.vpnUsername && this.vpsProvisioningClient) {
+      try {
+        await this.vpsProvisioningClient.revokeRouter({
+          routerId: existing.id,
+          vpnUsername: existing.vpnUsername,
+          removeFromRegistry: true,
+        });
+        vpsRevoked = true;
+      } catch {
+        // Non bloquant : l'installation suivante contourne une adresse encore tenue par le VPS
+        vpsRevoked = false;
+      }
+    }
+
     if (this.uniqueLockRepo) {
       await this.uniqueLockRepo.releaseLock('router_ip', existing.ipAddress, existing.id);
       await this.uniqueLockRepo.releaseLock('router_name', existing.name, existing.id);
+      if (existing.vpnIp && vpsRevoked !== false) {
+        await this.uniqueLockRepo.releaseLock('router_vpn_ip', existing.vpnIp, existing.id);
+      }
     }
 
     await this.routerRepo.delete(existing.id);
@@ -1849,7 +1876,7 @@ export class RouterService {
       targetId: existing.id,
       changes: {
         before: sanitizeRouterForApi(existing) as unknown as Record<string, unknown>,
-        after: { deleted: true },
+        after: { deleted: true, vpsRevoked },
       },
       ipAddress: context.ipAddress ?? null,
       userAgent: context.userAgent ?? null,
