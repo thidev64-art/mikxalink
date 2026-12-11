@@ -1,3 +1,4 @@
+import { alignProfileRouterSettings, planProfileRouterSettings } from '../domain/utils/hotspot-validity-script';
 import {
   ITicketRepository,
   ITicketBatchRepository,
@@ -152,7 +153,7 @@ export interface BatchTicketPublicItem {
   priceAmountXOF: number;
   timeAccountingMode: 'calendar_validity' | 'accumulated_uptime';
   durationMinutes: number;
-  originType: 'physical_batch' | 'online_direct';
+  originType: 'physical_batch' | 'online_direct' | 'imported';
   batchId: string | null;
   originPointOfSaleId: string | null;
   status: TicketStatus;
@@ -228,6 +229,20 @@ export class TicketService {
     private masterKeyHexOverride?: string,
     private notificationService?: NotificationService
   ) { }
+
+  /**
+   * Validité du forfait appliquée par le routeur : pose (ou met à jour) le script on-login au modèle fixe
+   * sur un profil existant. Ne touche jamais un script on-login installé par quelqu'un d'autre.
+   */
+  private async syncProfileValidity(
+    client: { updateHotspotProfile: (name: string, u: any) => Promise<unknown> },
+    profileName: string,
+    existing: MikrotikHotspotProfile | undefined,
+    plan: { timeAccountingMode?: string; durationMinutes: number; calendarExpiryAfterFirstLoginMinutes?: number | null }
+  ): Promise<void> {
+    if (!existing) return;
+    await alignProfileRouterSettings(client, profileName, existing, plan);
+  }
 
   setNotificationService(notificationService: NotificationService): void {
     this.notificationService = notificationService;
@@ -323,7 +338,11 @@ export class TicketService {
           name: plan.mikrotikProfile,
           sharedUsers: expectedSharedUsers,
           rateLimit: expectedRateLimit || null,
+          ...planProfileRouterSettings(plan),
         });
+      }
+      if (existingProfile) {
+        await this.syncProfileValidity(client, plan.mikrotikProfile, existingProfile, plan);
       }
     } catch (err: any) {
       if (
@@ -990,7 +1009,15 @@ export class TicketService {
           name: targetProfileName,
           sharedUsers: ticket.planSnapshot.sharedUsers ?? 1,
           rateLimit: ticket.planSnapshot.rateLimit,
+          ...planProfileRouterSettings(ticket.planSnapshot),
         });
+      } else {
+        await this.syncProfileValidity(
+          client,
+          targetProfileName,
+          existingProfiles.find((p: MikrotikHotspotProfile) => p.name === targetProfileName),
+          ticket.planSnapshot
+        );
       }
 
       // 2. Lecture préalable des comptes Hotspot existants (idempotence anti-doublon)
@@ -1815,7 +1842,16 @@ export class TicketService {
               name: targetProfileName,
               sharedUsers: batch.planSnapshot.sharedUsers ?? 1,
               rateLimit: batch.planSnapshot.rateLimit,
+              ...planProfileRouterSettings(batch.planSnapshot),
             });
+          }
+          if (existingProfile) {
+            await this.syncProfileValidity(
+              client,
+              targetProfileName,
+              existingProfile,
+              batch.planSnapshot
+            );
           }
           profileSynced = true;
 

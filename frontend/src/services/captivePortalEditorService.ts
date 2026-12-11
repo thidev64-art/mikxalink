@@ -200,6 +200,8 @@ export interface CaptivePortalPublishPreflightDto {
     preservedRemoteFilesCount: number;
     files: PublishPreflightFileDiff[];
     preservedRemoteFiles: string[];
+    /** Fichiers encore sur le routeur mais retirés du brouillon (absent sur un ancien serveur). */
+    removableFiles?: Array<{ relativePath: string; fullRouterPath: string; sizeBytes: number }>;
   };
   concurrency: {
     isLocked: boolean;
@@ -211,6 +213,18 @@ export interface DraftFileContentResponse {
   relativePath: string;
   content: string;
   mimeType: string;
+}
+
+/** Avancement d'une publication / restauration en cours (tenu en mémoire par le serveur). */
+export interface PortalOperationProgressDto {
+  operation: 'publish' | 'restore';
+  phase: 'connexion' | 'sauvegarde' | 'envoi' | 'verification' | 'suppression' | 'finalisation' | 'annulation';
+  done: number;
+  total: number;
+  currentFile: string | null;
+  skippedUnchanged: number;
+  startedAt: string;
+  updatedAt: string;
 }
 
 export const captivePortalEditorService = {
@@ -292,6 +306,33 @@ export const captivePortalEditorService = {
     );
   },
 
+  /** Studio : envoie une image ou une police (contenu base64, 2 Mo maximum). */
+  async uploadDraftAsset(
+    routerId: string,
+    relativePath: string,
+    contentBase64: string
+  ): Promise<HotspotPortalDraftEntity> {
+    return apiClient.post<HotspotPortalDraftEntity>(
+      `/admin/captive-portals/routers/${encodeURIComponent(routerId)}/draft/assets`,
+      { path: relativePath, contentBase64 }
+    );
+  },
+
+  /** Studio : supprime un fichier du brouillon (login.html est protégé côté serveur). */
+  async deleteDraftFile(routerId: string, relativePath: string): Promise<HotspotPortalDraftEntity> {
+    return apiClient.delete<HotspotPortalDraftEntity>(
+      `/admin/captive-portals/routers/${encodeURIComponent(routerId)}/draft/files?path=${encodeURIComponent(relativePath)}`
+    );
+  },
+
+  /** Studio : renomme ou déplace un fichier du brouillon. */
+  async renameDraftFile(routerId: string, from: string, to: string): Promise<HotspotPortalDraftEntity> {
+    return apiClient.post<HotspotPortalDraftEntity>(
+      `/admin/captive-portals/routers/${encodeURIComponent(routerId)}/draft/files/rename`,
+      { from, to }
+    );
+  },
+
   /**
    * Sauvegarde formellement l'état du brouillon.
    */
@@ -328,11 +369,58 @@ export const captivePortalEditorService = {
   },
 
   /**
+   * Télécharge une archive ZIP de tous les fichiers du brouillon enregistré.
+   */
+  async importDraftZip(
+    routerId: string,
+    contentBase64: string
+  ): Promise<{ draft: HotspotPortalDraftEntity; importedCount: number; skipped: string[]; stripPrefix: string | null }> {
+    return apiClient.post(
+      `/admin/captive-portals/routers/${encodeURIComponent(routerId)}/draft/import`,
+      { contentBase64 }
+    );
+  },
+  async exportDraftZip(routerId: string): Promise<void> {
+    const { blob, fileName } = await apiClient.downloadBlob(
+      `/admin/captive-portals/routers/${encodeURIComponent(routerId)}/draft/export`
+    );
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName || `portail-${routerId}.zip`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  },
+
+  /**
+   * Aperçu en direct du studio : rend le portail avec les fichiers non enregistrés de l'éditeur.
+   */
+  async getLivePreviewHtml(
+    routerId: string,
+    files: Record<string, string>,
+    options?: { simError?: boolean }
+  ): Promise<string> {
+    return apiClient.post<string>(
+      `/admin/captive-portals/routers/${encodeURIComponent(routerId)}/draft/preview`,
+      { files, simError: options?.simError === true }
+    );
+  },
+
+  /**
    * Récupère l'état consolidé (brouillon vs publié) et l'historique des publications/restaurations.
    */
   async getPublicationStatus(routerId: string): Promise<CaptivePortalPublicationSummaryDto> {
     return apiClient.get<CaptivePortalPublicationSummaryDto>(
       `/admin/captive-portals/routers/${encodeURIComponent(routerId)}/publications`
+    );
+  },
+
+  /** Avancement de la publication en cours sur ce routeur (null si aucune). */
+  async getPublishProgress(routerId: string): Promise<PortalOperationProgressDto | null> {
+    return apiClient.get<PortalOperationProgressDto | null>(
+      `/admin/captive-portals/routers/${encodeURIComponent(routerId)}/publish/progress`
     );
   },
 
@@ -350,7 +438,7 @@ export const captivePortalEditorService = {
    */
   async publishToRouter(
     routerId: string,
-    payload: { confirmed: true; expectedPackageHash?: string; notes?: string }
+    payload: { confirmed: true; expectedPackageHash?: string; notes?: string; removeRemotePaths?: string[] }
   ): Promise<HotspotPortalPublicationEntity> {
     return apiClient.post<HotspotPortalPublicationEntity>(
       `/admin/captive-portals/routers/${encodeURIComponent(routerId)}/publish`,

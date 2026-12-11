@@ -9,6 +9,8 @@ export interface PlanItem {
   timeAccountingMode: 'calendar_validity' | 'accumulated_uptime';
   durationMinutes: number;
   calendarExpiryAfterFirstLoginMinutes?: number | null;
+  /** Forfait recréé depuis un profil Mikhmon : suivi des tickets seulement. */
+  importSource?: 'mikhmon' | null;
   rateLimit: string;
   mikrotikProfile: string;
   dataLimitBytes?: number | null;

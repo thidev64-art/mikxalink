@@ -171,7 +171,7 @@ export interface AdminTicketListItemDto {
   id: string;
   code: string;
   voucherMode: 'vc' | 'up';
-  originType: 'physical_batch' | 'online_direct';
+  originType: 'physical_batch' | 'online_direct' | 'imported';
   status: string;
   syncStatus: string;
   planId: string;
@@ -1434,10 +1434,15 @@ export class AdminCommerceService {
       const checkedAt = new Date().toISOString();
       try {
         const { client } = this.getClientForRouter(router);
-        const [users, sessions] = await Promise.all([
-          client.listHotspotUsers(),
-          client.listActiveHotspotSessions(),
-        ]);
+        // Lectures l'une après l'autre dans une session : appels simultanés = délai dépassé via le relais
+        const readBoth = async () => {
+          const users = await client.listHotspotUsers();
+          const sessions = await client.listActiveHotspotSessions();
+          return [users, sessions] as const;
+        };
+        const [users, sessions] = client.withSharedSession
+          ? await client.withSharedSession(readBoth)
+          : await readBoth();
         const matchedUser = users.find((u) => u.name === ticket.code) || null;
         const activeSession = sessions.find((s) => s.user === ticket.code) || null;
 

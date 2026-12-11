@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { NotificationItemCard } from '@/components/ui/NotificationItem';
+import { DevicePushSettings } from '@/components/common/DevicePushSettings';
 import {
   MenuIcon,
   CloseIcon,
@@ -323,6 +324,7 @@ export function AppNavbar({
                     ))
                   )}
                 </div>
+                <DevicePushSettings />
               </div>
             )}
           </div>

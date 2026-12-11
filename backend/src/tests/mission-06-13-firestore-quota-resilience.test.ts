@@ -282,6 +282,8 @@ describe('Mission 06.13 — Résilience Quota Firestore (RESOURCE_EXHAUSTED) & R
     expect(r5Retry.skipReason).toBe('unreachable_backoff');
 
     // Si Firestore renvoie RESOURCE_EXHAUSTED -> circuit breaker s'ouvre et le cycle suivant est sauté (0 lecture)
+    // (les listes sont gardées en mémoire entre deux cycles : on les oublie pour forcer une vraie lecture)
+    syncService.invalidateCaches();
     spyRouterFindAll.mockRejectedValueOnce(
       Object.assign(new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.'), { code: 8 })
     );
@@ -381,5 +383,44 @@ describe('Mission 06.13 — Résilience Quota Firestore (RESOURCE_EXHAUSTED) & R
     expect(vendorRes.status).toBe(200);
     expect(vendorRes.body.data.vendor.id).toBe('VND-1');
     expect(spyVendorLookup).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe('Synchronisation toutes les 2 minutes sans dépasser le quota', () => {
+  it('aucune relecture Firestore d’un cycle à l’autre quand rien ne change', async () => {
+    const { InMemoryRouterRepository, InMemoryTicketRepository, InMemoryTicketBatchRepository } = await import('./mocks/in-memory-repositories');
+    const { InMemoryMikrotikClientFactory } = await import('../network/mikrotik');
+    const { RouterCryptoUtil } = await import('../domain/utils/router-crypto.utils');
+    const { MikrotikTicketUsageSyncService } = await import('../services/mikrotik-ticket-usage-sync.service');
+    const key = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const routerRepo = new InMemoryRouterRepository();
+    const ticketRepo = new InMemoryTicketRepository();
+    const factory = new InMemoryMikrotikClientFactory();
+    await routerRepo.create(
+      { name: 'R', ipAddress: '10.0.0.1', apiPort: 8728, rosVersion: 'v6', status: 'online', credentialsEncrypted: RouterCryptoUtil.encryptCredentials({ username: 'u', password: 'p' }, key) } as any,
+      'RTR-1'
+    );
+    const sim = factory.getOrCreateSimulator('RTR-1', 'v6');
+    await sim.createHotspotProfile({ name: 'p' });
+    // 300 comptes Mikhmon inconnus de Mikxalink, déjà utilisés
+    for (let i = 0; i < 300; i++) {
+      await sim.createHotspotUser({ name: `mk${i}`, password: 'x', profile: 'p' });
+      sim.setSimulatedUserUsage(`mk${i}`, { uptimeSeconds: 100 });
+    }
+    const ticketService = { recordTicketFirstLogin: vi.fn(), recordTicketSessionUpdate: vi.fn(), expireOrExhaustTicket: vi.fn() } as any;
+    const sync = new MikrotikTicketUsageSyncService(routerRepo, ticketRepo, new InMemoryTicketBatchRepository(), ticketService, factory, undefined as any, key);
+    const byCodes = vi.spyOn(ticketRepo, 'findByCodes');
+    const byStatus = vi.spyOn(ticketRepo, 'findByStatuses');
+    const routersAll = vi.spyOn(routerRepo, 'findAll');
+
+    const t0 = new Date('2026-12-11T12:00:00Z');
+    await sync.syncAllActiveRouters({ now: t0 });
+    expect(byCodes).toHaveBeenCalledTimes(1); // 1re fois : on cherche ces codes une seule fois
+    for (let k = 1; k <= 5; k++) {
+      await sync.syncAllActiveRouters({ now: new Date(t0.getTime() + k * 120_000), minIntervalMs: 0 });
+    }
+    expect(byCodes).toHaveBeenCalledTimes(1); // codes inconnus mémorisés (6 h)
+    expect(byStatus).toHaveBeenCalledTimes(1); // tickets actifs gardés en mémoire
+    expect(routersAll).toHaveBeenCalledTimes(1); // liste des routeurs gardée en mémoire
   });
 });

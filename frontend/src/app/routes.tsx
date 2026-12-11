@@ -17,6 +17,7 @@ import { IncidentsPage } from '@/pages/super-admin/IncidentsPage';
 import { WireguardPage } from '@/pages/super-admin/WireguardPage';
 import { SystemSettingsPage } from '@/pages/super-admin/SystemSettingsPage';
 import { AdminOverviewPage } from '@/pages/admin/AdminOverviewPage';
+import { AdminStatisticsPage } from '@/pages/admin/AdminStatisticsPage';
 import { BatchesPage } from '@/pages/admin/BatchesPage';
 import { AdminDiscrepanciesPage } from '@/pages/admin/AdminDiscrepanciesPage';
 import { TicketsPage } from '@/pages/admin/TicketsPage';
@@ -163,6 +164,7 @@ export function AppRoutes(): React.JSX.Element {
       >
         <Route index element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="dashboard" element={<AdminOverviewPage />} />
+        <Route path="statistics" element={<AdminStatisticsPage />} />
 
         {/* Commerce, Ventes, Transactions & Clients */}
         <Route path="sales" element={<AdminSalesTransactionsPage />} />

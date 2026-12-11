@@ -176,7 +176,7 @@ export function GlobalTicketsTab(): React.JSX.Element {
       data.items.map((t) => [
         t.code,
         t.voucherMode === 'vc' ? 'Voucher' : 'User+Pass',
-        t.originType === 'online_direct' ? 'En ligne' : 'Lot physique',
+        t.originType === 'online_direct' ? 'En ligne' : t.originType === 'imported' ? 'Importé (Mikhmon)' : 'Lot physique',
         t.status,
         t.syncStatus,
         t.planName,
@@ -264,6 +264,7 @@ export function GlobalTicketsTab(): React.JSX.Element {
             <option value="all">Toutes origines</option>
             <option value="online_direct">Achat en ligne (MoneyFusion)</option>
             <option value="physical_batch">Lot physique</option>
+            <option value="imported">Importé (Mikhmon)</option>
           </select>
           <select
             value={status}
@@ -402,7 +403,7 @@ export function GlobalTicketsTab(): React.JSX.Element {
                         variant={t.originType === 'online_direct' ? 'yellow' : 'default'}
                         size="sm"
                       >
-                        {t.originType === 'online_direct' ? 'En ligne' : 'Lot physique'}
+                        {t.originType === 'online_direct' ? 'En ligne' : t.originType === 'imported' ? 'Importé (Mikhmon)' : 'Lot physique'}
                       </Badge>
                       <div className="font-mono text-[10px] text-slate-500">
                         {t.orderReference || t.batchNumber || '—'}
@@ -534,7 +535,7 @@ export function GlobalTicketsTab(): React.JSX.Element {
               <div>
                 <span className="text-slate-400 block">Origine / Mode</span>
                 <strong>
-                  {detailData.ticket.originType === 'online_direct' ? 'En ligne' : 'Lot physique'} •{' '}
+                  {detailData.ticket.originType === 'online_direct' ? 'En ligne' : detailData.ticket.originType === 'imported' ? 'Importé (Mikhmon)' : 'Lot physique'} •{' '}
                   {detailData.ticket.voucherMode === 'vc' ? 'Voucher' : 'User+Pass'}
                 </strong>
               </div>

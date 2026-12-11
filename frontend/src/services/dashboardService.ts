@@ -151,7 +151,49 @@ export interface AuditLogsQueryParams {
   search?: string;
 }
 
+export type StatsPeriod = 'today' | '7d' | '30d' | '90d';
+export interface StatsBucket {
+  key: string;
+  label: string;
+  count: number;
+  revenueXOF: number;
+  share: number;
+  previousRevenueXOF: number;
+}
+export interface AdvancedStatsData {
+  period: StatsPeriod;
+  from: string;
+  to: string;
+  totals: {
+    revenueXOF: number;
+    count: number;
+    averageBasketXOF: number;
+    onlineRevenueXOF: number;
+    physicalRevenueXOF: number;
+    previousRevenueXOF: number;
+    previousCount: number;
+    revenueChangePct: number | null;
+  };
+  byPlan: StatsBucket[];
+  byVendor: StatsBucket[];
+  byRouter: StatsBucket[];
+  byZone: StatsBucket[];
+  byHour: Array<{ hour: number; count: number; revenueXOF: number }>;
+  byWeekday: Array<{ weekday: number; label: string; count: number; revenueXOF: number }>;
+  peakHours: Array<{ hour: number; count: number; revenueXOF: number }>;
+  daily: Array<{ date: string; count: number; revenueXOF: number }>;
+  zones: Array<{ id: string; name: string }>;
+  dataLoadedAt: string;
+}
+
 export const dashboardService = {
+  async getAdvancedStats(period: StatsPeriod, zoneId?: string | null): Promise<AdvancedStatsData> {
+    // Décalage horaire de l'appareil (minutes à l'est de UTC) : heures de pointe en heure locale
+    const tz = -new Date().getTimezoneOffset();
+    const qs = new URLSearchParams({ period, tz: String(tz) });
+    if (zoneId) qs.set('zoneId', zoneId);
+    return apiClient.get<AdvancedStatsData>(`/admin/dashboard/advanced-stats?${qs.toString()}`);
+  },
   async getOverview(period?: DashboardPeriod): Promise<DashboardOverviewData> {
     const qs = period && period !== 'all' ? `?period=${encodeURIComponent(period)}` : '';
     return apiClient.get<DashboardOverviewData>(`/admin/dashboard/overview${qs}`);

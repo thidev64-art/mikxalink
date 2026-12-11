@@ -41,6 +41,10 @@ import {
 } from '../network/mikrotik';
 import { MikrotikWalledGardenService } from '../services/mikrotik-walled-garden.service';
 import { getDefaultTicketUsageSyncService } from '../services/default-usage-sync';
+import { z } from 'zod';
+import { Request, Response, NextFunction } from 'express';
+import { MikhmonImportService } from '../services/mikhmon-import.service';
+import { getExecutionContext } from '../controllers/context.helper';
 
 /**
  * Résout la fabrique MikroTik déléguée par défaut :
@@ -320,6 +324,68 @@ export const createRouterRouter = (
     requireRole(['super_admin']),
     validateRequest({ params: idParamSchema }),
     controller.deleteRouter
+  );
+
+  // Import Mikhmon : relire les profils et tickets déjà en service sur le routeur (aucune modification du routeur)
+  const mikhmonImport = new MikhmonImportService(
+    new FirestoreRouterRepository(),
+    new FirestorePlanRepository(),
+    new FirestoreTicketRepository(),
+    new FirestoreUniqueLockRepository(),
+    new FirestoreAuditLogRepository(),
+    mikrotikFactory
+  );
+  const mikhmonImportBody = z.object({
+    profiles: z
+      .array(
+        z.object({
+          profileName: z.string().trim().min(1).max(120),
+          planName: z.string().trim().max(80).optional(),
+          priceXOF: z.number().int().min(0).max(10_000_000).optional(),
+        })
+      )
+      .min(1)
+      .max(100),
+    include: z.object({ unused: z.boolean(), active: z.boolean(), finished: z.boolean() }),
+  });
+
+  // GET /api/v1/routers/:id/mikhmon-import (analyse)
+  router.get(
+    '/:id/mikhmon-import',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const data = await mikhmonImport.analyze(String(req.params.id), getExecutionContext(req));
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(200).json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // POST /api/v1/routers/:id/mikhmon-import (import)
+  router.post(
+    '/:id/mikhmon-import',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema, body: mikhmonImportBody }),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const data = await mikhmonImport.import(String(req.params.id), req.body, getExecutionContext(req));
+        // Les codes importés étaient peut-être mémorisés comme « inconnus » : les reconnaître dès le prochain cycle
+        try {
+          getDefaultTicketUsageSyncService()?.invalidateCaches();
+        } catch {
+          /* synchronisation désactivée */
+        }
+        res.status(200).json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
   );
 
   return router;

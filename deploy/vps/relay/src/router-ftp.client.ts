@@ -220,57 +220,145 @@ async function withSession<T>(
   }
 }
 
+type OpenData = () => Promise<net.Socket>;
+
+async function retrieveInSession(
+  ctrl: FtpControlChannel,
+  openData: OpenData,
+  remote: string,
+  maxSizeBytes: number
+): Promise<Buffer> {
+  const data = await openData();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let tooLarge = false;
+  const dataDone = new Promise<void>((resolve, reject) => {
+    data.on('data', (c: Buffer) => {
+      total += c.length;
+      if (total > maxSizeBytes) {
+        tooLarge = true;
+        data.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    data.on('end', () => resolve());
+    data.on('close', () => resolve());
+    data.on('error', (err) => reject(new RouterFtpError(`Transfert interrompu : ${err.message}`, 'FTP_UNREACHABLE')));
+  });
+  // Évite tout rejet non géré si RETR échoue avant que le flux ne soit attendu (le démon ne doit jamais tomber)
+  dataDone.catch(() => undefined);
+
+  const retr = await ctrl.send(`RETR ${remote}`);
+  if (!([125, 150] as number[]).includes(retr.code)) {
+    data.destroy();
+    expect(retr, [125, 150], `RETR ${remote}`);
+  }
+  await dataDone;
+  if (tooLarge) {
+    throw new RouterFtpError(`Fichier "${remote}" supérieur à ${maxSizeBytes} octets`, 'FTP_TOO_LARGE');
+  }
+  expect(await ctrl.read(), [226, 250], `fin de RETR ${remote}`);
+  return Buffer.concat(chunks);
+}
+
+async function storeInSession(
+  ctrl: FtpControlChannel,
+  openData: OpenData,
+  remote: string,
+  content: Buffer,
+  knownDirs: Set<string>
+): Promise<void> {
+  const segments = remote.split('/');
+  for (let i = 1; i < segments.length; i++) {
+    const dir = segments.slice(0, i).join('/');
+    if (knownDirs.has(dir)) continue;
+    // 257 = créé ; 550/521 = déjà présent sur RouterOS : on poursuit
+    const r = await ctrl.send(`MKD ${dir}`);
+    if (r.code === 530) expect(r, [257], 'MKD');
+    knownDirs.add(dir);
+  }
+  const data = await openData();
+  const stor = await ctrl.send(`STOR ${remote}`);
+  if (!([125, 150] as number[]).includes(stor.code)) {
+    data.destroy();
+    expect(stor, [125, 150], `STOR ${remote}`);
+  }
+  await new Promise<void>((resolve, reject) => {
+    data.on('error', (err) => reject(new RouterFtpError(`Transfert interrompu : ${err.message}`, 'FTP_UNREACHABLE')));
+    data.end(content, () => resolve());
+  });
+  expect(await ctrl.read(), [226, 250], `fin de STOR ${remote}`);
+}
+
+/** Délai d'une session de plusieurs fichiers : le délai de base, plus une marge par fichier. */
+function batchTimeout(target: RouterFtpTarget, count: number): number {
+  const base = target.timeoutMs ?? 60_000;
+  return Math.min(base + count * 20_000, 30 * 60_000);
+}
+
 /** Télécharge un fichier du routeur (RETR binaire). */
 export function ftpRetrieve(target: RouterFtpTarget, filePath: string, maxSizeBytes: number): Promise<Buffer> {
   const remote = validateRouterFilePath(filePath);
-  return withSession(target, `lecture de "${remote}"`, async (ctrl, openData) => {
-    const data = await openData();
-    const chunks: Buffer[] = [];
-    let total = 0;
-    let tooLarge = false;
-    const dataDone = new Promise<void>((resolve, reject) => {
-      data.on('data', (c: Buffer) => {
-        total += c.length;
-        if (total > maxSizeBytes) {
-          tooLarge = true;
-          data.destroy();
-          return;
-        }
-        chunks.push(c);
-      });
-      data.on('end', () => resolve());
-      data.on('close', () => resolve());
-      data.on('error', (err) => reject(new RouterFtpError(`Transfert interrompu : ${err.message}`, 'FTP_UNREACHABLE')));
-    });
-    // Évite tout rejet non géré si RETR échoue avant que le flux ne soit attendu (le démon ne doit jamais tomber)
-    dataDone.catch(() => undefined);
-
-    expect(await ctrl.send(`RETR ${remote}`), [125, 150], `RETR ${remote}`);
-    await dataDone;
-    if (tooLarge) {
-      throw new RouterFtpError(`Fichier "${remote}" supérieur à ${maxSizeBytes} octets`, 'FTP_TOO_LARGE');
-    }
-    expect(await ctrl.read(), [226, 250], `fin de RETR ${remote}`);
-    return Buffer.concat(chunks);
-  });
+  return withSession(target, `lecture de "${remote}"`, (ctrl, openData) =>
+    retrieveInSession(ctrl, openData, remote, maxSizeBytes)
+  );
 }
 
 /** Téléverse un fichier sur le routeur (STOR binaire), en créant les dossiers parents. */
 export function ftpStore(target: RouterFtpTarget, filePath: string, content: Buffer): Promise<void> {
   const remote = validateRouterFilePath(filePath);
-  const segments = remote.split('/');
-  return withSession(target, `écriture de "${remote}"`, async (ctrl, openData) => {
-    for (let i = 1; i < segments.length; i++) {
-      // 257 = créé ; 550/521 = déjà présent sur RouterOS : on poursuit
-      const r = await ctrl.send(`MKD ${segments.slice(0, i).join('/')}`);
-      if (r.code === 530) expect(r, [257], 'MKD');
+  return withSession(target, `écriture de "${remote}"`, (ctrl, openData) =>
+    storeInSession(ctrl, openData, remote, content, new Set())
+  );
+}
+
+/**
+ * Lit plusieurs fichiers dans UNE seule session FTP (une connexion, une authentification).
+ * À travers le tunnel, chaque session coûte plusieurs allers-retours : c'est le principal gain de temps.
+ * Un fichier absent (550) est signalé par null sans interrompre les autres.
+ */
+export async function ftpRetrieveMany(
+  target: RouterFtpTarget,
+  filePaths: string[],
+  maxSizeBytes: number,
+  onFile: (path: string, content: Buffer | null) => void | Promise<void>
+): Promise<void> {
+  const remotes = filePaths.map((p) => validateRouterFilePath(p));
+  await withSession(
+    { ...target, timeoutMs: batchTimeout(target, remotes.length) },
+    `lecture de ${remotes.length} fichier(s)`,
+    async (ctrl, openData) => {
+      for (const remote of remotes) {
+        let content: Buffer | null;
+        try {
+          content = await retrieveInSession(ctrl, openData, remote, maxSizeBytes);
+        } catch (err) {
+          if (err instanceof RouterFtpError && err.code === 'FTP_NOT_FOUND') content = null;
+          else throw err;
+        }
+        await onFile(remote, content);
+      }
     }
-    const data = await openData();
-    expect(await ctrl.send(`STOR ${remote}`), [125, 150], `STOR ${remote}`);
-    await new Promise<void>((resolve, reject) => {
-      data.on('error', (err) => reject(new RouterFtpError(`Transfert interrompu : ${err.message}`, 'FTP_UNREACHABLE')));
-      data.end(content, () => resolve());
-    });
-    expect(await ctrl.read(), [226, 250], `fin de STOR ${remote}`);
-  });
+  );
+}
+
+/** Écrit plusieurs fichiers dans UNE seule session FTP ; onFile est appelé après chaque fichier confirmé. */
+export async function ftpStoreMany(
+  target: RouterFtpTarget,
+  files: Array<{ path: string; content: Buffer }>,
+  onFile: (path: string, index: number) => void | Promise<void>
+): Promise<void> {
+  const items = files.map((f) => ({ remote: validateRouterFilePath(f.path), content: f.content }));
+  await withSession(
+    { ...target, timeoutMs: batchTimeout(target, items.length) },
+    `écriture de ${items.length} fichier(s)`,
+    async (ctrl, openData) => {
+      const knownDirs = new Set<string>();
+      for (let i = 0; i < items.length; i++) {
+        await storeInSession(ctrl, openData, items[i].remote, items[i].content, knownDirs);
+        await onFile(items[i].remote, i);
+      }
+    }
+  );
 }

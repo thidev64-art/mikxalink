@@ -419,6 +419,135 @@ describe('MISSION 05.24-B — Publication réelle, sauvegarde préalable, vérif
     expect(preBackup!.triggerReason).toBe('pre_publish');
   });
 
+  it('3 bis. N’envoie que les fichiers modifiés, garde les autres vérifiés, et expose l’avancement le temps de l’opération', async () => {
+    const sim = await seedRouterWithSimulator({ routerId: 'RTR-V7', name: 'Router-V7-Diff', rosVersion: 'v7' });
+    await draftService.getOrInitDraft('RTR-V7', superAdminCtx);
+    const newHtml = originalLoginHtml.replace('THOLA_WIFI Origine', 'THOLA_WIFI Rapide');
+    await draftService.saveDraftFileContent('RTR-V7', 'login.html', newHtml, superAdminCtx);
+    await draftService.saveDraftState('RTR-V7', superAdminCtx);
+
+    const written: string[] = [];
+    const phases = new Set<string>();
+    const origWrite = sim.writeHotspotFile.bind(sim);
+    vi.spyOn(sim, 'writeHotspotFile').mockImplementation(async (p: string, b: Buffer, o?: any) => {
+      written.push(p);
+      const progress = publishService.getOperationProgress('RTR-V7', superAdminCtx);
+      if (progress) phases.add(progress.phase);
+      return origWrite(p, b, o);
+    });
+    const origRead = sim.readHotspotFile.bind(sim);
+    vi.spyOn(sim, 'readHotspotFile').mockImplementation(async (p: string, o?: any) => {
+      const progress = publishService.getOperationProgress('RTR-V7', superAdminCtx);
+      if (progress) phases.add(progress.phase);
+      return origRead(p, o);
+    });
+
+    const pub = await publishService.publishDraftToRouter('RTR-V7', { confirmed: true } as any, superAdminCtx);
+    expect(pub.status).toBe('succeeded');
+    // Seuls login.html (modifié) et le thème (nouveau) sont envoyés ; style.css et alogin.html restent intacts
+    expect(written.sort()).toEqual(['css/tikwifi-theme.css', 'login.html']);
+    const byPath = new Map(pub.files.map((f: any) => [f.relativePath, f]));
+    expect(byPath.get('login.html')!.action).toBe('updated');
+    expect(byPath.get('css/style.css')!.action).toBe('unchanged');
+    expect(byPath.get('css/tikwifi-theme.css')!.action).toBe('created');
+    expect(pub.files.every((f: any) => f.verified)).toBe(true);
+    expect(pub.filesVerifiedCount).toBe(pub.filesPlannedCount);
+    expect(sim.inspectSimulatedFile('hotspot/login.html')!.content.toString('utf8')).toBe(newHtml);
+
+    expect(phases).toEqual(new Set(['sauvegarde', 'envoi', 'verification']));
+    // Rien ne reste en mémoire une fois l'opération terminée
+    expect(publishService.getOperationProgress('RTR-V7', superAdminCtx)).toBeNull();
+  });
+
+  it('3 bis (restauration). Ne renvoie que les fichiers différents, vérifie tout et suit l’avancement', async () => {
+    const sim = await seedRouterWithSimulator({ routerId: 'RTR-V7', name: 'Router-V7-Restore', rosVersion: 'v7' });
+    await draftService.getOrInitDraft('RTR-V7', superAdminCtx);
+    const newHtml = originalLoginHtml.replace('THOLA_WIFI Origine', 'THOLA_WIFI Nouveau');
+    await draftService.saveDraftFileContent('RTR-V7', 'login.html', newHtml, superAdminCtx);
+    await draftService.saveDraftState('RTR-V7', superAdminCtx);
+    const pub = await publishService.publishDraftToRouter('RTR-V7', { confirmed: true } as any, superAdminCtx);
+    expect(sim.inspectSimulatedFile('hotspot/login.html')!.content.toString('utf8')).toBe(newHtml);
+
+    const written: string[] = [];
+    const phases = new Set<string>();
+    const origWrite = sim.writeHotspotFile.bind(sim);
+    vi.spyOn(sim, 'writeHotspotFile').mockImplementation(async (p: string, b: Buffer, o?: any) => {
+      written.push(p);
+      const progress = publishService.getOperationProgress('RTR-V7', superAdminCtx);
+      if (progress) phases.add(`${progress.operation}:${progress.phase}`);
+      return origWrite(p, b, o);
+    });
+
+    // Restaurer la sauvegarde prise juste avant la publication (portail d'origine)
+    const restored = await publishService.restoreBackupToRouter(
+      'RTR-V7',
+      pub.preOperationBackupId!,
+      { confirmed: true },
+      superAdminCtx
+    );
+    expect(restored.status).toBe('succeeded');
+    expect(written).toEqual(['login.html']); // seul fichier différent
+    expect(sim.inspectSimulatedFile('hotspot/login.html')!.content.toString('utf8')).toBe(originalLoginHtml);
+    const byPath = new Map(restored.files.map((f: any) => [f.relativePath, f]));
+    expect(byPath.get('login.html')!.action).toBe('restored');
+    expect(byPath.get('css/style.css')!.action).toBe('unchanged');
+    expect(restored.files.every((f: any) => f.verified)).toBe(true);
+    expect(phases).toEqual(new Set(['restore:envoi']));
+    expect(publishService.getOperationProgress('RTR-V7', superAdminCtx)).toBeNull();
+  });
+
+  it('3 ter. Supprime du routeur, sur demande, les fichiers retirés du brouillon — jamais ceux d’un tiers', async () => {
+    const sim = await seedRouterWithSimulator({ routerId: 'RTR-V7', name: 'Router-V7-Clean', rosVersion: 'v7' });
+    await draftService.getOrInitDraft('RTR-V7', superAdminCtx);
+    // Un fichier ajouté sur le routeur après la récupération du portail (par quelqu'un d'autre)
+    sim.seedFile('hotspot/autre-equipe.html', '<html>tiers</html>');
+    await draftService.deleteDraftFileFromStudio('RTR-V7', 'alogin.html', superAdminCtx);
+
+    const preflight = await publishService.getPublishPreflight('RTR-V7', superAdminCtx);
+    expect(preflight.diff.removableFiles.map((f) => f.relativePath)).toEqual(['alogin.html']);
+    expect(preflight.diff.preservedRemoteFiles).toContain('autre-equipe.html');
+    expect(preflight.diff.preservedRemoteFiles).not.toContain('alogin.html');
+
+    // Sans l'option : rien n'est supprimé
+    await publishService.publishDraftToRouter('RTR-V7', { confirmed: true }, superAdminCtx);
+    expect(sim.inspectSimulatedFile('hotspot/alogin.html')).toBeDefined();
+
+    // Avec l'option : seul le fichier retiré et éligible part, même si on en demande d'autres
+    const pub = await publishService.publishDraftToRouter(
+      'RTR-V7',
+      { confirmed: true, removeRemotePaths: ['alogin.html', 'autre-equipe.html', 'vendor-support.dat'] },
+      superAdminCtx
+    );
+    expect(pub.status).toBe('succeeded');
+    expect(sim.inspectSimulatedFile('hotspot/alogin.html')).toBeUndefined();
+    expect(sim.inspectSimulatedFile('hotspot/autre-equipe.html')).toBeDefined();
+    expect(sim.inspectSimulatedFile('hotspot/vendor-support.dat')).toBeDefined();
+    expect(pub.files.find((f) => f.relativePath === 'alogin.html')!.action).toBe('removed');
+
+    // La sauvegarde préalable garde le fichier supprimé, récupérable par « Restaurer »
+    const backup = await backupRepo.findById(pub.preOperationBackupId!);
+    expect(backup!.files.find((f) => f.relativePath === 'alogin.html')!.status).toBe('saved');
+
+    // Il n'est plus proposé ensuite
+    const again = await publishService.getPublishPreflight('RTR-V7', superAdminCtx);
+    expect(again.diff.removableFiles).toEqual([]);
+  });
+
+  it('3 quater. Si la suppression tourne mal, l’annulation automatique remet le fichier supprimé', async () => {
+    const sim = await seedRouterWithSimulator({ routerId: 'RTR-V7', name: 'Router-V7-Undo', rosVersion: 'v7' });
+    await draftService.getOrInitDraft('RTR-V7', superAdminCtx);
+    await draftService.deleteDraftFileFromStudio('RTR-V7', 'alogin.html', superAdminCtx);
+    const origRemove = sim.removeHotspotFile.bind(sim);
+    vi.spyOn(sim, 'removeHotspotFile').mockImplementationOnce(async (p: string, o?: any) => {
+      await origRemove(p, o);
+      throw new Error('coupure juste après la suppression');
+    });
+    await expect(
+      publishService.publishDraftToRouter('RTR-V7', { confirmed: true, removeRemotePaths: ['alogin.html'] }, superAdminCtx)
+    ).rejects.toThrow();
+    expect(sim.inspectSimulatedFile('hotspot/alogin.html')!.content.toString('utf8')).toBe(untouchedAloginHtml);
+  });
+
   it('6. Échec de vérification / corruption durant le transfert : détecte le hash invalide, déclenche le rollback automatique et restaure l’état antérieur', async () => {
     const sim = await seedRouterWithSimulator({
       routerId: 'RTR-V7',

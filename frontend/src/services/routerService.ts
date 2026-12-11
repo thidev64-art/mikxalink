@@ -400,6 +400,12 @@ export const routerService = {
       buildWalledGardenSyncPayload(options)
     );
   },
+  async analyzeMikhmonImport(id: string): Promise<MikhmonAnalysisDto> {
+    return apiClient.get<MikhmonAnalysisDto>(`/routers/${id}/mikhmon-import`);
+  },
+  async runMikhmonImport(id: string, payload: MikhmonImportPayload): Promise<MikhmonImportResultDto> {
+    return apiClient.post<MikhmonImportResultDto>(`/routers/${id}/mikhmon-import`, payload);
+  },
   async getOnlineTicketConfig(id: string): Promise<RouterOnlineTicketConfigResponse> {
     return apiClient.get<RouterOnlineTicketConfigResponse>(`/routers/${id}/online-ticket-config`);
   },
@@ -429,3 +435,46 @@ export const routerService = {
   },
 };
 
+
+// ---------------------------------------------------------------------------
+// Import Mikhmon
+// ---------------------------------------------------------------------------
+export type MikhmonTicketState = 'unused' | 'active' | 'finished' | 'disabled';
+
+export interface MikhmonProfileAnalysisDto {
+  name: string;
+  mikhmon: {
+    expirationMode: string;
+    priceXOF: number | null;
+    sellingPriceXOF: number | null;
+    validityMinutes: number | null;
+    lockToMac: boolean;
+  } | null;
+  rateLimit: string | null;
+  sharedUsers: number;
+  usedByPlan: { id: string; name: string; imported: boolean } | null;
+  counts: Record<MikhmonTicketState, number> & { total: number; alreadyTracked: number };
+  suggested: { planName: string; priceXOF: number; validityMinutes: number | null; durationMinutes: number | null };
+}
+
+export interface MikhmonAnalysisDto {
+  routerId: string;
+  routerName: string;
+  routerOffsetMinutes: number;
+  profiles: MikhmonProfileAnalysisDto[];
+  totalUsers: number;
+}
+
+export interface MikhmonImportPayload {
+  profiles: Array<{ profileName: string; planName?: string; priceXOF?: number }>;
+  include: { unused: boolean; active: boolean; finished: boolean };
+}
+
+export interface MikhmonImportResultDto {
+  plansCreated: number;
+  plansReused: number;
+  ticketsImported: Record<MikhmonTicketState, number>;
+  skippedAlreadyTracked: number;
+  skippedByChoice: number;
+  errors: string[];
+}

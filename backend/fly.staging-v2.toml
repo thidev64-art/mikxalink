@@ -25,6 +25,11 @@ primary_region = "cdg"
     method = "GET"
     path = "/api/v1/health"
 
+# Disque persistant : sauvegardes et brouillons de portail captif (hors Firestore, conservés entre déploiements)
+[mounts]
+  source = "portal_storage"
+  destination = "/app/storage"
+
 [[vm]]
   cpu_kind = "shared"
   cpus = 1

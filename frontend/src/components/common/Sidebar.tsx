@@ -33,6 +33,7 @@ const navSections: { title: string; items: NavItem[] }[] = [
     title: 'Supervision',
     items: [
       { name: "Vue d'ensemble", href: '/admin/dashboard', icon: DashboardIcon },
+      { name: 'Statistiques', href: '/admin/statistics', icon: FinanceIcon },
       { name: 'Comptabilité & Trésorerie', href: '/admin/accounting', icon: FinanceIcon },
     ],
   },

@@ -43,7 +43,7 @@ export interface RelayHandshakeRequest {
  * (contourne la limite de 4095 octets de l'API RouterOS v6). Jamais d'hôte ni de port fournis par le client.
  */
 export interface RelayFileRequest {
-  action: 'file.read' | 'file.write';
+  action: 'file.read' | 'file.write' | 'file.read_batch' | 'file.write_batch';
   routerId: string;
   path: string;
   username: string;

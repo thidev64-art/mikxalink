@@ -762,7 +762,28 @@ export function PublicOrderStatusPage(): React.JSX.Element {
 
               {/* Actions prioritaires : Connexion automatique 1-clic + Téléchargement PNG */}
               <div className="space-y-2.5 pt-1 print:hidden">
-                {deliveredTicket.hotspotLoginForm && deliveredTicket.hotspotLoginForm.actionUrl ? (
+                {deliveredTicket.hotspotLoginForm &&
+                deliveredTicket.hotspotLoginForm.actionUrl &&
+                publicBuyService.getContext().fromMikxalinkPortal ? (
+                  // Achat lancé depuis un portail Mikxalink : retour au portail du routeur, qui se
+                  // connecte lui-même (mot de passe haché en CHAP). Le fragment # ne quitte pas le téléphone.
+                  <Button
+                    type="button"
+                    variant="black"
+                    size="lg"
+                    leftIcon={<LogIn className="w-4 h-4 text-white" />}
+                    className="w-full rounded-full font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                    data-testid="hotspot-portal-return-login"
+                    onClick={() => {
+                      const form = deliveredTicket.hotspotLoginForm!;
+                      window.location.href = `${form.actionUrl.split('#')[0]}#mx-u=${encodeURIComponent(
+                        deliveredTicket.username
+                      )}&mx-p=${encodeURIComponent(deliveredTicket.password)}`;
+                    }}
+                  >
+                    Se connecter automatiquement au Wi-Fi
+                  </Button>
+                ) : deliveredTicket.hotspotLoginForm && deliveredTicket.hotspotLoginForm.actionUrl ? (
                   <form
                     method="POST"
                     action={deliveredTicket.hotspotLoginForm.actionUrl}

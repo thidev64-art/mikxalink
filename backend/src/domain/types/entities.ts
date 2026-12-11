@@ -182,6 +182,8 @@ export interface PlanEntity extends BaseDomainEntity {
   lastProfileSyncedAt?: Date | null;
   lastProfileSyncError?: string | null;
   status: PlanStatus;
+  /** Forfait recréé depuis un profil existant du routeur (ex. Mikhmon) : suivi seulement, le profil n'est jamais modifié. */
+  importSource?: 'mikhmon' | null;
 }
 
 // -------------------------------------------------------------

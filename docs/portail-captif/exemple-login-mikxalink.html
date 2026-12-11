@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$(identity) — Wi-Fi</title>
+  <!--
+    Exemple de portail Mikxalink (phase 1).
+    Les éléments data-mx sont des composants fonctionnels : leur apparence est libre,
+    leur comportement (forfaits, achat, connexion, récupération) est fourni par Mikxalink
+    au moment de la publication. Aucun autre fichier n'est nécessaire.
+  -->
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: #0f172a; color: #e2e8f0; }
+    .page { max-width: 440px; margin: 0 auto; padding: 28px 18px 40px; }
+    .marque { text-align: center; margin-bottom: 22px; }
+    .marque h1 { margin: 0; font-size: 26px; color: #fff; }
+    .marque p { margin: 6px 0 0; color: #94a3b8; font-size: 14px; }
+    .carte { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+    .carte h2 { margin: 0 0 12px; font-size: 16px; color: #fff; }
+    .forfait { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #334155; }
+    .forfait:first-child { border-top: 0; }
+    .forfait strong { display: block; color: #fff; }
+    .forfait span { color: #94a3b8; font-size: 13px; }
+    .prix { color: #fbbf24; font-weight: 700; white-space: nowrap; }
+    button, .bouton { display: inline-block; border: 0; border-radius: 999px; padding: 11px 18px; font-weight: 700; font-size: 15px; cursor: pointer; text-decoration: none; text-align: center; }
+    .acheter { background: #f97316; color: #fff; }
+    .large { width: 100%; }
+    .connexion { background: #22c55e; color: #052e16; margin-top: 10px; }
+    input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 16px; }
+    .erreur, .message { color: #fca5a5; font-size: 14px; margin: 0 0 10px; }
+    .lien { display: block; text-align: center; color: #93c5fd; font-size: 14px; margin-top: 14px; }
+    .mx-vide { color: #94a3b8; }
+    [data-mx-modele] { display: none; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="marque">
+      <h1>$(identity)</h1>
+      <p>Bienvenue ! Achetez un forfait ou connectez-vous avec votre code.</p>
+    </div>
+
+    <div class="carte">
+      <h2>Nos forfaits</h2>
+      <!-- Liste des forfaits réellement en vente sur ce routeur. Le modèle ci-dessous est répété pour chacun. -->
+      <div data-mx="forfaits">
+        <div data-mx-modele class="forfait">
+          <div>
+            <strong>{{nom}}</strong>
+            <span>{{duree}}</span>
+          </div>
+          <div>
+            <div class="prix">{{prix}}</div>
+            <button type="button" class="acheter" data-mx="acheter" data-mx-forfait="{{id}}">Acheter</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="carte">
+      <h2>J'ai déjà un code</h2>
+      <p class="erreur" data-mx="erreur"></p>
+      <form data-mx="connexion" data-mx-mode="code">
+        <p class="message" data-mx="message" style="display:none"></p>
+        <input name="code" placeholder="Votre code Wi-Fi" autocomplete="off" autocapitalize="characters">
+        <button type="submit" class="connexion large">Se connecter</button>
+      </form>
+      <a href="#" class="lien" data-mx="recuperer">J'ai payé mais je n'ai pas reçu mon code</a>
+    </div>
+  </div>
+</body>
+</html>

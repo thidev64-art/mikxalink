@@ -63,6 +63,10 @@ export class FirestoreTicketRepository
     return this.findWhere('batchId', '==', batchId, limit, tx);
   }
 
+  async findByMacAddress(macAddress: string, limit = 20): Promise<TicketEntity[]> {
+    return this.findWhere('macAddress', '==', macAddress, limit);
+  }
+
   async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000, tx?: admin.firestore.Transaction): Promise<TicketEntity[]> {
     return this.findWhere('originPointOfSaleId', '==', pointOfSaleId, limit, tx);
   }

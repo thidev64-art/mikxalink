@@ -26,6 +26,7 @@ import {
   FolderSearch,
   Palette,
   ReceiptText,
+  BarChart3,
   Users,
   Search,
   ChevronRight,
@@ -84,6 +85,7 @@ const adminSections: NavSection[] = [
     title: 'Commercial',
     items: [
       { name: 'Tableau de Bord', href: '/admin/dashboard', icon: DashboardIcon },
+      { name: 'Statistiques', href: '/admin/statistics', icon: BarChart3 },
       { name: 'Ventes & Transactions', href: '/admin/sales', icon: ReceiptText },
       { name: 'Clients', href: '/admin/customers', icon: Users },
       { name: 'Trésorerie', href: '/admin/accounting', icon: FinanceIcon },

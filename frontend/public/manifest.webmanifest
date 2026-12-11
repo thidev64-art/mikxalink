@@ -1,7 +1,7 @@
 {
   "name": "MIKXALINK — Plateforme Wi-Fi & MikroTik",
   "short_name": "MIKXALINK",
-  "description": "Plateforme SaaS d'automatisation, orchestration réseau MikroTik et commercialisation Wi-Fi Hotspot.",
+  "description": "Ventes Wi-Fi, tickets et routeurs MikroTik : suivez votre réseau et recevez les alertes sur votre téléphone.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F7F8FA",
@@ -11,13 +11,22 @@
       "src": "/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
-  ]
+  ],
+  "id": "/",
+  "scope": "/",
+  "lang": "fr"
 }

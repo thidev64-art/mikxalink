@@ -52,6 +52,17 @@ export class CaptivePortalPublishController {
     }
   };
 
+  /** GET .../routers/:routerId/publish/progress — avancement de l'opération en cours (mémoire, sans Firestore). */
+  getOperationProgress = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const progress = this.publishService.getOperationProgress(req.params.routerId as string, getExecutionContext(req));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ success: true, data: progress });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   /**
    * POST /api/v1/admin/captive-portals/routers/:routerId/publish
    * Publie explicitement le portail captif sur le MikroTik cible après sauvegarde préalable et vérification d'intégrité.
@@ -73,6 +84,9 @@ export class CaptivePortalPublishController {
               ? req.body.expectedPackageHash
               : undefined,
           notes: typeof req.body?.notes === 'string' ? req.body.notes : undefined,
+          removeRemotePaths: Array.isArray(req.body?.removeRemotePaths)
+            ? req.body.removeRemotePaths.filter((x: unknown): x is string => typeof x === 'string')
+            : undefined,
         },
         context
       );

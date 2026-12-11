@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/Input';
 import { PageAlert } from '@/components/ui/PageAlert';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { planService, PlanItem, CreatePlanPayload } from '@/services/planService';
+import { PlanTimeFields, planTimePayload, planValidityMinutes, formatPlanMinutes } from '@/components/admin/PlanTimeFields';
 import { infrastructureService, WifiZoneItem } from '@/services/infrastructureService';
 import { routerService, RouterItem } from '@/services/routerService';
 
@@ -29,13 +30,15 @@ export function PlansPage(): React.JSX.Element {
   const [actionLoading, setActionLoading] = useState(false);
   const [syncingPlanId, setSyncingPlanId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [formValidity, setFormValidity] = useState<number | null>(1440);
+  const [timeEdit, setTimeEdit] = useState<{ plan: PlanItem; durationMinutes: number; validityMinutes: number | null } | null>(null);
 
   const [form, setForm] = useState<CreatePlanPayload>({
     name: '',
     description: '',
     priceAmountXOF: 500,
-    timeAccountingMode: 'calendar_validity',
-    durationMinutes: 60,
+    timeAccountingMode: 'accumulated_uptime',
+    durationMinutes: 1440,
     rateLimit: '2M/1M',
     mikrotikProfile: '',
     sharedUsers: 1,
@@ -92,6 +95,10 @@ export function PlansPage(): React.JSX.Element {
       setFeedback({ type: 'error', message: 'Veuillez renseigner tous les champs obligatoires du forfait.' });
       return;
     }
+    if (formValidity !== null && formValidity < form.durationMinutes) {
+      setFeedback({ type: 'error', message: 'La validité doit être au moins égale à la durée de connexion.' });
+      return;
+    }
 
     setActionLoading(true);
     try {
@@ -99,7 +106,7 @@ export function PlansPage(): React.JSX.Element {
         ...form,
         mikrotikProfile: form.mikrotikProfile.trim(),
         priceAmountXOF: Number(form.priceAmountXOF),
-        durationMinutes: Number(form.durationMinutes),
+        ...planTimePayload(Number(form.durationMinutes), formValidity),
         sharedUsers: Number(form.sharedUsers || 1),
       });
       setFeedback({
@@ -107,12 +114,13 @@ export function PlansPage(): React.JSX.Element {
         message: `Forfait "${form.name}" créé et profil Hotspot "${form.mikrotikProfile}" validé sur le MikroTik cible !`,
       });
       setIsCreateModalOpen(false);
+      setFormValidity(1440);
       setForm({
         name: '',
         description: '',
         priceAmountXOF: 500,
-        timeAccountingMode: 'calendar_validity',
-        durationMinutes: 60,
+        timeAccountingMode: 'accumulated_uptime',
+        durationMinutes: 1440,
         rateLimit: '2M/1M',
         mikrotikProfile: '',
         sharedUsers: 1,
@@ -137,6 +145,35 @@ export function PlansPage(): React.JSX.Element {
       fetchAll();
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Erreur lors de la modification' });
+    }
+  };
+
+  const handleSaveTime = async () => {
+    if (!timeEdit) return;
+    const { plan, durationMinutes, validityMinutes } = timeEdit;
+    if (durationMinutes <= 0) {
+      setFeedback({ type: 'error', message: 'Indiquez une durée de connexion.' });
+      return;
+    }
+    if (validityMinutes !== null && validityMinutes < durationMinutes) {
+      setFeedback({ type: 'error', message: 'La validité doit être au moins égale à la durée de connexion.' });
+      return;
+    }
+    setActionLoading(true);
+    try {
+      await planService.updatePlan(plan.id, planTimePayload(durationMinutes, validityMinutes));
+      setFeedback({
+        type: 'success',
+        message: `Forfait "${plan.name}" mis à jour : le routeur applique désormais ${formatPlanMinutes(durationMinutes)} de connexion${
+          validityMinutes ? ` et une validité de ${formatPlanMinutes(validityMinutes)}` : ', sans validité'
+        }.`,
+      });
+      setTimeEdit(null);
+      fetchAll();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message || 'Échec de la mise à jour du forfait' });
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -282,9 +319,15 @@ export function PlansPage(): React.JSX.Element {
                       <h3 className="text-base font-bold text-slate-900">{plan.name}</h3>
                       <p className="text-xs text-slate-500 mt-0.5">{plan.description || 'Sans description'}</p>
                     </div>
-                    <Badge variant={plan.status === 'active' ? 'success' : 'outline'}>
-                      {plan.status === 'active' ? 'Actif' : 'Inactif'}
-                    </Badge>
+                    {plan.importSource ? (
+                      <Badge variant="outline" title="Suivi des tickets créés avec Mikhmon. Ne se vend pas : créez un forfait Mikxalink pour vendre.">
+                        Importé de Mikhmon
+                      </Badge>
+                    ) : (
+                      <Badge variant={plan.status === 'active' ? 'success' : 'outline'}>
+                        {plan.status === 'active' ? 'Actif' : 'Inactif'}
+                      </Badge>
+                    )}
                   </div>
 
                   <div className="mt-4 flex items-baseline gap-1">
@@ -317,13 +360,28 @@ export function PlansPage(): React.JSX.Element {
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Durée allouée</span>
-                      <span className="font-semibold text-slate-800">
-                        {plan.durationMinutes >= 60
-                          ? `${Math.floor(plan.durationMinutes / 60)}h${
-                              plan.durationMinutes % 60 ? ` ${plan.durationMinutes % 60}m` : ''
-                            }`
-                          : `${plan.durationMinutes} min`}
+                      <span className="text-slate-500">Durée de connexion</span>
+                      <span className="font-semibold text-slate-800">{formatPlanMinutes(plan.durationMinutes)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Validité après 1re connexion</span>
+                      <span className="flex items-center gap-2">
+                        <span className="font-semibold text-slate-800">
+                          {planValidityMinutes(plan) ? formatPlanMinutes(planValidityMinutes(plan)) : 'Aucune'}
+                        </span>
+                        {!plan.importSource && <button
+                          type="button"
+                          onClick={() =>
+                            setTimeEdit({
+                              plan,
+                              durationMinutes: plan.durationMinutes,
+                              validityMinutes: planValidityMinutes(plan),
+                            })
+                          }
+                          className="text-[11px] font-semibold text-[#B84F0F] hover:underline cursor-pointer"
+                        >
+                          Modifier
+                        </button>}
                       </span>
                     </div>
 
@@ -349,7 +407,7 @@ export function PlansPage(): React.JSX.Element {
                 <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-400 font-mono">ID: {plan.id.slice(-8)}</span>
                   <div className="flex items-center gap-1.5">
-                    {plan.routerId && (
+                    {plan.routerId && !plan.importSource && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -360,14 +418,16 @@ export function PlansPage(): React.JSX.Element {
                         {isSyncing ? 'Vérif...' : 'Vérifier MikroTik'}
                       </Button>
                     )}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleToggleStatus(plan)}
-                      className="text-xs h-8"
-                    >
-                      {plan.status === 'active' ? 'Désactiver' : 'Activer'}
-                    </Button>
+                    {!plan.importSource && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleToggleStatus(plan)}
+                        className="text-xs h-8"
+                      >
+                        {plan.status === 'active' ? 'Désactiver' : 'Activer'}
+                      </Button>
+                    )}
                   </div>
                 </div>
               </Card>
@@ -494,54 +554,6 @@ export function PlansPage(): React.JSX.Element {
                 ))}
               </div>
             </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700">
-                Durée (Minutes) *
-              </label>
-              <Input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                step={1}
-                placeholder="Ex: 60, 600, 1440..."
-                value={form.durationMinutes > 0 ? form.durationMinutes : ''}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === '') {
-                    setForm({ ...form, durationMinutes: 0 });
-                    return;
-                  }
-                  const parsed = parseInt(raw, 10);
-                  setForm({
-                    ...form,
-                    durationMinutes: Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
-                  });
-                }}
-                required
-              />
-              <div className="flex flex-wrap gap-1 pt-0.5">
-                {[
-                  { label: '1h', min: 60 },
-                  { label: '5h', min: 300 },
-                  { label: '10h', min: 600 },
-                  { label: '24h', min: 1440 },
-                  { label: '7j', min: 10080 },
-                ].map((preset) => (
-                  <button
-                    key={preset.min}
-                    type="button"
-                    onClick={() => setForm({ ...form, durationMinutes: preset.min })}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                      form.durationMinutes === preset.min
-                        ? 'bg-[#0B0B0E] text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-[#FFF4EC] hover:text-[#B84F0F]'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -569,19 +581,14 @@ export function PlansPage(): React.JSX.Element {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Mode de décompte du temps *
-            </label>
-            <select
-              value={form.timeAccountingMode}
-              onChange={(e) => setForm({ ...form, timeAccountingMode: e.target.value as any })}
-              className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-cobalt/30 bg-white"
-            >
-              <option value="calendar_validity">Validité calendaire continue (dès première connexion)</option>
-              <option value="accumulated_uptime">Temps cumulé / Uptime réel (pause lors de déconnexion)</option>
-            </select>
-          </div>
+          <PlanTimeFields
+            durationMinutes={form.durationMinutes}
+            validityMinutes={formValidity}
+            onChange={(v) => {
+              setForm({ ...form, durationMinutes: v.durationMinutes });
+              setFormValidity(v.validityMinutes);
+            }}
+          />
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -603,6 +610,32 @@ export function PlansPage(): React.JSX.Element {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={!!timeEdit}
+        onClose={() => !actionLoading && setTimeEdit(null)}
+        title={`Durée et validité — ${timeEdit?.plan.name ?? ''}`}
+        description="Le routeur MikroTik applique lui-même ces deux limites. Les tickets déjà vendus gardent leur durée ; la validité s’applique à tous les tickets de ce forfait."
+      >
+        {timeEdit && (
+          <div className="space-y-4">
+            <PlanTimeFields
+              durationMinutes={timeEdit.durationMinutes}
+              validityMinutes={timeEdit.validityMinutes}
+              disabled={actionLoading}
+              onChange={(v) => setTimeEdit({ ...timeEdit, ...v })}
+            />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setTimeEdit(null)} disabled={actionLoading}>
+                Annuler
+              </Button>
+              <Button type="button" onClick={handleSaveTime} disabled={actionLoading}>
+                {actionLoading ? 'Mise à jour du routeur…' : 'Enregistrer et appliquer au routeur'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

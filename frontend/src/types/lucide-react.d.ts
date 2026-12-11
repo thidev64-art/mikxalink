@@ -66,6 +66,8 @@ declare module 'lucide-react' {
   export const MapPin: LucideIcon;
   export const Menu: LucideIcon;
   export const Monitor: LucideIcon;
+  export const Tablet: LucideIcon;
+  export const Blocks: LucideIcon;
   export const MoreHorizontal: LucideIcon;
   export const MoreVertical: LucideIcon;
   export const PackageOpen: LucideIcon;
@@ -99,6 +101,8 @@ declare module 'lucide-react' {
   export const TrendingUp: LucideIcon;
   export const Type: LucideIcon;
   export const Undo2: LucideIcon;
+  export const Redo2: LucideIcon;
+  export const LayoutTemplate: LucideIcon;
   export const Upload: LucideIcon;
   export const User: LucideIcon;
   export const Users: LucideIcon;
@@ -109,6 +113,12 @@ declare module 'lucide-react' {
   export const XCircle: LucideIcon;
   export const Gauge: LucideIcon;
   export const HardDrive: LucideIcon;
+  export const Pencil: LucideIcon;
+  export const MousePointer2: LucideIcon;
+  export const Play: LucideIcon;
+  export const Code: LucideIcon;
+  export const Columns2: LucideIcon;
+  export const Zap: LucideIcon;
 
   const icons: Record<string, LucideIcon>;
   export default icons;

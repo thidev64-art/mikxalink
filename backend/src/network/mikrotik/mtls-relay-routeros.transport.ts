@@ -14,6 +14,33 @@ import {
 import { RelayHandshakeResponse } from './mtls-relay.types';
 import { redactSensitiveText } from '../../domain/utils/security.utils';
 
+/** Le relais déployé ne connaît pas encore les transferts groupés : repli fichier par fichier. */
+export class RelayBatchUnsupportedError extends Error {
+  constructor() {
+    super('Transferts groupés non pris en charge par ce relais');
+    this.name = 'RelayBatchUnsupportedError';
+  }
+}
+
+/** Découpe une liste pour que chaque trame de négociation reste sous ~3 500 octets (limite relais : 4 096). */
+export function chunkByFrameSize<T>(items: T[], weight: (item: T) => number, budget = 3200): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
+  let used = 0;
+  for (const item of items) {
+    const w = weight(item);
+    if (current.length && used + w > budget) {
+      chunks.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(item);
+    used += w;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
 export interface MtlsRelayClientOptions {
   relayHost: string;
   relayPort: number;
@@ -85,6 +112,163 @@ export class MtlsRelayRouterOSTransport implements IRouterOSBinaryTransport {
       content,
       false
     );
+  }
+
+  /**
+   * Lit plusieurs fichiers dans une seule session FTP du relais (lots découpés pour rester sous la limite
+   * de la trame de négociation). Retourne null pour un fichier absent.
+   * Lève RelayBatchUnsupportedError si le relais n'a pas encore cette fonction (l'appelant revient au fichier par fichier).
+   */
+  async readFilesViaRelay(
+    routerId: string,
+    filePaths: string[],
+    credentials: { username: string; password: string },
+    maxSizeBytes: number,
+    onFile?: (path: string) => void
+  ): Promise<Map<string, Buffer | null>> {
+    const out = new Map<string, Buffer | null>();
+    for (const chunk of chunkByFrameSize(filePaths, (p) => p.length + 4)) {
+      await this.relayBatchExchange(
+        { action: 'file.read_batch', routerId, paths: chunk, ...credentials, maxSizeBytes },
+        null,
+        (path, content) => {
+          out.set(path, content);
+          onFile?.(path);
+        }
+      );
+    }
+    return out;
+  }
+
+  /** Écrit plusieurs fichiers dans une seule session FTP du relais ; onFile après chaque fichier confirmé. */
+  async writeFilesViaRelay(
+    routerId: string,
+    files: Array<{ path: string; content: Buffer }>,
+    credentials: { username: string; password: string },
+    onFile?: (path: string) => void
+  ): Promise<void> {
+    for (const chunk of chunkByFrameSize(files, (f) => f.path.length + 24)) {
+      await this.relayBatchExchange(
+        {
+          action: 'file.write_batch',
+          routerId,
+          files: chunk.map((f) => ({ path: f.path, size: f.content.length })),
+          ...credentials,
+        },
+        Buffer.concat(chunk.map((f) => f.content)),
+        (path) => onFile?.(path)
+      );
+    }
+  }
+
+  private relayBatchExchange(
+    request: Record<string, unknown>,
+    body: Buffer | null,
+    onItem: (path: string, content: Buffer | null) => void
+  ): Promise<void> {
+    // Délai d'inactivité : relancé à chaque fichier reçu ou confirmé (un lot peut durer plusieurs minutes)
+    const idleMs = Math.max(this.relayOptions.defaultTimeoutMs ?? 0, 120_000);
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let buffer = Buffer.alloc(0);
+      let pendingFile: { path: string; size: number } | null = null;
+      let anyFrame = false;
+
+      const finish = (err: Error | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (!socket.destroyed) socket.destroy();
+        if (err) reject(err);
+        else resolve();
+      };
+      let timer = setTimeout(() => finish(new MikrotikTimeoutError('Délai dépassé pendant un transfert groupé via le relais mTLS')), idleMs);
+      const touch = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(new MikrotikTimeoutError('Délai dépassé pendant un transfert groupé via le relais mTLS')), idleMs);
+      };
+
+      const socket = tls.connect(
+        {
+          host: this.relayOptions.relayHost,
+          port: this.relayOptions.relayPort,
+          ca: this.relayOptions.ca,
+          cert: this.relayOptions.cert,
+          key: this.relayOptions.key,
+          minVersion: 'TLSv1.2',
+          rejectUnauthorized: true,
+        },
+        () => {
+          socket.write(JSON.stringify(request) + '\n');
+          if (body && body.length > 0) socket.write(body);
+        }
+      );
+
+      const drain = () => {
+        while (!settled) {
+          if (pendingFile) {
+            if (buffer.length < pendingFile.size) return;
+            const content = buffer.subarray(0, pendingFile.size);
+            buffer = buffer.subarray(pendingFile.size);
+            const done = pendingFile;
+            pendingFile = null;
+            onItem(done.path, Buffer.from(content));
+            continue;
+          }
+          const idx = buffer.indexOf(0x0a);
+          if (idx === -1) {
+            if (buffer.length > 8192) finish(new MikrotikUnreachableError('Réponse du relais mTLS trop volumineuse'));
+            return;
+          }
+          let frame: Record<string, any>;
+          try {
+            frame = JSON.parse(buffer.subarray(0, idx).toString('utf8'));
+          } catch {
+            finish(new MikrotikUnreachableError('Réponse JSON invalide reçue du relais mTLS'));
+            return;
+          }
+          buffer = buffer.subarray(idx + 1);
+          const firstFrame = !anyFrame;
+          anyFrame = true;
+          touch();
+          if (frame.status === 'file') {
+            if (frame.missing) onItem(String(frame.path), null);
+            else pendingFile = { path: String(frame.path), size: Number(frame.size) || 0 };
+          } else if (frame.status === 'progress') {
+            onItem(String(frame.path), null);
+          } else if (frame.status === 'connected') {
+            finish(null);
+            return;
+          } else {
+            const detail = redactSensitiveText(String(frame.message || 'Transfert refusé'));
+            // Ancien relais : action inconnue → il répond « action=connect obligatoire » dès la première trame
+            if (firstFrame && frame.code === 'INVALID_HANDSHAKE' && /action="connect"/.test(detail)) {
+              finish(new RelayBatchUnsupportedError());
+              return;
+            }
+            finish(
+              frame.code === 'FILE_AUTH_FAILED'
+                ? new MikrotikAuthenticationError(`Transfert de fichier refusé par le routeur : ${detail}`)
+                : new MikrotikUnreachableError(
+                    `Transfert de fichiers via le relais impossible (${frame.code || 'UNKNOWN'}) : ${detail}`
+                  )
+            );
+            return;
+          }
+        }
+      };
+
+      socket.on('data', (chunk: Buffer) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        drain();
+      });
+      socket.on('error', (err: Error) =>
+        finish(new MikrotikUnreachableError(`Erreur de liaison avec le relais mTLS : ${err.message}`))
+      );
+      socket.on('close', () => {
+        if (!settled) finish(new MikrotikUnreachableError('Liaison avec le relais mTLS interrompue'));
+      });
+    });
   }
 
   private relayFileExchange(

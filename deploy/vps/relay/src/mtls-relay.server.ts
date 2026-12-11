@@ -9,7 +9,18 @@ import {
   RelayHandshakeResponse,
   RelayRegistryReloadReport,
 } from './mtls-relay.types';
-import { ftpRetrieve, ftpStore, RouterFtpError, validateRouterFilePath } from './router-ftp.client';
+import {
+  ftpRetrieve,
+  ftpRetrieveMany,
+  ftpStore,
+  ftpStoreMany,
+  RouterFtpError,
+  validateRouterFilePath,
+} from './router-ftp.client';
+
+/** Lots de fichiers (une seule session FTP) : bornes fixées côté relais. */
+const MAX_BATCH_FILES = 300;
+const MAX_BATCH_TOTAL_BYTES = 64 * 1024 * 1024;
 
 const ALLOWED_CONTROL_ACTIONS = new Set<RelayControlAction>([
   'admin.health',
@@ -783,7 +794,12 @@ export class TikWiFiMtlsRelayServer {
     }
 
     // 1bis. Transfert de fichier via FTP dans le tunnel (lecture / écriture uniquement)
-    if (request.action === 'file.read' || request.action === 'file.write') {
+    if (
+      request.action === 'file.read' ||
+      request.action === 'file.write' ||
+      request.action === 'file.read_batch' ||
+      request.action === 'file.write_batch'
+    ) {
       this.processFileRequest(clientSocket, request, remainingBytes, certInfo);
       return;
     }
@@ -1052,9 +1068,34 @@ export class TikWiFiMtlsRelayServer {
       fail('INVALID_HANDSHAKE', 'Identifiants du routeur manquants ou invalides');
       return;
     }
-    let remotePath: string;
+    const isBatch = request.action === 'file.read_batch' || request.action === 'file.write_batch';
+    let remotePath = '';
+    let batchPaths: string[] = [];
+    let batchSizes: number[] = [];
     try {
-      remotePath = validateRouterFilePath(request.path);
+      if (request.action === 'file.read_batch') {
+        if (!Array.isArray(request.paths) || request.paths.length === 0 || request.paths.length > MAX_BATCH_FILES) {
+          throw new Error(`Liste de fichiers invalide (1 à ${MAX_BATCH_FILES})`);
+        }
+        batchPaths = request.paths.map((x) => validateRouterFilePath(x));
+      } else if (request.action === 'file.write_batch') {
+        if (!Array.isArray(request.files) || request.files.length === 0 || request.files.length > MAX_BATCH_FILES) {
+          throw new Error(`Liste de fichiers invalide (1 à ${MAX_BATCH_FILES})`);
+        }
+        for (const f of request.files as Array<Record<string, unknown>>) {
+          const size = f?.size;
+          if (typeof size !== 'number' || !Number.isInteger(size) || size < 0 || size > this.maxFileSizeBytes) {
+            throw new Error(`Taille de fichier invalide (maximum ${this.maxFileSizeBytes} octets)`);
+          }
+          batchPaths.push(validateRouterFilePath(f.path));
+          batchSizes.push(size);
+        }
+        if (batchSizes.reduce((a, b) => a + b, 0) > MAX_BATCH_TOTAL_BYTES) {
+          throw new Error(`Lot trop volumineux (maximum ${MAX_BATCH_TOTAL_BYTES} octets)`);
+        }
+      } else {
+        remotePath = validateRouterFilePath(request.path);
+      }
     } catch (err) {
       fail('INVALID_HANDSHAKE', err instanceof Error ? err.message : 'Chemin invalide');
       return;
@@ -1118,6 +1159,91 @@ export class TikWiFiMtlsRelayServer {
         else this.activeFileTransfers.set(routerId, left);
       }
     };
+
+    if (isBatch && request.action === 'file.read_batch') {
+      const requestedMax =
+        typeof request.maxSizeBytes === 'number' && request.maxSizeBytes > 0
+          ? Math.min(request.maxSizeBytes, this.maxFileSizeBytes)
+          : this.maxFileSizeBytes;
+      void track(async () => {
+        let count = 0;
+        await ftpRetrieveMany(target, batchPaths, requestedMax, async (path, content) => {
+          if (clientSocket.destroyed) throw new RouterFtpError('Client déconnecté', 'FTP_UNREACHABLE');
+          count++;
+          const frame = content
+            ? { status: 'file', path, size: content.length }
+            : { status: 'file', path, missing: true };
+          clientSocket.write(JSON.stringify(frame) + '\n');
+          if (content && content.length > 0) {
+            // Respecter la contre-pression du socket client entre deux fichiers
+            if (!clientSocket.write(content)) {
+              await new Promise<void>((resolve) => clientSocket.once('drain', () => resolve()));
+            }
+          }
+        });
+        if (clientSocket.destroyed) return;
+        const done: RelayHandshakeResponse = { status: 'connected', routerId, size: count };
+        clientSocket.end(JSON.stringify(done) + '\n');
+      });
+      return;
+    }
+
+    if (isBatch) {
+      // file.write_batch : lire exactement la somme des tailles annoncées, puis écrire dans une seule session FTP
+      const total = batchSizes.reduce((a, b) => a + b, 0);
+      let receivedBatch = remainingBytes;
+      let startedBatch = false;
+      const batchTimer = setTimeout(() => {
+        if (!startedBatch) {
+          clientSocket.removeListener('data', onBatchData);
+          fail('FILE_TRANSFER_FAILED', 'Délai dépassé pendant la réception des fichiers à transférer');
+        }
+      }, this.fileTransferTimeoutMs);
+      const startBatch = () => {
+        if (startedBatch) return;
+        startedBatch = true;
+        clearTimeout(batchTimer);
+        clientSocket.removeListener('data', onBatchData);
+        let offset = 0;
+        const files = batchPaths.map((path, i) => {
+          const content = receivedBatch.subarray(offset, offset + batchSizes[i]);
+          offset += batchSizes[i];
+          return { path, content };
+        });
+        void track(async () => {
+          await ftpStoreMany(target, files, (path, index) => {
+            if (clientSocket.destroyed) throw new RouterFtpError('Client déconnecté', 'FTP_UNREACHABLE');
+            clientSocket.write(JSON.stringify({ status: 'progress', index, path }) + '\n');
+          });
+          if (clientSocket.destroyed) return;
+          const ok: RelayHandshakeResponse = { status: 'connected', routerId, size: files.length };
+          clientSocket.end(JSON.stringify(ok) + '\n');
+        });
+      };
+      const onBatchData = (chunk: Buffer) => {
+        receivedBatch = Buffer.concat([receivedBatch, chunk]);
+        if (receivedBatch.length > total) {
+          clearTimeout(batchTimer);
+          clientSocket.removeListener('data', onBatchData);
+          startedBatch = true;
+          fail('INVALID_HANDSHAKE', 'Plus d’octets reçus que la taille annoncée');
+          return;
+        }
+        if (receivedBatch.length === total) startBatch();
+      };
+      if (receivedBatch.length > total) {
+        clearTimeout(batchTimer);
+        fail('INVALID_HANDSHAKE', 'Plus d’octets reçus que la taille annoncée');
+        return;
+      }
+      if (receivedBatch.length === total) {
+        startBatch();
+      } else {
+        clientSocket.on('data', onBatchData);
+        clientSocket.once('close', () => clearTimeout(batchTimer));
+      }
+      return;
+    }
 
     if (request.action === 'file.read') {
       const requestedMax =

@@ -389,6 +389,15 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
    * Utilitaire d'inspection de test (hors interface IMikrotikClient) permettant aux tests
    * de vérifier les attributs internes d'un utilisateur simulé (dont mode vc / up).
    */
+  /** Utilitaire de test : consommation observée d'un utilisateur Hotspot simulé. */
+  setSimulatedUserUsage(
+    username: string,
+    usage: { uptimeSeconds?: number; bytesIn?: number; bytesOut?: number; macAddress?: string | null }
+  ): void {
+    const u = this.state.users.get(username);
+    if (u) Object.assign(u, usage);
+  }
+
   inspectSimulatedUser(username: string): (MikrotikHotspotUser & { password: string }) | undefined {
     const u = this.state.users.get(username);
     return u ? { ...u } : undefined;
@@ -421,6 +430,55 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
     };
     this.state.activeSessions.set(id, record);
     return { ...record };
+  }
+
+  /** Horloge simulée du routeur (format RouterOS 6). */
+  public simulatedClock = { date: 'dec/11/2026', time: '12:00:00' };
+
+  async listHotspotUsersWithPasswords(): Promise<Array<MikrotikHotspotUser & { password: string }>> {
+    this.guardOperation('listHotspotUsersWithPasswords');
+    return Array.from(this.state.users.values()).map((u) => ({ ...u }));
+  }
+
+  async getRouterClock(): Promise<{ date: string; time: string }> {
+    this.guardOperation('getRouterClock');
+    return { ...this.simulatedClock };
+  }
+
+  /** Appareils simulés de la table /ip hotspot host (MAC → IP). */
+  public simulatedHosts = new Map<string, string>();
+
+  async findHotspotHostByMac(
+    macAddress: string
+  ): Promise<{ macAddress: string; address: string; authorized: boolean } | null> {
+    this.guardOperation('findHotspotHostByMac');
+    const mac = macAddress.toUpperCase();
+    const address = this.simulatedHosts.get(mac);
+    if (!address) return null;
+    const authorized = Array.from(this.state.activeSessions.values()).some((s) => s.macAddress.toUpperCase() === mac);
+    return { macAddress: mac, address, authorized };
+  }
+
+  async loginHotspotDevice(input: {
+    username: string;
+    password: string;
+    macAddress: string;
+    ipAddress: string;
+  }): Promise<void> {
+    this.guardOperation('loginHotspotDevice');
+    const u = this.state.users.get(input.username);
+    if (!u || u.password !== input.password) throw new MikrotikCommandRejectedError('invalid username or password');
+    if (u.disabled) throw new MikrotikCommandRejectedError('user is disabled');
+    this.seedActiveSession({
+      user: input.username,
+      address: input.ipAddress,
+      macAddress: input.macAddress.toUpperCase(),
+      uptimeSeconds: 0,
+      sessionTimeLeftSeconds: null,
+      bytesIn: 0,
+      bytesOut: 0,
+      loginBy: 'api',
+    });
   }
 
   clearActiveSessions(): void {
@@ -536,6 +594,8 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
       statusAutorefresh: input.statusAutorefresh ?? '00:01:00',
       onLoginScript: input.onLoginScript ?? null,
       onLogoutScript: input.onLogoutScript ?? null,
+      addMacCookie: input.addMacCookie ?? false,
+      macCookieTimeout: input.macCookieTimeout ?? '3d00:00:00',
     };
 
     this.state.profiles.set(name, created);
@@ -568,6 +628,8 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
         update.onLoginScript !== undefined ? update.onLoginScript : existing.onLoginScript,
       onLogoutScript:
         update.onLogoutScript !== undefined ? update.onLogoutScript : existing.onLogoutScript,
+      addMacCookie: update.addMacCookie !== undefined ? update.addMacCookie : existing.addMacCookie,
+      macCookieTimeout: update.macCookieTimeout ?? existing.macCookieTimeout,
     };
 
     this.state.profiles.set(name, updated);
@@ -1443,6 +1505,16 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
 
   private simulatedSstpPassword: string | null = null;
   private simulatedHotspotActive = true;
+  /** Méthodes de connexion du profil serveur Hotspot simulé. */
+  public simulatedLoginBy = 'http-chap,http-pap,cookie';
+
+  async ensureHotspotLoginByIncludes(method: 'mac-cookie'): Promise<{ changed: boolean; profiles: string[] }> {
+    this.guardOperation('ensureHotspotLoginByIncludes');
+    const current = this.simulatedLoginBy.split(',').filter(Boolean);
+    if (current.includes(method)) return { changed: false, profiles: [] };
+    this.simulatedLoginBy = [...current, method].join(',');
+    return { changed: true, profiles: ['hsprof1'] };
+  }
   private simulatedHotspotAddress = '10.5.50.1';
   private simulatedHotspotDnsName: string | null = null;
 
@@ -1479,7 +1551,7 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
       htmlDirectory: this.simulatedHotspotActive ? this.hotspotDirectory : null,
       hotspotAddress: this.simulatedHotspotActive ? this.simulatedHotspotAddress : null,
       dnsName: this.simulatedHotspotActive ? this.simulatedHotspotDnsName : null,
-      loginBy: this.simulatedHotspotActive ? 'http-chap,http-pap,cookie' : null,
+      loginBy: this.simulatedHotspotActive ? this.simulatedLoginBy : null,
       recommendedLoginUrl: this.simulatedHotspotActive && host ? `http://${host}/login` : null,
     };
   }

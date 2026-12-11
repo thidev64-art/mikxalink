@@ -84,6 +84,28 @@ export const isOriginAllowed = (
   return false;
 };
 
+/**
+ * Origine d'un portail captif servi par un routeur MikroTik : toujours en HTTP simple
+ * (ex. http://10.5.50.1, http://wifi.lan). Les sites HTTPS inconnus restent refusés.
+ */
+export const isCaptivePortalOrigin = (origin: string): boolean =>
+  /^http:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin.trim());
+
+/** GET /api/v1/public/plans : seule route lisible depuis les portails captifs des routeurs. */
+export const isPublicPortalCatalogRead = (method: string, requestPath: string): boolean => {
+  if (method !== 'GET' && method !== 'OPTIONS') {
+    return false;
+  }
+  const prefix = env.API_PREFIX.replace(/\/+$/, '');
+  return requestPath.replace(/\/+$/, '') === `${prefix}/public/plans`;
+};
+
+export const isPortalDeviceReconnect = (method: string, requestPath: string): boolean => {
+  if (method !== 'POST' && method !== 'OPTIONS') return false;
+  const prefix = env.API_PREFIX.replace(/\/+$/, '');
+  return requestPath.replace(/\/+$/, '') === `${prefix}/public/devices/reconnect`;
+};
+
 export const configureSecurityMiddlewares = (app: Express): void => {
   // 1. Headers de sécurité HTTP avec Helmet
   app.use(
@@ -94,9 +116,15 @@ export const configureSecurityMiddlewares = (app: Express): void => {
     })
   );
 
-  // 2. Gestion stricte de CORS avec isolation Preview / Production
-  app.use(
-    cors({
+  // 2a. Lecture publique du catalogue de forfaits depuis les portails captifs hébergés sur les routeurs.
+  // Leur origine (ex. http://10.5.50.1) est imprévisible : lecture seule, sans cookie ni jeton.
+  // Les origines déjà autorisées gardent la politique stricte ci-dessous (avec identifiants).
+  const portalCatalogCors = cors({ origin: '*', credentials: false, methods: ['GET', 'OPTIONS'] });
+  // Reconnexion de l'appareil depuis le portail : POST simple (formulaire encodé), sans cookie ni jeton
+  const portalDeviceCors = cors({ origin: '*', credentials: false, methods: ['POST', 'OPTIONS'] });
+
+  // 2b. Gestion stricte de CORS avec isolation Preview / Production
+  const strictCors = cors({
       origin: (origin, callback) => {
         if (isOriginAllowed(origin)) {
           return callback(null, true);
@@ -108,8 +136,22 @@ export const configureSecurityMiddlewares = (app: Express): void => {
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Order-Token'],
-    })
-  );
+    });
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (
+      origin &&
+      !isOriginAllowed(origin) &&
+      isCaptivePortalOrigin(origin) &&
+      isPublicPortalCatalogRead(req.method, req.path)
+    ) {
+      return portalCatalogCors(req, res, next);
+    }
+    if (origin && !isOriginAllowed(origin) && isCaptivePortalOrigin(origin) && isPortalDeviceReconnect(req.method, req.path)) {
+      return portalDeviceCors(req, res, next);
+    }
+    return strictCors(req, res, next);
+  });
 
   // 3. Analyseurs de corps de requête avec capture du Buffer brut pour vérification de signature
   app.use(

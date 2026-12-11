@@ -239,6 +239,13 @@ export class InMemoryTicketRepository
     return item ? { ...item } : null;
   }
 
+  async findByMacAddress(macAddress: string, limit = 20): Promise<TicketEntity[]> {
+    return Array.from(this.items.values())
+      .filter((t) => t.macAddress === macAddress)
+      .slice(0, limit)
+      .map((t) => ({ ...t }));
+  }
+
   async findByCodes(codes: string[], tx?: any): Promise<TicketEntity[]> {
     tx?.recordRead?.('findByCodes');
     const upperSet = new Set(codes.map((c) => (c || '').trim().toUpperCase()).filter(Boolean));

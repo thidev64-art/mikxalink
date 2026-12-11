@@ -62,7 +62,14 @@ const ACTIVE_ONLY_STATUSES: TicketStatus[] = ['active'];
 const FLEET_CANDIDATE_LIMIT = 500;
 const UNREACHABLE_BASE_BACKOFF_MS = 3 * 60 * 1000; // 3 min
 const UNREACHABLE_MAX_BACKOFF_MS = 30 * 60 * 1000; // 30 min
-const NON_CANDIDATE_CODE_TTL_MS = 15 * 60 * 1000; // 15 min de cache négatif/terminal
+const NON_CANDIDATE_CODE_TTL_MS = 6 * 60 * 60 * 1000; // 6 h : codes inconnus (ex. comptes Mikhmon non importés) ou terminés
+const NON_CANDIDATE_CODE_MAX_ENTRIES = 50_000;
+/** Tickets actifs gardés en mémoire : relus seulement quand ils changent (filet de sécurité : 30 min). */
+const ACTIVE_CACHE_TTL_MS = 30 * 60 * 1000;
+/** Liste des routeurs gardée en mémoire entre deux cycles. */
+const ROUTERS_CACHE_TTL_MS = 10 * 60 * 1000;
+/** Liste complète des utilisateurs Hotspot relue au plus toutes les 10 min ; les sessions actives à chaque cycle. */
+const FULL_USER_SCAN_EVERY_MS = 10 * 60 * 1000;
 const PERIODIC_UPTIME_WRITE_MIN_DELTA_SEC = 120; // Évite d'écrire toutes les quelques secondes sur session stable
 const PERIODIC_BYTES_WRITE_MIN_DELTA = 100_000; // 100 Ko
 
@@ -109,6 +116,21 @@ export class MikrotikTicketUsageSyncService {
   private readonly unreachableFailuresByRouter = new Map<string, number>();
   private readonly nextAllowedAttemptMsByRouter = new Map<string, number>();
   private readonly knownNonCandidateCodeExpiryMs = new Map<string, number>();
+  private activeTicketsCache: { tickets: TicketEntity[]; loadedAtMs: number } | null = null;
+  private routersCache: { routers: RouterEntity[]; loadedAtMs: number } | null = null;
+  private readonly touchedTicketIds = new Set<string>();
+  private readonly lastFullUserScanMsByRouter = new Map<string, number>();
+
+  /**
+   * Oublie les caches (après un import de tickets, une création de routeur…) :
+   * le prochain cycle relit la base et reconnaît immédiatement les nouveaux codes.
+   */
+  invalidateCaches(): void {
+    this.knownNonCandidateCodeExpiryMs.clear();
+    this.activeTicketsCache = null;
+    this.routersCache = null;
+    this.touchedTicketIds.clear();
+  }
 
   constructor(
     private readonly routerRepo: IRouterRepository,
@@ -274,7 +296,11 @@ export class MikrotikTicketUsageSyncService {
 
       // Lectures strictement séquentielles (Mission 05.23-B : compatibilité RouterOS API)
       activeSessions = await client.listActiveHotspotSessions();
-      hotspotUsers = await client.listHotspotUsers();
+      const lastScan = this.lastFullUserScanMsByRouter.get(router.id);
+      if (options?.force || lastScan === undefined || nowMs - lastScan >= FULL_USER_SCAN_EVERY_MS) {
+        hotspotUsers = await client.listHotspotUsers();
+        this.lastFullUserScanMsByRouter.set(router.id, nowMs);
+      }
     } catch (err: unknown) {
       const safeError = redactSensitiveText(
         err instanceof Error ? err.message : 'Routeur MikroTik injoignable'
@@ -308,6 +334,7 @@ export class MikrotikTicketUsageSyncService {
           if (!alreadyExpired) continue;
 
           try {
+            this.touchedTicketIds.add(ticket.id);
             const expRes = await this.ticketService.expireOrExhaustTicket(
               { ticketId: ticket.id, evaluatedAt: now },
               SYSTEM_SYNC_CONTEXT
@@ -500,6 +527,7 @@ export class MikrotikTicketUsageSyncService {
               ? new Date(nowMs - activeSessionUptime * 1000)
               : now;
 
+          this.touchedTicketIds.add(ticket.id);
           const firstRes = await this.ticketService.recordTicketFirstLogin(
             {
               ticketId: ticket.id,
@@ -517,6 +545,7 @@ export class MikrotikTicketUsageSyncService {
 
           if (effectiveConsumedUptime > 0) {
             try {
+              this.touchedTicketIds.add(ticket.id);
               await this.ticketService.recordTicketSessionUpdate(
                 {
                   ticketId: ticket.id,
@@ -548,6 +577,7 @@ export class MikrotikTicketUsageSyncService {
               now
             )
           ) {
+            this.touchedTicketIds.add(ticket.id);
             const expRes = await this.ticketService.expireOrExhaustTicket(
               {
                 ticketId: ticket.id,
@@ -598,6 +628,7 @@ export class MikrotikTicketUsageSyncService {
 
           if (shouldPersistSessionUpdate) {
             try {
+              this.touchedTicketIds.add(ticket.id);
               await this.ticketService.recordTicketSessionUpdate(
                 {
                   ticketId: ticket.id,
@@ -627,6 +658,7 @@ export class MikrotikTicketUsageSyncService {
             now
           );
           if (shouldExpire) {
+            this.touchedTicketIds.add(ticket.id);
             const expRes = await this.ticketService.expireOrExhaustTicket(
               {
                 ticketId: ticket.id,
@@ -704,6 +736,7 @@ export class MikrotikTicketUsageSyncService {
       >
     >
   ): Promise<void> {
+    this.touchedTicketIds.add(ticketId);
     try {
       await this.ticketRepo.update(ticketId, patch);
     } catch (err: unknown) {
@@ -719,11 +752,11 @@ export class MikrotikTicketUsageSyncService {
     const key = (code || '').trim().toUpperCase();
     if (!key) return;
     // Borne mémoire de sécurité
-    if (this.knownNonCandidateCodeExpiryMs.size > 2000) {
+    if (this.knownNonCandidateCodeExpiryMs.size > NON_CANDIDATE_CODE_MAX_ENTRIES) {
       for (const [k, exp] of this.knownNonCandidateCodeExpiryMs.entries()) {
         if (exp <= nowMs) this.knownNonCandidateCodeExpiryMs.delete(k);
       }
-      if (this.knownNonCandidateCodeExpiryMs.size > 2000) {
+      if (this.knownNonCandidateCodeExpiryMs.size > NON_CANDIDATE_CODE_MAX_ENTRIES) {
         this.knownNonCandidateCodeExpiryMs.clear();
       }
     }
@@ -746,11 +779,32 @@ export class MikrotikTicketUsageSyncService {
    * ni les tickets terminaux (`expired`/`exhausted`/`disabled`).
    */
   private async loadCurrentlyActiveTickets(): Promise<TicketEntity[]> {
-    if (typeof this.ticketRepo.findByStatuses === 'function') {
-      return this.ticketRepo.findByStatuses(ACTIVE_ONLY_STATUSES, FLEET_CANDIDATE_LIMIT);
+    const nowMs = Date.now();
+    const cache = this.activeTicketsCache;
+    if (cache && nowMs - cache.loadedAtMs < ACTIVE_CACHE_TTL_MS) {
+      // Relire uniquement les tickets modifiés depuis le dernier cycle (0 lecture si rien n'a changé)
+      if (this.touchedTicketIds.size > 0) {
+        const ids = Array.from(this.touchedTicketIds);
+        this.touchedTicketIds.clear();
+        const byId = new Map(cache.tickets.map((t) => [t.id, t]));
+        for (const id of ids) {
+          const fresh = await this.ticketRepo.findById(id);
+          if (fresh && fresh.status === 'active') byId.set(id, fresh);
+          else byId.delete(id);
+        }
+        cache.tickets = Array.from(byId.values());
+      }
+      return cache.tickets;
     }
-    const all = await this.ticketRepo.findAll(FLEET_CANDIDATE_LIMIT);
-    return all.filter((t) => t.status === 'active');
+    let tickets: TicketEntity[];
+    if (typeof this.ticketRepo.findByStatuses === 'function') {
+      tickets = await this.ticketRepo.findByStatuses(ACTIVE_ONLY_STATUSES, FLEET_CANDIDATE_LIMIT);
+    } else {
+      tickets = (await this.ticketRepo.findAll(FLEET_CANDIDATE_LIMIT)).filter((t) => t.status === 'active');
+    }
+    this.touchedTicketIds.clear();
+    this.activeTicketsCache = { tickets, loadedAtMs: nowMs };
+    return tickets;
   }
 
   /**
@@ -957,7 +1011,11 @@ export class MikrotikTicketUsageSyncService {
     }
 
     try {
-      const routers = await this.routerRepo.findAll(200);
+      const nowRoutersMs = Date.now();
+      if (!this.routersCache || nowRoutersMs - this.routersCache.loadedAtMs >= ROUTERS_CACHE_TTL_MS) {
+        this.routersCache = { routers: await this.routerRepo.findAll(200), loadedAtMs: nowRoutersMs };
+      }
+      const routers = this.routersCache.routers;
       const activeRouters = routers.filter(
         (r) => r.status !== 'archived' && r.status !== 'maintenance'
       );

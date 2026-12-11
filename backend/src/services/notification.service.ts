@@ -9,6 +9,7 @@ import {
 import { INotificationRepository } from '../repositories/interfaces/repository.interfaces';
 import { generateEntityId } from '../domain/utils/id-generator';
 import { sharedReadCache, resolveReadCacheTtlMs } from '../domain/utils/memory-ttl-cache';
+import { getDefaultPushNotificationService } from './push-notification.service';
 
 const NOTIF_LIST_CACHE_TTL_MS = 45_000;
 
@@ -43,6 +44,9 @@ export class NotificationService {
 
     const created = await this.notificationRepo.create(entity as any, notifId);
     sharedReadCache.invalidatePrefix('notif:');
+    // Aussi sur les téléphones abonnés, sans retarder l'opération en cours
+    const push = getDefaultPushNotificationService();
+    if (push) void push.notify(created);
     return created;
   }
 

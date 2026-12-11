@@ -19,6 +19,7 @@ import {
 import { EntityLifecycleModal } from '@/components/admin/EntityLifecycleModal';
 import { WalledGardenSyncModal } from '@/components/admin/WalledGardenSyncModal';
 import { RouterOnboardingWizardModal } from '@/components/admin/RouterOnboardingWizardModal';
+import { MikhmonImportModal } from '@/components/admin/MikhmonImportModal';
 import { routerService, RouterItem, RouterPurchaseJourneyReadiness } from '@/services/routerService';
 import { infrastructureService, WifiZoneItem } from '@/services/infrastructureService';
 import { useAuthUser } from '@/hooks/useAuthUser';
@@ -43,6 +44,7 @@ export function AdminRoutersPage(): React.JSX.Element {
   const [selectedRouter, setSelectedRouter] = useState<RouterItem | null>(null);
   const [lifecycleRouter, setLifecycleRouter] = useState<RouterItem | null>(null);
   const [walledGardenModalRouter, setWalledGardenModalRouter] = useState<RouterItem | null>(null);
+  const [mikhmonRouter, setMikhmonRouter] = useState<RouterItem | null>(null);
 
   // Purchase Journey Modal State (Mission 05.20-D)
   const [purchaseJourneyModalRouter, setPurchaseJourneyModalRouter] = useState<RouterItem | null>(null);
@@ -626,6 +628,17 @@ export function AdminRoutersPage(): React.JSX.Element {
                             <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
                             Configurer Wallet Garden
                           </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={router.status === 'archived'}
+                            onClick={() => setMikhmonRouter(router)}
+                            className="w-full justify-center text-xs font-bold border-indigo-200 bg-indigo-50/70 text-indigo-800 hover:bg-indigo-100/80"
+                            title="Suivre dans Mikxalink les tickets déjà créés avec Mikhmon"
+                          >
+                            <Ticket className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
+                            Importer depuis Mikhmon
+                          </Button>
                         </div>
                       )}
                     </div>
@@ -635,6 +648,14 @@ export function AdminRoutersPage(): React.JSX.Element {
             </div>
           )}
         </div>
+      )}
+
+      {mikhmonRouter && (
+        <MikhmonImportModal
+          routerId={mikhmonRouter.id}
+          routerName={mikhmonRouter.name}
+          onClose={() => setMikhmonRouter(null)}
+        />
       )}
 
       {/* Assistant d'onboarding automatique Mikxalink (6 étapes) */}

@@ -1,3 +1,8 @@
+import {
+  alignProfileRouterSettings,
+  ensureMacCookieLogin,
+  planProfileRouterSettings,
+} from '../domain/utils/hotspot-validity-script';
 import crypto from 'node:crypto';
 import {
   IAuditLogRepository,
@@ -1493,15 +1498,19 @@ export class RouterOnboardingService {
               rateLimit: plan.rateLimit,
               sharedUsers: plan.sharedUsers || 1,
             });
+            await alignProfileRouterSettings(client as any, profileName, existingByName.get(profileName)!, plan);
           } else {
             await client.createHotspotProfile({
               name: profileName,
               rateLimit: plan.rateLimit,
               sharedUsers: plan.sharedUsers || 1,
+              ...planProfileRouterSettings(plan),
             });
           }
           syncedProfilesCount++;
         }
+
+        await ensureMacCookieLogin(client);
 
         // Relecture réelle de vérification
         const verifiedProfiles = await client.listHotspotProfiles();

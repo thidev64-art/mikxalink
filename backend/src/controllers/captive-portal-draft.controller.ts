@@ -100,6 +100,65 @@ export class CaptivePortalDraftController {
     }
   };
 
+  /** POST .../draft/assets — studio : envoi d'une image ou d'une police (base64). */
+  uploadDraftAsset = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const routerId = req.params.routerId as string;
+      const filePath = normalizeRelativePath(req.body.path);
+      if (!filePath) throw new BadRequestError('Le champ "path" est obligatoire');
+      const draft = await this.draftService.uploadDraftAsset(
+        routerId,
+        filePath,
+        req.body.contentBase64,
+        getExecutionContext(req)
+      );
+      res.status(200).json({ success: true, data: draft });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** POST .../draft/import — remplace le brouillon par un portail envoyé en ZIP. */
+  importDraftZip = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await this.draftService.importDraftZip(
+        req.params.routerId as string,
+        req.body.contentBase64,
+        getExecutionContext(req)
+      );
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** DELETE .../draft/files?path=... — studio : suppression d'un fichier. */
+  deleteDraftFile = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const routerId = req.params.routerId as string;
+      const filePath = normalizeRelativePath(String(req.query.path || ''));
+      if (!filePath) throw new BadRequestError('Le paramètre "path" est obligatoire');
+      const draft = await this.draftService.deleteDraftFileFromStudio(routerId, filePath, getExecutionContext(req));
+      res.status(200).json({ success: true, data: draft });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** POST .../draft/files/rename — studio : renommage d'un fichier. */
+  renameDraftFile = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const routerId = req.params.routerId as string;
+      const from = normalizeRelativePath(req.body.from);
+      const to = normalizeRelativePath(req.body.to);
+      if (!from || !to) throw new BadRequestError('Les champs "from" et "to" sont obligatoires');
+      const draft = await this.draftService.renameDraftFile(routerId, from, to, getExecutionContext(req));
+      res.status(200).json({ success: true, data: draft });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   /**
    * PUT /api/v1/admin/captive-portals/routers/:routerId/draft/files/content
    * Sauvegarde le contenu d'un fichier édité dans l'éditeur de code avancé.
@@ -228,9 +287,46 @@ export class CaptivePortalDraftController {
   };
 
   /**
+   * POST /api/v1/admin/captive-portals/routers/:routerId/draft/preview
+   * Aperçu en direct du studio : rend le portail avec les fichiers non enregistrés de l'éditeur.
+   */
+  previewPortalLive = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const routerId = req.params.routerId as string;
+      const body = req.body as { files?: Record<string, string>; simError?: boolean };
+      const context = getExecutionContext(req);
+      const previewHtml = await this.draftService.generateSimulatedPreview(routerId, context, {
+        simulateError: body.simError === true,
+        overrides: body.files || {},
+      });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(previewHtml);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
    * GET /api/v1/admin/captive-portals/routers/:routerId/draft/files/raw?path=...
    * Sert une ressource statique brute du brouillon (CSS, images, etc.) pour la prévisualisation.
    */
+  exportDraft = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const routerId = req.params.routerId as string;
+      const { buffer } = await this.draftService.exportDraftZip(routerId, getExecutionContext(req));
+      const safeId = routerId.replace(/[^A-Za-z0-9_-]/g, '');
+      const day = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="portail-${safeId}-${day}.zip"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(buffer);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   serveRawDraftAsset = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const routerId = req.params.routerId as string;

@@ -7,3 +7,4 @@ export * from './wireguard.types';
 export * from './withdrawal.types';
 export * from './gateway-agent.types';
 export * from './onboarding.types';
+export * from './push.types';

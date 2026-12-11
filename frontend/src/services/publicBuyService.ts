@@ -194,6 +194,8 @@ export interface EphemeralBuyContext {
   routerName: string | null;
   linkLoginOnly: string | null;
   activeOrderReference: string | null;
+  /** Achat lancé depuis un portail captif Mikxalink : le retour au Wi-Fi passe par ce portail (connexion CHAP). */
+  fromMikxalinkPortal?: boolean;
 }
 
 const SESSION_CONTEXT_KEY = 'tikwifi_ephemeral_buy_ctx_v1';
@@ -240,6 +242,7 @@ function hydrateFromSessionStorage(): void {
         linkLoginOnly:
           sanitizeHotspotLoginUrl(parsedCtx.linkLoginOnly) ?? memoryContext.linkLoginOnly,
         activeOrderReference: parsedCtx.activeOrderReference ?? memoryContext.activeOrderReference,
+        fromMikxalinkPortal: parsedCtx.fromMikxalinkPortal ?? memoryContext.fromMikxalinkPortal,
       };
     }
 
@@ -461,6 +464,7 @@ export const publicBuyService = {
     zoneName?: string | null;
     routerName?: string | null;
     linkLoginOnly?: string | null;
+    fromMikxalinkPortal?: boolean;
   }): EphemeralBuyContext {
     hydrateFromSessionStorage();
     if (params.routerId !== undefined) memoryContext.routerId = params.routerId || null;
@@ -469,6 +473,9 @@ export const publicBuyService = {
     if (params.routerName !== undefined) memoryContext.routerName = params.routerName || null;
     if (params.linkLoginOnly !== undefined) {
       memoryContext.linkLoginOnly = sanitizeHotspotLoginUrl(params.linkLoginOnly);
+    }
+    if (params.fromMikxalinkPortal !== undefined) {
+      memoryContext.fromMikxalinkPortal = params.fromMikxalinkPortal;
     }
     persistToSessionStorage();
     return { ...memoryContext };
@@ -488,6 +495,7 @@ export const publicBuyService = {
       ...(routerId ? { routerId } : {}),
       ...(zoneId ? { zoneId } : {}),
       ...(rawLinkLogin !== undefined ? { linkLoginOnly: rawLinkLogin } : {}),
+      ...(params.get('mx-portal') === '1' ? { fromMikxalinkPortal: true } : {}),
     });
   },
 

@@ -10,6 +10,10 @@ export class NotificationController {
     private vendorRepo?: IVendorRepository
   ) {}
 
+  /** Vendeur lié au compte connecté (utilisé aussi pour cibler les notifications push). */
+  resolveVendorIdFor = (req: Request, actorId: string, role: string): Promise<string | null> =>
+    this.resolveVendorId(req, actorId, role);
+
   private async resolveVendorId(req: Request, actorId: string, role: string): Promise<string | null> {
     if (role !== 'vendor') return null;
     if (req.authenticatedUser && req.authenticatedUser.vendorId !== undefined) {

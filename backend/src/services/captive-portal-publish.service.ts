@@ -24,6 +24,7 @@ import {
   IMikrotikClientFactory,
   MikrotikHotspotDirectoryInfo,
   MikrotikHotspotFileEntry,
+  MikrotikHotspotWriteResult,
   MikrotikUnreachableError,
   MikrotikTimeoutError,
   MikrotikAuthenticationError,
@@ -53,6 +54,23 @@ import {
   HotspotPortalFileStorage,
 } from './captive-portal-file.service';
 import { HotspotDraftFileStorage } from './captive-portal-draft.service';
+import {
+  MIKXALINK_RUNTIME_FILE_PATH,
+  PortalRuntimeContext,
+  injectPortalRuntime,
+} from '../portal-runtime/portal-runtime-injector';
+
+/**
+ * Vérifie et complète le Walled Garden du parcours d'achat (application, API, paiement).
+ * Retourne un message à afficher à l'administrateur, ou null si tout est déjà en place.
+ */
+export type PurchaseJourneyWalledGardenEnsurer = (routerId: string) => Promise<string | null>;
+
+/** Fournit la configuration des composants Mikxalink (URLs publiques, forfaits) pour un routeur. */
+export type PortalRuntimeContextResolver = (routerId: string) => Promise<PortalRuntimeContext | null>;
+
+/** Durée pendant laquelle un même contexte est réutilisé : aperçu puis publication gardent la même empreinte. */
+const PORTAL_RUNTIME_CONTEXT_TTL_MS = 5 * 60_000;
 
 export interface ValidatedPackageFile {
   relativePath: string;
@@ -123,6 +141,11 @@ export interface CaptivePortalPublishPreflightDto {
     preservedRemoteFilesCount: number;
     files: PublishPreflightFileDiff[];
     preservedRemoteFiles: string[];
+    /**
+     * Fichiers encore sur le routeur mais retirés du brouillon (ils venaient du portail récupéré
+     * ou d'une publication précédente). Supprimés seulement si l'administrateur coche l'option.
+     */
+    removableFiles: Array<{ relativePath: string; fullRouterPath: string; sizeBytes: number }>;
   };
   concurrency: {
     isLocked: boolean;
@@ -147,10 +170,63 @@ export interface CaptivePortalPublicationSummaryDto {
   history: HotspotPortalPublicationEntity[];
 }
 
+function backedUpSha(backup: HotspotPortalBackupEntity, relativePath: string): string {
+  return backup.files.find((f) => f.relativePath === relativePath)?.sha256 ?? '';
+}
+
+/** Avancement d'une publication / restauration (mémoire seulement). */
+export interface PortalOperationProgress {
+  operation: 'publish' | 'restore';
+  phase: 'connexion' | 'sauvegarde' | 'envoi' | 'verification' | 'suppression' | 'finalisation' | 'annulation';
+  done: number;
+  total: number;
+  currentFile: string | null;
+  /** Fichiers identiques sur le routeur, donc non renvoyés. */
+  skippedUnchanged: number;
+  startedAt: string;
+  updatedAt: string;
+}
+
 export class CaptivePortalPublishService {
   private static readonly activeInProcessLocks = new Set<string>();
+
+  /**
+   * Avancement des publications / restaurations en cours, en mémoire uniquement (aucune écriture Firestore) :
+   * la fenêtre de publication l'interroge toutes les quelques secondes.
+   */
+  private static readonly progressByRouter = new Map<string, PortalOperationProgress>();
+
+  private setProgress(routerId: string, patch: Partial<PortalOperationProgress> & Pick<PortalOperationProgress, 'phase'>): void {
+    const prev = CaptivePortalPublishService.progressByRouter.get(routerId);
+    CaptivePortalPublishService.progressByRouter.set(routerId, {
+      operation: patch.operation ?? prev?.operation ?? 'publish',
+      phase: patch.phase,
+      done: patch.done ?? 0,
+      total: patch.total ?? 0,
+      currentFile: patch.currentFile ?? null,
+      skippedUnchanged: patch.skippedUnchanged ?? prev?.skippedUnchanged ?? 0,
+      startedAt: prev?.startedAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  private clearProgress(routerId: string): void {
+    CaptivePortalPublishService.progressByRouter.delete(routerId);
+  }
+
+  /** Avancement de l'opération en cours sur ce routeur (null si aucune). */
+  getOperationProgress(routerId: string, context: ExecutionContext): PortalOperationProgress | null {
+    this.requireReadAccess(context);
+    return CaptivePortalPublishService.progressByRouter.get(routerId) ?? null;
+  }
   private readonly backupStorage: HotspotPortalFileStorage;
   private readonly draftStorage: HotspotDraftFileStorage;
+  private portalRuntimeResolver: PortalRuntimeContextResolver | null = null;
+  private walledGardenEnsurer: PurchaseJourneyWalledGardenEnsurer | null = null;
+  private readonly portalRuntimeContextCache = new Map<
+    string,
+    { context: PortalRuntimeContext | null; expiresAt: number }
+  >();
 
   constructor(
     private readonly routerRepo: IRouterRepository,
@@ -166,6 +242,38 @@ export class CaptivePortalPublishService {
   ) {
     this.backupStorage = new HotspotPortalFileStorage(customStorageRootDir);
     this.draftStorage = new HotspotDraftFileStorage(customStorageRootDir);
+  }
+
+  /** Active l'ajout automatique des composants Mikxalink aux portails publiés. */
+  setPortalRuntimeContextResolver(resolver: PortalRuntimeContextResolver | null): void {
+    this.portalRuntimeResolver = resolver;
+    this.portalRuntimeContextCache.clear();
+  }
+
+  /** Après publication d'un portail à composants, complète le Walled Garden du parcours d'achat. */
+  setPurchaseJourneyWalledGardenEnsurer(ensurer: PurchaseJourneyWalledGardenEnsurer | null): void {
+    this.walledGardenEnsurer = ensurer;
+  }
+
+  private async resolvePortalRuntimeContext(routerId: string): Promise<PortalRuntimeContext | null> {
+    if (!this.portalRuntimeResolver) {
+      return null;
+    }
+    const cached = this.portalRuntimeContextCache.get(routerId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.context;
+    }
+    let context: PortalRuntimeContext | null = null;
+    try {
+      context = await this.portalRuntimeResolver(routerId);
+    } catch {
+      context = null;
+    }
+    this.portalRuntimeContextCache.set(routerId, {
+      context,
+      expiresAt: Date.now() + PORTAL_RUNTIME_CONTEXT_TTL_MS,
+    });
+    return context;
   }
 
   private requireReadAccess(context: ExecutionContext): void {
@@ -372,7 +480,22 @@ export class CaptivePortalPublishService {
     }
 
     const draftDir = this.draftStorage.getDraftDir(routerId);
-    const rawFiles = await this.walkDraftDirectory(draftDir);
+    const draftFiles = await this.walkDraftDirectory(draftDir);
+    const warnings: string[] = [];
+
+    // Composants fonctionnels Mikxalink (data-mx) : script et configuration ajoutés au paquet publié uniquement
+    let rawFiles = draftFiles;
+    if (this.portalRuntimeResolver) {
+      const needsRuntime = draftFiles.some(
+        (f) => /\.html?$/i.test(f.relativePath) && /\bdata-mx\s*=/i.test(f.buffer.toString('utf8'))
+      );
+      const injection = injectPortalRuntime(
+        draftFiles,
+        needsRuntime ? await this.resolvePortalRuntimeContext(routerId) : null
+      );
+      rawFiles = injection.files;
+      warnings.push(...injection.warnings);
+    }
 
     if (rawFiles.length === 0) {
       throw new BadRequestError(
@@ -387,7 +510,6 @@ export class CaptivePortalPublishService {
     }
 
     const validatedFiles: ValidatedPackageFile[] = [];
-    const warnings: string[] = [];
     let totalBytes = 0;
 
     for (const raw of rawFiles) {
@@ -511,6 +633,39 @@ export class CaptivePortalPublishService {
     );
   }
 
+  /** Au-delà, une opération « en cours » sans verrou actif a été interrompue (redémarrage du serveur…). */
+  static readonly INTERRUPTED_AFTER_MS = 15 * 60 * 1000;
+
+  /**
+   * Une publication ou restauration coupée en plein milieu (redémarrage ou mise à jour du serveur) restait
+   * « en cours » pour toujours. On la clôt une seule fois comme interrompue (une écriture, puis plus rien).
+   */
+  private async closeInterruptedOperations(
+    routerId: string,
+    history: HotspotPortalPublicationEntity[]
+  ): Promise<HotspotPortalPublicationEntity[]> {
+    if (CaptivePortalPublishService.activeInProcessLocks.has(routerId)) return history;
+    const now = Date.now();
+    return Promise.all(
+      history.map(async (h) => {
+        if (h.status !== 'in_progress') return h;
+        const started = new Date(h.startedAt).getTime();
+        if (!Number.isFinite(started) || now - started < CaptivePortalPublishService.INTERRUPTED_AFTER_MS) return h;
+        const label = h.operation === 'restore' ? 'La restauration' : 'La publication';
+        const patch = {
+          status: 'failed' as const,
+          completedAt: new Date(),
+          errorMessage: `${label} a été interrompue (le serveur Mikxalink a redémarré pendant l'opération). Le routeur n'a peut-être reçu qu'une partie des fichiers : relancez la publication pour le remettre d'aplomb.`,
+        };
+        try {
+          return await this.publicationRepo.update(h.id, patch);
+        } catch {
+          return { ...h, ...patch };
+        }
+      })
+    );
+  }
+
   /**
    * Retourne l'état consolidé brouillon vs publication réelle + l'historique des publications.
    */
@@ -525,10 +680,11 @@ export class CaptivePortalPublishService {
       throw new NotFoundError(`Routeur MikroTik introuvable avec l'identifiant "${routerId}"`);
     }
 
-    const [draft, history] = await Promise.all([
+    const [draft, rawHistory] = await Promise.all([
       this.draftRepo.findByRouterId(routerId),
       this.publicationRepo.findByRouterId(routerId, 50),
     ]);
+    const history = await this.closeInterruptedOperations(routerId, rawHistory);
 
     const isPublishingNow =
       CaptivePortalPublishService.activeInProcessLocks.has(routerId) ||
@@ -683,11 +839,12 @@ export class CaptivePortalPublishService {
         );
       }
 
+      const history = await this.publicationRepo.findByRouterId(routerId, 10);
+      const removable = await this.findFilesRemovedFromDraft(draft, pkgRelPaths, remoteEntries, history);
+      const removableSet = new Set(removable.map((e) => e.relativePath));
       const preservedRemoteFiles = remoteEntries
-        .filter((e) => e.type === 'file' && !pkgRelPaths.has(e.relativePath))
+        .filter((e) => e.type === 'file' && !pkgRelPaths.has(e.relativePath) && !removableSet.has(e.relativePath))
         .map((e) => e.relativePath);
-
-      const history = await this.publicationRepo.findByRouterId(routerId, 1);
 
       return {
         router: {
@@ -727,6 +884,11 @@ export class CaptivePortalPublishService {
           preservedRemoteFilesCount: preservedRemoteFiles.length,
           files: filesDiff,
           preservedRemoteFiles,
+          removableFiles: removable.map((e) => ({
+            relativePath: e.relativePath,
+            fullRouterPath: `${dirInfo.hotspotDirectory}/${e.relativePath}`,
+            sizeBytes: e.sizeBytes,
+          })),
         },
         concurrency: {
           isLocked: CaptivePortalPublishService.activeInProcessLocks.has(routerId),
@@ -739,12 +901,43 @@ export class CaptivePortalPublishService {
   }
 
   /**
+   * Fichiers du routeur que le brouillon ne contient plus alors qu'ils en faisaient partie :
+   * présents dans le portail d'origine du brouillon (sa sauvegarde source) ou dans la dernière
+   * publication réussie. Un fichier ajouté sur le routeur par quelqu'un d'autre n'est jamais concerné.
+   */
+  private async findFilesRemovedFromDraft(
+    draft: { sourceBackupId: string },
+    pkgRelPaths: Set<string>,
+    remoteEntries: MikrotikHotspotFileEntry[],
+    history: HotspotPortalPublicationEntity[]
+  ): Promise<MikrotikHotspotFileEntry[]> {
+    const known = new Set<string>();
+    const sourceBackup = draft.sourceBackupId ? await this.backupRepo.findById(draft.sourceBackupId) : null;
+    for (const f of sourceBackup?.files ?? []) known.add(f.relativePath);
+    const lastPublish = history.find((h) => h.operation === 'publish' && h.status === 'succeeded');
+    for (const f of lastPublish?.files ?? []) if (f.action !== 'removed') known.add(f.relativePath);
+    return remoteEntries.filter(
+      (e) =>
+        e.type === 'file' &&
+        e.isAllowedResource &&
+        !pkgRelPaths.has(e.relativePath) &&
+        known.has(e.relativePath)
+    );
+  }
+
+  /**
    * Étapes 5 à 9 : Sauvegarde préalable obligatoire -> transfert contrôlé -> vérification d'intégrité
    * -> journalisation & mise à jour d'état (avec rollback automatique en cas d'échec/interruption).
    */
   async publishDraftToRouter(
     routerId: string,
-    input: { confirmed: boolean; expectedPackageHash?: string; notes?: string },
+    input: {
+      confirmed: boolean;
+      expectedPackageHash?: string;
+      notes?: string;
+      /** Fichiers retirés du brouillon à supprimer aussi du routeur (tels qu'affichés à l'administrateur). */
+      removeRemotePaths?: string[];
+    },
     context: ExecutionContext
   ): Promise<HotspotPortalPublicationEntity> {
     this.requirePublishAccess(context);
@@ -779,6 +972,11 @@ export class CaptivePortalPublishService {
 
     const publicationId = generateEntityId('CPP');
     await this.acquireRouterLock(router.id, publicationId);
+    CaptivePortalPublishService.progressByRouter.delete(router.id);
+    this.setProgress(router.id, { operation: 'publish', phase: 'connexion' });
+    // Une seule session API RouterOS pour toute l'opération (sinon une reconnexion complète par fichier)
+    const shared = <T>(fn: () => Promise<T>): Promise<T> =>
+      client.withSharedSession ? client.withSharedSession(fn) : fn();
 
     let createdPublication: HotspotPortalPublicationEntity | null = null;
     let prePublishBackup: HotspotPortalBackupEntity | null = null;
@@ -792,6 +990,7 @@ export class CaptivePortalPublishService {
       sizeBytes: number;
     }> = [];
     let resolvedDirInfo: MikrotikHotspotDirectoryInfo | null = null;
+    let remoteEntriesBefore: MikrotikHotspotFileEntry[] = [];
 
     try {
       // 1. Revalidation stricte du paquet local avant de toucher au routeur
@@ -806,8 +1005,10 @@ export class CaptivePortalPublishService {
       }
 
       // 2. Vérifier accessibilité et chemin Hotspot réel (v6 / v7)
-      const connInfo = await client.testConnection();
-      const dirInfo = await client.getHotspotDirectoryInfo();
+      const { connInfo, dirInfo } = await shared(async () => ({
+        connInfo: await client.testConnection(),
+        dirInfo: await client.getHotspotDirectoryInfo(),
+      }));
       resolvedDirInfo = dirInfo;
 
       const pkg = await this.preparePublishPackage(router.id, dirInfo.hotspotDirectory);
@@ -848,7 +1049,7 @@ export class CaptivePortalPublishService {
 
       // 3. Sauvegarde préalable obligatoire avant toute modification physique sur le MikroTik
       if (dirInfo.exists) {
-        const remoteEntriesBefore = await client.listHotspotFiles(dirInfo.hotspotDirectory);
+        remoteEntriesBefore = await client.listHotspotFiles(dirInfo.hotspotDirectory);
         const unretrievableCollisions: string[] = [];
 
         for (const entry of remoteEntriesBefore) {
@@ -870,7 +1071,11 @@ export class CaptivePortalPublishService {
         prePublishBackup = await this.fileService.retrieveAndBackupHotspotPortal(
           router.id,
           context,
-          { triggerReason: 'pre_publish' }
+          {
+            triggerReason: 'pre_publish',
+            onProgress: (done, total, currentFile) =>
+              this.setProgress(router.id, { phase: 'sauvegarde', done, total, currentFile }),
+          }
         );
 
         if (prePublishBackup.status === 'failed' || prePublishBackup.filesFailedCount > 0) {
@@ -885,46 +1090,121 @@ export class CaptivePortalPublishService {
         });
       }
 
-      // 4. Transfert contrôlé des seuls fichiers du portail TikWiFi
+      // 4. Transfert contrôlé des seuls fichiers du portail réellement modifiés.
+      // La sauvegarde préalable vient de lire chaque fichier du routeur : même empreinte SHA-256 = identique,
+      // inutile de le renvoyer (c'était l'essentiel du temps de publication à travers le tunnel).
+      const remoteShaBefore = new Map<string, string>();
+      for (const f of prePublishBackup?.files ?? []) {
+        if (f.status === 'saved' && f.sha256) remoteShaBefore.set(f.relativePath, f.sha256);
+      }
+      const unchangedPaths = new Set(
+        pkg.files.filter((f) => remoteShaBefore.get(f.relativePath) === f.sha256).map((f) => f.relativePath)
+      );
+      const filesToSend = pkg.files.filter((f) => !unchangedPaths.has(f.relativePath));
+
       let totalBytesTransferred = 0;
-      const fileRecords: HotspotPublishedFileRecord[] = [];
-
-      for (const file of pkg.files) {
+      const recordByPath = new Map<string, HotspotPublishedFileRecord>();
+      const fileRecords: HotspotPublishedFileRecord[] = pkg.files.map((file) => {
         const existedBefore = prePublishRemotePaths.has(file.relativePath);
-        const writeRes = await client.writeHotspotFile(file.relativePath, file.buffer, {
-          hotspotDirectory: dirInfo.hotspotDirectory,
-          maxSizeBytes: file.maxAllowedBytes,
-        });
-
-        writtenFiles.push({
+        const record: HotspotPublishedFileRecord = {
           relativePath: file.relativePath,
-          fullRouterPath: writeRes.name,
-          existedBefore,
-          transportUsed: writeRes.transportUsed,
-          sha256: file.sha256,
-          sizeBytes: file.sizeBytes,
-        });
-
-        totalBytesTransferred += file.sizeBytes;
-        fileRecords.push({
-          relativePath: file.relativePath,
-          fullRouterPath: writeRes.name,
-          action: existedBefore ? 'updated' : 'created',
+          fullRouterPath: `${dirInfo.hotspotDirectory}/${file.relativePath}`,
+          action: unchangedPaths.has(file.relativePath) ? 'unchanged' : existedBefore ? 'updated' : 'created',
           sizeBytes: file.sizeBytes,
           sha256: file.sha256,
           verified: false,
-          transportUsed: writeRes.transportUsed,
+          transportUsed: null,
           errorMessage: null,
+        };
+        recordByPath.set(file.relativePath, record);
+        return record;
+      });
+
+      // Tous les fichiers à envoyer sont comptés comme « touchés » avant l'envoi : en cas de coupure,
+      // l'annulation automatique les remet tous dans leur état d'origine (restaurer un fichier intact est sans risque).
+      for (const file of filesToSend) {
+        writtenFiles.push({
+          relativePath: file.relativePath,
+          fullRouterPath: `${dirInfo.hotspotDirectory}/${file.relativePath}`,
+          existedBefore: prePublishRemotePaths.has(file.relativePath),
+          transportUsed: null,
+          sha256: file.sha256,
+          sizeBytes: file.sizeBytes,
+        });
+      }
+      this.setProgress(router.id, {
+        phase: 'envoi',
+        done: 0,
+        total: filesToSend.length,
+        skippedUnchanged: unchangedPaths.size,
+      });
+
+      const onWritten = (writeRes: MikrotikHotspotWriteResult, index: number) => {
+        const record = recordByPath.get(writeRes.relativePath);
+        if (record) {
+          record.fullRouterPath = writeRes.name;
+          record.transportUsed = writeRes.transportUsed;
+        }
+        const written = writtenFiles.find((w) => w.relativePath === writeRes.relativePath);
+        if (written) {
+          written.fullRouterPath = writeRes.name;
+          written.transportUsed = writeRes.transportUsed;
+        }
+        totalBytesTransferred += writeRes.sizeBytes;
+        this.setProgress(router.id, {
+          phase: 'envoi',
+          done: index + 1,
+          total: filesToSend.length,
+          currentFile: writeRes.relativePath,
+        });
+      };
+
+      if (filesToSend.length > 0) {
+        await shared(async () => {
+          if (client.writeHotspotFiles) {
+            let n = 0;
+            await client.writeHotspotFiles(
+              filesToSend.map((f) => ({
+                relativePath: f.relativePath,
+                contentBuffer: f.buffer,
+                maxSizeBytes: f.maxAllowedBytes,
+              })),
+              { hotspotDirectory: dirInfo.hotspotDirectory, onFile: (r) => onWritten(r, n++) }
+            );
+          } else {
+            for (let i = 0; i < filesToSend.length; i++) {
+              const f = filesToSend[i];
+              const writeRes = await client.writeHotspotFile(f.relativePath, f.buffer, {
+                hotspotDirectory: dirInfo.hotspotDirectory,
+                maxSizeBytes: f.maxAllowedBytes,
+              });
+              onWritten(writeRes, i);
+            }
+          }
         });
       }
 
-      // 5. Vérification réelle de présence et d'intégrité (taille + SHA-256) sur le MikroTik
+      // 5. Vérification réelle de présence et d'intégrité (taille + SHA-256) sur le MikroTik.
+      // Fichiers envoyés : relus et comparés. Fichiers inchangés : présence et taille contrôlées ici,
+      // leur contenu vient d'être lu par la sauvegarde préalable (même empreinte SHA-256).
+      this.setProgress(router.id, { phase: 'verification', done: 0, total: filesToSend.length });
+      let filesVerifiedCount = 0;
+      await shared(async () => {
       const remoteEntriesAfter = await client.listHotspotFiles(dirInfo.hotspotDirectory);
       const remoteMapAfter = new Map<string, MikrotikHotspotFileEntry>(
         remoteEntriesAfter.filter((e) => e.type === 'file').map((e) => [e.relativePath, e])
       );
+      if (client.prefetchHotspotFiles && filesToSend.length > 0) {
+        await client.prefetchHotspotFiles(
+          filesToSend.map((f) => ({
+            relativePath: f.relativePath,
+            sizeBytes: remoteMapAfter.get(f.relativePath)?.sizeBytes ?? f.sizeBytes,
+          })),
+          { hotspotDirectory: dirInfo.hotspotDirectory }
+        );
+      }
 
-      let filesVerifiedCount = 0;
+      let verifiedSent = 0;
       for (let i = 0; i < pkg.files.length; i++) {
         const expected = pkg.files[i];
         const remoteEntry = remoteMapAfter.get(expected.relativePath);
@@ -939,6 +1219,18 @@ export class CaptivePortalPublishService {
           );
         }
 
+        if (unchangedPaths.has(expected.relativePath)) {
+          fileRecords[i].verified = true;
+          filesVerifiedCount++;
+          continue;
+        }
+
+        this.setProgress(router.id, {
+          phase: 'verification',
+          done: verifiedSent++,
+          total: filesToSend.length,
+          currentFile: expected.relativePath,
+        });
         const remoteRead = await client.readHotspotFile(expected.relativePath, {
           hotspotDirectory: dirInfo.hotspotDirectory,
           maxSizeBytes: expected.maxAllowedBytes,
@@ -955,11 +1247,103 @@ export class CaptivePortalPublishService {
         fileRecords[i].verified = true;
         filesVerifiedCount++;
       }
+      });
+
+      // 5 ter. Suppression demandée des fichiers retirés du brouillon. Seuls ceux que l'administrateur a vus
+      // dans la liste ET qui restent éligibles maintenant ET qui figurent dans la sauvegarde préalable
+      // (donc récupérables par « Restaurer ») sont supprimés.
+      const requestedRemovals = new Set(input.removeRemotePaths ?? []);
+      if (requestedRemovals.size > 0 && prePublishBackup) {
+        const history = await this.publicationRepo.findByRouterId(router.id, 10);
+        const eligible = await this.findFilesRemovedFromDraft(
+          draft,
+          new Set(pkg.files.map((f) => f.relativePath)),
+          remoteEntriesBefore,
+          history
+        );
+        const backedUp = new Set(
+          prePublishBackup.files.filter((f) => f.status === 'saved').map((f) => f.relativePath)
+        );
+        const toRemove = eligible.filter(
+          (e) => requestedRemovals.has(e.relativePath) && backedUp.has(e.relativePath)
+        );
+        if (toRemove.length > 0) {
+          this.setProgress(router.id, { phase: 'suppression', done: 0, total: toRemove.length });
+          await shared(async () => {
+            for (let i = 0; i < toRemove.length; i++) {
+              const entry = toRemove[i];
+              this.setProgress(router.id, {
+                phase: 'suppression',
+                done: i,
+                total: toRemove.length,
+                currentFile: entry.relativePath,
+              });
+              // Compté avant la suppression : l'annulation automatique le remettra depuis la sauvegarde
+              writtenFiles.push({
+                relativePath: entry.relativePath,
+                fullRouterPath: `${dirInfo.hotspotDirectory}/${entry.relativePath}`,
+                existedBefore: true,
+                transportUsed: null,
+                sha256: '',
+                sizeBytes: entry.sizeBytes,
+              });
+              await client.removeHotspotFile(entry.relativePath, { hotspotDirectory: dirInfo.hotspotDirectory });
+            }
+            const after = await client.listHotspotFiles(dirInfo.hotspotDirectory);
+            const stillThere = toRemove.filter((e) =>
+              after.some((a) => a.type === 'file' && a.relativePath === e.relativePath)
+            );
+            if (stillThere.length > 0) {
+              throw new MikrotikInvalidResponseError(
+                `Suppression non confirmée par le routeur pour : ${stillThere.map((e) => e.relativePath).join(', ')}`
+              );
+            }
+          });
+          for (const entry of toRemove) {
+            fileRecords.push({
+              relativePath: entry.relativePath,
+              fullRouterPath: `${dirInfo.hotspotDirectory}/${entry.relativePath}`,
+              action: 'removed',
+              sizeBytes: entry.sizeBytes,
+              sha256: backedUpSha(prePublishBackup, entry.relativePath),
+              verified: true,
+              transportUsed: null,
+              errorMessage: null,
+            });
+          }
+        }
+      }
+
+      this.setProgress(router.id, { phase: 'finalisation' });
+
+      // 5 bis. Portail à composants Mikxalink : le client doit pouvoir joindre l'application,
+      // l'API et le paiement avant d'être connecté. Non bloquant : le portail est déjà en place.
+      const postPublishWarnings: string[] = [];
+      if (
+        this.walledGardenEnsurer &&
+        pkg.files.some((f) => f.relativePath === MIKXALINK_RUNTIME_FILE_PATH)
+      ) {
+        try {
+          const wgMessage = await this.walledGardenEnsurer(router.id);
+          if (wgMessage) postPublishWarnings.push(wgMessage);
+        } catch (wgErr: any) {
+          postPublishWarnings.push(
+            `Portail publié, mais le Walled Garden du parcours d'achat n'a pas pu être vérifié : ${this.sanitizeError(
+              wgErr,
+              router,
+              decryptedCredentials
+            )}. Sans ces autorisations, les clients ne pourront pas payer avant d'être connectés : relancez la synchronisation du Walled Garden depuis la fiche du routeur.`
+          );
+        }
+      }
 
       // 6. Finalisation et mise à jour des états
       const completedAt = new Date();
       const finalized = await this.publicationRepo.update(publicationId, {
         status: 'succeeded',
+        ...(postPublishWarnings.length > 0
+          ? { warnings: [...pkg.warnings, ...postPublishWarnings] }
+          : {}),
         filesUploadedCount: writtenFiles.length,
         filesVerifiedCount,
         totalBytesTransferred,
@@ -1099,6 +1483,7 @@ export class CaptivePortalPublishService {
       return await this.handleRouterErrorAndRethrow(err, router, decryptedCredentials, alertSuffix);
     } finally {
       await this.releaseRouterLock(router.id, publicationId);
+      this.clearProgress(router.id);
     }
   }
 
@@ -1214,6 +1599,11 @@ export class CaptivePortalPublishService {
 
     const publicationId = generateEntityId('CPP');
     await this.acquireRouterLock(router.id, publicationId);
+    CaptivePortalPublishService.progressByRouter.delete(router.id);
+    this.setProgress(router.id, { operation: 'restore', phase: 'connexion' });
+    // Même mécanique que la publication : une seule session RouterOS pour toute l'opération
+    const shared = <T>(fn: () => Promise<T>): Promise<T> =>
+      client.withSharedSession ? client.withSharedSession(fn) : fn();
 
     let createdPublication: HotspotPortalPublicationEntity | null = null;
     let preRestoreBackup: HotspotPortalBackupEntity | null = null;
@@ -1260,8 +1650,10 @@ export class CaptivePortalPublishService {
       const packageHash = CaptivePortalPublishService.computePackageHash(preparedFiles);
 
       // 2. Connexion et résolution du répertoire Hotspot actif sur le routeur
-      const connInfo = await client.testConnection();
-      const dirInfo = await client.getHotspotDirectoryInfo();
+      const { connInfo, dirInfo } = await shared(async () => ({
+        connInfo: await client.testConnection(),
+        dirInfo: await client.getHotspotDirectoryInfo(),
+      }));
       resolvedDirInfo = dirInfo;
 
       createdPublication = await this.publicationRepo.create(
@@ -1300,7 +1692,7 @@ export class CaptivePortalPublishService {
 
       // 3. Sauvegarde de sécurité de l'état courant avant restauration
       if (dirInfo.exists) {
-        const remoteEntriesBefore = await client.listHotspotFiles(dirInfo.hotspotDirectory);
+        const remoteEntriesBefore = await shared(() => client.listHotspotFiles(dirInfo.hotspotDirectory));
         for (const e of remoteEntriesBefore) {
           if (e.type === 'file') {
             preRestoreRemotePaths.add(e.relativePath);
@@ -1310,7 +1702,11 @@ export class CaptivePortalPublishService {
         preRestoreBackup = await this.fileService.retrieveAndBackupHotspotPortal(
           router.id,
           context,
-          { triggerReason: 'pre_restore' }
+          {
+            triggerReason: 'pre_restore',
+            onProgress: (done, total, currentFile) =>
+              this.setProgress(router.id, { phase: 'sauvegarde', done, total, currentFile }),
+          }
         );
         if (preRestoreBackup.status === 'failed' || preRestoreBackup.filesFailedCount > 0) {
           throw new ServiceUnavailableError(
@@ -1324,60 +1720,130 @@ export class CaptivePortalPublishService {
         });
       }
 
-      // 4. Transfert et vérification de tous les fichiers de la sauvegarde cible
+      // 4. Envoi des seuls fichiers différents de l'état actuel (la sauvegarde de sécurité vient de lire
+      // chaque fichier du routeur : même empreinte SHA-256 = identique, inutile de le renvoyer).
+      const remoteShaBefore = new Map<string, string>();
+      for (const f of preRestoreBackup?.files ?? []) {
+        if (f.status === 'saved' && f.sha256) remoteShaBefore.set(f.relativePath, f.sha256);
+      }
+      const unchangedPaths = new Set(
+        preparedFiles.filter((f) => remoteShaBefore.get(f.relativePath) === f.sha256).map((f) => f.relativePath)
+      );
+      const filesToSend = preparedFiles.filter((f) => !unchangedPaths.has(f.relativePath));
+
       let totalBytesTransferred = 0;
-      const fileRecords: HotspotPublishedFileRecord[] = [];
-
-      for (const file of preparedFiles) {
-        const existedBefore = preRestoreRemotePaths.has(file.relativePath);
-        const writeRes = await client.writeHotspotFile(file.relativePath, file.buffer, {
-          hotspotDirectory: dirInfo.hotspotDirectory,
-          maxSizeBytes: file.maxAllowedBytes,
-        });
-        writtenFiles.push({ relativePath: file.relativePath, existedBefore });
-        totalBytesTransferred += file.sizeBytes;
-
-        fileRecords.push({
+      const recordByPath = new Map<string, HotspotPublishedFileRecord>();
+      const fileRecords: HotspotPublishedFileRecord[] = preparedFiles.map((file) => {
+        const record: HotspotPublishedFileRecord = {
           relativePath: file.relativePath,
-          fullRouterPath: writeRes.name,
-          action: 'restored',
+          fullRouterPath: `${dirInfo.hotspotDirectory}/${file.relativePath}`,
+          action: unchangedPaths.has(file.relativePath) ? 'unchanged' : 'restored',
           sizeBytes: file.sizeBytes,
           sha256: file.sha256,
           verified: false,
-          transportUsed: writeRes.transportUsed,
+          transportUsed: null,
           errorMessage: null,
+        };
+        recordByPath.set(file.relativePath, record);
+        return record;
+      });
+      // Comptés « touchés » avant l'envoi : en cas de coupure, l'annulation automatique remet l'état d'avant
+      for (const file of filesToSend) {
+        writtenFiles.push({ relativePath: file.relativePath, existedBefore: preRestoreRemotePaths.has(file.relativePath) });
+      }
+      this.setProgress(router.id, { phase: 'envoi', done: 0, total: filesToSend.length, skippedUnchanged: unchangedPaths.size });
+
+      const onWritten = (writeRes: MikrotikHotspotWriteResult, index: number) => {
+        const record = recordByPath.get(writeRes.relativePath);
+        if (record) {
+          record.fullRouterPath = writeRes.name;
+          record.transportUsed = writeRes.transportUsed;
+        }
+        totalBytesTransferred += writeRes.sizeBytes;
+        this.setProgress(router.id, {
+          phase: 'envoi',
+          done: index + 1,
+          total: filesToSend.length,
+          currentFile: writeRes.relativePath,
+        });
+      };
+
+      if (filesToSend.length > 0) {
+        await shared(async () => {
+          if (client.writeHotspotFiles) {
+            let n = 0;
+            await client.writeHotspotFiles(
+              filesToSend.map((f) => ({
+                relativePath: f.relativePath,
+                contentBuffer: f.buffer,
+                maxSizeBytes: f.maxAllowedBytes,
+              })),
+              { hotspotDirectory: dirInfo.hotspotDirectory, onFile: (r) => onWritten(r, n++) }
+            );
+          } else {
+            for (let i = 0; i < filesToSend.length; i++) {
+              const f = filesToSend[i];
+              const writeRes = await client.writeHotspotFile(f.relativePath, f.buffer, {
+                hotspotDirectory: dirInfo.hotspotDirectory,
+                maxSizeBytes: f.maxAllowedBytes,
+              });
+              onWritten(writeRes, i);
+            }
+          }
         });
       }
 
-      const remoteEntriesAfter = await client.listHotspotFiles(dirInfo.hotspotDirectory);
-      const remoteMapAfter = new Map<string, MikrotikHotspotFileEntry>(
-        remoteEntriesAfter.filter((e) => e.type === 'file').map((e) => [e.relativePath, e])
-      );
-
+      // 5. Vérification réelle : présence et taille de tout, relecture SHA-256 des fichiers envoyés
+      this.setProgress(router.id, { phase: 'verification', done: 0, total: filesToSend.length });
       let filesVerifiedCount = 0;
-      for (let i = 0; i < preparedFiles.length; i++) {
-        const expected = preparedFiles[i];
-        const remoteEntry = remoteMapAfter.get(expected.relativePath);
-        if (!remoteEntry || remoteEntry.sizeBytes !== expected.sizeBytes) {
-          throw new MikrotikInvalidResponseError(
-            `Vérification après restauration échouée pour "${expected.relativePath}".`
+      await shared(async () => {
+        const remoteEntriesAfter = await client.listHotspotFiles(dirInfo.hotspotDirectory);
+        const remoteMapAfter = new Map<string, MikrotikHotspotFileEntry>(
+          remoteEntriesAfter.filter((e) => e.type === 'file').map((e) => [e.relativePath, e])
+        );
+        if (client.prefetchHotspotFiles && filesToSend.length > 0) {
+          await client.prefetchHotspotFiles(
+            filesToSend.map((f) => ({
+              relativePath: f.relativePath,
+              sizeBytes: remoteMapAfter.get(f.relativePath)?.sizeBytes ?? f.sizeBytes,
+            })),
+            { hotspotDirectory: dirInfo.hotspotDirectory }
           );
         }
-        const remoteRead = await client.readHotspotFile(expected.relativePath, {
-          hotspotDirectory: dirInfo.hotspotDirectory,
-          maxSizeBytes: expected.maxAllowedBytes,
-        });
-        if (
-          remoteRead.sha256 !== expected.sha256 ||
-          remoteRead.sizeBytes !== expected.sizeBytes
-        ) {
-          throw new MikrotikInvalidResponseError(
-            `Échec d'intégrité SHA-256 après restauration pour "${expected.relativePath}".`
-          );
+        let verifiedSent = 0;
+        for (let i = 0; i < preparedFiles.length; i++) {
+          const expected = preparedFiles[i];
+          const remoteEntry = remoteMapAfter.get(expected.relativePath);
+          if (!remoteEntry || remoteEntry.sizeBytes !== expected.sizeBytes) {
+            throw new MikrotikInvalidResponseError(
+              `Vérification après restauration échouée pour "${expected.relativePath}".`
+            );
+          }
+          if (unchangedPaths.has(expected.relativePath)) {
+            fileRecords[i].verified = true;
+            filesVerifiedCount++;
+            continue;
+          }
+          this.setProgress(router.id, {
+            phase: 'verification',
+            done: verifiedSent++,
+            total: filesToSend.length,
+            currentFile: expected.relativePath,
+          });
+          const remoteRead = await client.readHotspotFile(expected.relativePath, {
+            hotspotDirectory: dirInfo.hotspotDirectory,
+            maxSizeBytes: expected.maxAllowedBytes,
+          });
+          if (remoteRead.sha256 !== expected.sha256 || remoteRead.sizeBytes !== expected.sizeBytes) {
+            throw new MikrotikInvalidResponseError(
+              `Échec d'intégrité SHA-256 après restauration pour "${expected.relativePath}".`
+            );
+          }
+          fileRecords[i].verified = true;
+          filesVerifiedCount++;
         }
-        fileRecords[i].verified = true;
-        filesVerifiedCount++;
-      }
+      });
+      this.setProgress(router.id, { phase: 'finalisation' });
 
       const completedAt = new Date();
       const finalized = await this.publicationRepo.update(publicationId, {
@@ -1435,12 +1901,10 @@ export class CaptivePortalPublishService {
 
       if (writtenFiles.length > 0 && resolvedDirInfo) {
         try {
-          const rollbackRes = await this.executeAutomaticRollback(
-            router,
-            client,
-            resolvedDirInfo.hotspotDirectory,
-            writtenFiles,
-            preRestoreBackup
+          const dirForRollback = resolvedDirInfo.hotspotDirectory;
+          this.setProgress(router.id, { phase: 'annulation' });
+          const rollbackRes = await shared(() =>
+            this.executeAutomaticRollback(router, client, dirForRollback, writtenFiles, preRestoreBackup)
           );
           rollbackStatus = rollbackRes.success ? 'rolled_back' : 'rollback_failed';
           rollbackMessage = rollbackRes.message;
@@ -1470,6 +1934,7 @@ export class CaptivePortalPublishService {
       return await this.handleRouterErrorAndRethrow(err, router, decryptedCredentials, rollbackMessage || undefined);
     } finally {
       await this.releaseRouterLock(router.id, publicationId);
+      this.clearProgress(router.id);
     }
   }
 }

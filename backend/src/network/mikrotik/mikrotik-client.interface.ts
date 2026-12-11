@@ -81,6 +81,9 @@ export interface MikrotikHotspotProfile {
   statusAutorefresh: string | null;
   onLoginScript: string | null;
   onLogoutScript: string | null;
+  /** Reconnexion automatique de l'appareil (MAC cookie). */
+  addMacCookie?: boolean;
+  macCookieTimeout?: string | null;
 }
 
 export interface CreateMikrotikHotspotProfileInput {
@@ -92,6 +95,8 @@ export interface CreateMikrotikHotspotProfileInput {
   statusAutorefresh?: string | null;
   onLoginScript?: string | null;
   onLogoutScript?: string | null;
+  addMacCookie?: boolean;
+  macCookieTimeout?: string | null;
 }
 
 export interface UpdateMikrotikHotspotProfileInput {
@@ -102,6 +107,8 @@ export interface UpdateMikrotikHotspotProfileInput {
   statusAutorefresh?: string | null;
   onLoginScript?: string | null;
   onLogoutScript?: string | null;
+  addMacCookie?: boolean;
+  macCookieTimeout?: string | null;
 }
 
 export interface MikrotikHotspotUser {
@@ -362,6 +369,19 @@ export interface IMikrotikClient {
     name: string,
     update: UpdateMikrotikHotspotProfileInput
   ): Promise<MikrotikHotspotProfile>;
+  /**
+   * Ajoute une méthode de connexion (ex. mac-cookie) aux profils des serveurs Hotspot actifs,
+   * sans retirer celles déjà configurées. Optionnel.
+   */
+  ensureHotspotLoginByIncludes?(method: 'mac-cookie'): Promise<{ changed: boolean; profiles: string[] }>;
+  /** Utilisateurs Hotspot AVEC mot de passe : réservé à l'import de tickets existants. Optionnel. */
+  listHotspotUsersWithPasswords?(): Promise<Array<MikrotikHotspotUser & { password: string }>>;
+  /** Horloge du routeur (date et heure locales telles qu'affichées par RouterOS). Optionnel. */
+  getRouterClock?(): Promise<{ date: string; time: string }>;
+  /** Appareil vu par le Hotspot (table /ip hotspot host), recherché par son adresse MAC. Optionnel. */
+  findHotspotHostByMac?(macAddress: string): Promise<{ macAddress: string; address: string; authorized: boolean } | null>;
+  /** Connecte un appareil au Hotspot avec un ticket existant (/ip hotspot active login). Optionnel. */
+  loginHotspotDevice?(input: { username: string; password: string; macAddress: string; ipAddress: string }): Promise<void>;
   listHotspotUsers(): Promise<MikrotikHotspotUser[]>;
   createHotspotUser(user: CreateMikrotikHotspotUserInput): Promise<MikrotikHotspotUser>;
   disableHotspotUser(username: string): Promise<void>;
@@ -381,6 +401,16 @@ export interface IMikrotikClient {
     filePath: string,
     options?: { hotspotDirectory?: string; maxSizeBytes?: number }
   ): Promise<MikrotikHotspotFileContent>;
+  /** Lecture anticipée groupée (une session FTP) des fichiers que readHotspotFile lira ensuite (optionnel). */
+  prefetchHotspotFiles?(
+    entries: Array<{ relativePath: string; sizeBytes: number }>,
+    options: { hotspotDirectory: string; maxSizeBytes?: number; onFile?: (relativePath: string) => void }
+  ): Promise<number>;
+  /** Écriture groupée (une session FTP) ; onFile après chaque fichier confirmé (optionnel). */
+  writeHotspotFiles?(
+    files: Array<{ relativePath: string; contentBuffer: Buffer; maxSizeBytes?: number }>,
+    options: { hotspotDirectory: string; onFile?: (result: MikrotikHotspotWriteResult) => void }
+  ): Promise<MikrotikHotspotWriteResult[]>;
   writeHotspotFile(
     filePath: string,
     contentBuffer: Buffer,

@@ -143,7 +143,7 @@ export interface AdminGlobalTicketItem {
   id: string;
   code: string;
   voucherMode: 'vc' | 'up';
-  originType: 'physical_batch' | 'online_direct';
+  originType: 'physical_batch' | 'online_direct' | 'imported';
   status: string;
   syncStatus: string;
   planId: string;

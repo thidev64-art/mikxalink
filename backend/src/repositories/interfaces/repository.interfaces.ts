@@ -71,6 +71,8 @@ export interface ITicketRepository extends IBaseRepository<TicketEntity> {
   findByCodes?(codes: string[], tx?: TransactionContext): Promise<TicketEntity[]>;
   findByOrderId?(orderId: string, tx?: TransactionContext): Promise<TicketEntity | null>;
   findByBatchId(batchId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
+  /** Tickets déjà utilisés par un appareil (MAC en majuscules, relevée par la synchronisation). */
+  findByMacAddress?(macAddress: string, limit?: number): Promise<TicketEntity[]>;
   findByOriginPointOfSaleId(pointOfSaleId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   findByStatuses?(statuses: TicketStatus[], limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   countByOriginType?(originType: TicketOriginType, tx?: TransactionContext): Promise<number>;
@@ -180,3 +182,11 @@ export interface IRouterOnboardingSessionRepository
   findByEnrollmentTokenHash(tokenHash: string): Promise<RouterOnboardingSessionEntity | null>;
 }
 
+
+/** Abonnements Web Push (un document par appareil). */
+export interface IPushSubscriptionRepository {
+  upsert(entity: import('../../domain/types').PushSubscriptionEntity): Promise<void>;
+  deleteById(id: string): Promise<void>;
+  markSuccess(id: string, at: Date): Promise<void>;
+  findAll(limit: number): Promise<import('../../domain/types').PushSubscriptionEntity[]>;
+}

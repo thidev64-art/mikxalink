@@ -91,6 +91,11 @@ const envSchema = z.object({
     }),
   // URL publique de l'application cliente TikWiFi (utilisée pour construire les liens du portail captif)
   PUBLIC_APP_URL: z.string().url().optional(),
+  // Notifications push (Web Push / VAPID). Clé privée : secret serveur uniquement, jamais dans le frontend.
+  VAPID_PUBLIC_KEY: z.string().trim().min(80).max(100).optional(),
+  VAPID_PRIVATE_KEY: z.string().trim().min(40).max(50).optional(),
+  /** Contact exigé par les services push (mailto:… ou https://…). Par défaut : PUBLIC_APP_URL. */
+  VAPID_SUBJECT: z.string().trim().regex(/^(mailto:|https:\/\/)/, 'VAPID_SUBJECT doit commencer par mailto: ou https://').optional(),
   // Liste d'hôtes (séparés par des virgules) autorisés pour la redirection returnUrl
   PUBLIC_PAYMENT_ALLOWED_HOSTS: z.string().optional(),
 
@@ -166,7 +171,7 @@ const envSchema = z.object({
   TICKET_USAGE_SYNC_INTERVAL_MS: z
     .string()
     .optional()
-    .default('600000')
+    .default('120000')
     .transform((val) => parseInt(val.trim(), 10))
     .refine((val) => !isNaN(val) && val >= 15000 && val <= 3600000, {
       message: 'TICKET_USAGE_SYNC_INTERVAL_MS doit être compris entre 15000 et 3600000 ms',

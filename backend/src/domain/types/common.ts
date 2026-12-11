@@ -14,7 +14,8 @@ export interface BaseDomainEntity {
 
 export type TimeAccountingMode = 'calendar_validity' | 'accumulated_uptime';
 
-export type TicketOriginType = 'physical_batch' | 'online_direct';
+/** 'imported' : ticket déjà présent sur le routeur (ex. Mikhmon), suivi sans vente ni commission. */
+export type TicketOriginType = 'physical_batch' | 'online_direct' | 'imported';
 
 export type CommissionRuleType = 'fixed_per_batch' | 'percentage' | 'fixed_per_ticket';
 

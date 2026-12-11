@@ -42,6 +42,7 @@ export function PublicCatalogPage(): React.JSX.Element {
   const urlRouterId = searchParams.get('routerId')?.trim() || null;
   const urlZoneId = searchParams.get('zoneId')?.trim() || null;
   const urlPlanId = searchParams.get('planId')?.trim() || null;
+  const urlFromMikxalinkPortal = searchParams.get('mx-portal') === '1';
   const urlLinkLoginOnly =
     searchParams.get('link-login-only')?.trim() ||
     searchParams.get('link_login_only')?.trim() ||
@@ -80,6 +81,10 @@ export function PublicCatalogPage(): React.JSX.Element {
           zoneId: urlZoneId,
           ...(!urlZoneId && !canReuseSavedZone ? { zoneName: null } : {}),
         });
+      }
+
+      if (urlFromMikxalinkPortal) {
+        publicBuyService.setHotspotContext({ fromMikxalinkPortal: true });
       }
 
       if (urlPlanId) {
@@ -153,7 +158,7 @@ export function PublicCatalogPage(): React.JSX.Element {
     } finally {
       setLoading(false);
     }
-  }, [urlRouterId, urlZoneId, urlPlanId, urlLinkLoginOnly]);
+  }, [urlRouterId, urlZoneId, urlPlanId, urlLinkLoginOnly, urlFromMikxalinkPortal]);
 
   useEffect(() => {
     loadCatalog();

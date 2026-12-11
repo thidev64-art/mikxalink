@@ -23,11 +23,12 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 
 # Création du dossier de travail pour les portails captifs
-RUN mkdir -p /app/storage/captive-portals && chown -R node:node /app
-
-USER node
+RUN mkdir -p /app/storage/captive-portals && chown -R node:node /app \
+  && apk add --no-cache su-exec
 
 EXPOSE 5000
 
-CMD ["node", "dist/server.js"]
+# /app/storage est un disque persistant Fly (sauvegardes de portail conservées entre les déploiements).
+# Fly le monte en root : on rend le dossier à l'utilisateur « node » puis le serveur tourne sans privilège.
+CMD ["sh", "-c", "mkdir -p /app/storage/captive-portals && chown -R node:node /app/storage && exec su-exec node node dist/server.js"]
 

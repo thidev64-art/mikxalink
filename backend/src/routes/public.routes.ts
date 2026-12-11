@@ -1,4 +1,6 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
+import { DeviceTicketRecoveryService } from '../services/device-ticket-recovery.service';
 import { PublicController } from '../controllers/public.controller';
 import { PublicOrderController } from '../controllers/public-order.controller';
 import { PaymentController } from '../controllers/payment.controller';
@@ -358,6 +360,43 @@ export const createPublicRouter = (
     '/orders',
     validateRequest({ body: createPublicOrderSchema }),
     orderController.createOrder
+  );
+
+  // POST /api/v1/public/devices/reconnect (Retrouver mon ticket sur le même téléphone, depuis le portail)
+  // Le routeur connecte lui-même l'appareil : le code du ticket n'est jamais renvoyé.
+  const deviceRecovery = new DeviceTicketRecoveryService(
+    ticketRepo,
+    routerRepo,
+    customMikrotikFactory || defaultMikrotikFactory
+  );
+  // Tous les clients d'un Wi-Fi sortent par l'IP publique du routeur : limite large par IP,
+  // limite stricte par appareil (MAC).
+  const deviceIpLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 120 });
+  const deviceMacLimiter = createRateLimiter({
+    windowMs: 10 * 60 * 1000,
+    maxRequests: 6,
+    keyGenerator: (req) =>
+      'mac:' + String((req.body && req.body.mac) || '').trim().replace(/-/g, ':').toUpperCase().slice(0, 40),
+  });
+  router.post(
+    '/devices/reconnect',
+    deviceIpLimiter,
+    deviceMacLimiter,
+    validateRequest({
+      body: z.object({
+        routerId: z.string().trim().min(3).max(64),
+        mac: z.string().trim().min(11).max(40),
+        ip: z.string().trim().min(7).max(15),
+      }),
+    }),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const data = await deviceRecovery.reconnect(req.body);
+        res.status(200).json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
   );
 
   // POST /api/v1/public/orders/recover (Récupération sécurisée d'une commande via référence + téléphone)

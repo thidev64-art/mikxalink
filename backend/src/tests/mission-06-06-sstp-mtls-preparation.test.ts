@@ -77,7 +77,7 @@ function startMockRouterOSServer(
 ): Promise<{ server: net.Server; sockets: Set<net.Socket>; receivedCommands: string[] }> {
   const sockets = new Set<net.Socket>();
   const receivedCommands: string[] = [];
-  const createdProfiles: Array<{ id: string; name: string }> = [];
+  const createdProfiles: Array<{ id: string; name: string; onLogin?: string }> = [];
 
   return new Promise((resolve) => {
     const server = net.createServer((socket) => {
@@ -91,9 +91,15 @@ function startMockRouterOSServer(
       socket.on('data', (chunk: Buffer) => {
         buf = Buffer.concat([buf, chunk]);
         while (buf.length > 0) {
-          const len = buf[0];
-          if ((len & 0x80) !== 0) break; // suffisant pour commandes courtes de test
-          if (buf.length < 1 + len) break;
+          // Longueur de mot RouterOS sur 1 ou 2 octets (le script de validité dépasse 127 octets)
+          let len = buf[0];
+          let hdr = 1;
+          if ((len & 0xc0) === 0x80) {
+            if (buf.length < 2) break;
+            len = ((len & 0x3f) << 8) | buf[1];
+            hdr = 2;
+          } else if ((len & 0x80) !== 0) break;
+          if (buf.length < hdr + len) break;
           if (len === 0) {
             buf = buf.subarray(1);
             const sentence = [...words];
@@ -128,7 +134,13 @@ function startMockRouterOSServer(
             } else if (cmd === '/ip/hotspot/user/profile/print') {
               for (const prof of createdProfiles) {
                 socket.write(
-                  encodeSentence(['!re', `=.id=${prof.id}`, `=name=${prof.name}`, '=shared-users=1'])
+                  encodeSentence([
+                    '!re',
+                    `=.id=${prof.id}`,
+                    `=name=${prof.name}`,
+                    '=shared-users=1',
+                    ...(prof.onLogin ? [`=on-login=${prof.onLogin}`] : []),
+                  ])
                 );
               }
               socket.write(encodeSentence(['!done']));
@@ -136,7 +148,8 @@ function startMockRouterOSServer(
               const nameWord = sentence.find((w) => w.startsWith('=name='));
               const profName = nameWord ? nameWord.slice('=name='.length) : 'default';
               const id = `*${10 + createdProfiles.length}`;
-              createdProfiles.push({ id, name: profName });
+              const onLoginWord = sentence.find((w) => w.startsWith('=on-login='));
+              createdProfiles.push({ id, name: profName, onLogin: onLoginWord?.slice('=on-login='.length) });
               socket.write(encodeSentence(['!done', `=ret=${id}`]));
             } else if (
               cmd === '/ip/hotspot/walled-garden/print' ||
@@ -167,8 +180,8 @@ function startMockRouterOSServer(
               socket.write(encodeSentence(['!done']));
             }
           } else {
-            words.push(buf.subarray(1, 1 + len).toString('utf8'));
-            buf = buf.subarray(1 + len);
+            words.push(buf.subarray(hdr, hdr + len).toString('utf8'));
+            buf = buf.subarray(hdr + len);
           }
         }
       });

@@ -79,6 +79,21 @@ export interface IRouterOSBinaryTransport {
     credentials: { username: string; password: string },
     content: Buffer
   ): Promise<void>;
+  /** Lecture groupée (une session FTP du relais pour plusieurs fichiers). */
+  readFilesViaRelay?(
+    routerId: string,
+    filePaths: string[],
+    credentials: { username: string; password: string },
+    maxSizeBytes: number,
+    onFile?: (path: string) => void
+  ): Promise<Map<string, Buffer | null>>;
+  /** Écriture groupée (une session FTP du relais pour plusieurs fichiers). */
+  writeFilesViaRelay?(
+    routerId: string,
+    files: Array<{ path: string; content: Buffer }>,
+    credentials: { username: string; password: string },
+    onFile?: (path: string) => void
+  ): Promise<void>;
 }
 
 /**
@@ -194,6 +209,132 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       );
     }
     return this.transport;
+  }
+
+  /**
+   * Contenus lus d'avance en une seule session FTP (prefetchHotspotFiles), par chemin complet routeur.
+   * readHotspotFile s'en sert si la taille listée par le routeur correspond exactement ; sinon lecture normale.
+   */
+  private readonly prefetched = new Map<string, Buffer>();
+
+  /** Le relais déployé ne connaît pas les lots : ne plus réessayer pendant la vie de ce client. */
+  private relayBatchUnsupported = false;
+
+  private canBatchViaRelay(): boolean {
+    return (
+      !this.relayBatchUnsupported &&
+      !this.isDirectFtpAllowed() &&
+      typeof this.transport?.readFilesViaRelay === 'function' &&
+      typeof this.transport?.writeFilesViaRelay === 'function'
+    );
+  }
+
+  /**
+   * Lit d'avance, en une seule session FTP du relais, les fichiers que l'API RouterOS v6 ne peut pas
+   * renvoyer (plus de 4 095 octets). Sans effet si le relais ne gère pas les lots : chaque fichier
+   * sera alors lu individuellement, comme avant.
+   */
+  async prefetchHotspotFiles(
+    entries: Array<{ relativePath: string; sizeBytes: number }>,
+    options: { hotspotDirectory: string; maxSizeBytes?: number; onFile?: (relativePath: string) => void }
+  ): Promise<number> {
+    if (!this.canBatchViaRelay()) return 0;
+    const dir = normalizeHotspotDirectoryName(options.hotspotDirectory);
+    const wanted = entries
+      .filter((e) => e.sizeBytes > ROUTEROS_V6_API_CONTENT_LIMIT_BYTES)
+      .map((e) => ({ rel: e.relativePath, full: validateAndResolveHotspotPath(dir, e.relativePath).fullRouterPath }));
+    if (!wanted.length) return 0;
+    const relByFull = new Map(wanted.map((w) => [w.full, w.rel]));
+    try {
+      const result = await this.transport!.readFilesViaRelay!(
+        this.config.routerId,
+        wanted.map((w) => w.full),
+        { username: this.config.username, password: this.config.password },
+        options.maxSizeBytes ?? DEFAULT_MAX_HOTSPOT_FILE_SIZE_BYTES,
+        (full) => options.onFile?.(relByFull.get(full) ?? full)
+      );
+      let count = 0;
+      for (const [full, content] of result) {
+        if (content) {
+          this.prefetched.set(full, content);
+          count++;
+        }
+      }
+      return count;
+    } catch (err) {
+      if ((err as Error)?.name === 'RelayBatchUnsupportedError') this.relayBatchUnsupported = true;
+      // Repli silencieux : lecture fichier par fichier
+      return 0;
+    }
+  }
+
+  /**
+   * Écrit plusieurs fichiers en une seule session FTP du relais. onFile est appelé pour chaque fichier
+   * confirmé par le routeur. Si le relais ne gère pas les lots, écrit fichier par fichier (comportement d'origine).
+   */
+  async writeHotspotFiles(
+    files: Array<{ relativePath: string; contentBuffer: Buffer; maxSizeBytes?: number }>,
+    options: { hotspotDirectory: string; onFile?: (result: MikrotikHotspotWriteResult) => void }
+  ): Promise<MikrotikHotspotWriteResult[]> {
+    const dir = normalizeHotspotDirectoryName(options.hotspotDirectory);
+    const prepared = files.map((f) => {
+      const resolved = validateAndResolveHotspotPath(dir, f.relativePath);
+      const classified = classifyHotspotFile(resolved.baseName, 'file');
+      if (!classified.isAllowedResource) {
+        throw new ForbiddenError(
+          `Accès refusé : le fichier "${resolved.relativePath}" n'est pas une ressource de portail captif autorisée`
+        );
+      }
+      const max = f.maxSizeBytes ?? getMaxAllowedSizeForHotspotFile(classified);
+      if (f.contentBuffer.length > max) {
+        throw new BadRequestError(
+          `Le fichier "${resolved.relativePath}" (${f.contentBuffer.length} octets) dépasse la taille maximale autorisée (${max} octets)`
+        );
+      }
+      const result: MikrotikHotspotWriteResult = {
+        name: resolved.fullRouterPath,
+        relativePath: resolved.relativePath,
+        sizeBytes: f.contentBuffer.length,
+        sha256: crypto.createHash('sha256').update(f.contentBuffer).digest('hex'),
+        transportUsed: 'ftp',
+      };
+      return { result, content: f.contentBuffer, maxSizeBytes: f.maxSizeBytes };
+    });
+
+    const confirmed = new Set<string>();
+    if (this.canBatchViaRelay() && prepared.length > 1) {
+      const byFull = new Map(prepared.map((p) => [p.result.name, p.result]));
+      try {
+        await this.transport!.writeFilesViaRelay!(
+          this.config.routerId,
+          prepared.map((p) => ({ path: p.result.name, content: p.content })),
+          { username: this.config.username, password: this.config.password },
+          (full) => {
+            this.prefetched.delete(full);
+            confirmed.add(full);
+            const r = byFull.get(full);
+            if (r) options.onFile?.(r);
+          }
+        );
+        return prepared.map((p) => p.result);
+      } catch (err) {
+        if ((err as Error)?.name === 'RelayBatchUnsupportedError') this.relayBatchUnsupported = true;
+        // Sinon (FTP refusé, liaison coupée…) : les fichiers non confirmés repassent par l'envoi fichier
+        // par fichier, qui garde ses replis (API RouterOS pour les petits textes) et ses messages clairs.
+      }
+    }
+
+    const results: MikrotikHotspotWriteResult[] = prepared.filter((p) => confirmed.has(p.result.name)).map((p) => p.result);
+    for (const p of prepared) {
+      if (confirmed.has(p.result.name)) continue;
+      const r = await this.writeHotspotFile(p.result.relativePath, p.content, {
+        hotspotDirectory: dir,
+        maxSizeBytes: p.maxSizeBytes,
+      });
+      options.onFile?.(r);
+      results.push(r);
+    }
+    return results;
   }
 
   /** Vrai pendant withSharedSession : les appels réutilisent la même session au lieu d'en rouvrir une. */
@@ -376,6 +517,8 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         statusAutorefresh: r['status-autorefresh'] || null,
         onLoginScript: r['on-login'] || null,
         onLogoutScript: r['on-logout'] || null,
+        addMacCookie: r['add-mac-cookie'] === 'true' || r['add-mac-cookie'] === 'yes',
+        macCookieTimeout: r['mac-cookie-timeout'] || null,
       }));
     });
   }
@@ -394,6 +537,8 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       if (profile.statusAutorefresh) params['status-autorefresh'] = profile.statusAutorefresh;
       if (profile.onLoginScript) params['on-login'] = profile.onLoginScript;
       if (profile.onLogoutScript) params['on-logout'] = profile.onLogoutScript;
+      if (profile.addMacCookie !== undefined) params['add-mac-cookie'] = profile.addMacCookie ? 'yes' : 'no';
+      if (profile.macCookieTimeout) params['mac-cookie-timeout'] = profile.macCookieTimeout;
 
       const sentences = await transport.executeCommand('/ip/hotspot/user/profile/add', params);
       this.extractRecords(sentences);
@@ -448,6 +593,8 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
       if (update.onLogoutScript !== undefined && update.onLogoutScript !== null) {
         params['on-logout'] = update.onLogoutScript;
       }
+      if (update.addMacCookie !== undefined) params['add-mac-cookie'] = update.addMacCookie ? 'yes' : 'no';
+      if (update.macCookieTimeout) params['mac-cookie-timeout'] = update.macCookieTimeout;
 
       const sentences = await transport.executeCommand('/ip/hotspot/user/profile/set', params);
       this.extractRecords(sentences);
@@ -471,7 +618,93 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
         statusAutorefresh: r['status-autorefresh'] || null,
         onLoginScript: r['on-login'] || null,
         onLogoutScript: r['on-logout'] || null,
+        addMacCookie: r['add-mac-cookie'] === 'true' || r['add-mac-cookie'] === 'yes',
+        macCookieTimeout: r['mac-cookie-timeout'] || null,
       };
+    });
+  }
+
+  async ensureHotspotLoginByIncludes(method: 'mac-cookie'): Promise<{ changed: boolean; profiles: string[] }> {
+    return this.runWithSession(async (transport) => {
+      const servers = this.extractRecords(await transport.executeCommand('/ip/hotspot/print'));
+      const usedProfiles = new Set(
+        servers.filter((s) => s.disabled !== 'true').map((s) => s.profile).filter(Boolean) as string[]
+      );
+      const profiles = this.extractRecords(await transport.executeCommand('/ip/hotspot/profile/print'));
+      const changedProfiles: string[] = [];
+      for (const p of profiles) {
+        if (!p.name || !usedProfiles.has(p.name) || !p['.id']) continue;
+        const current = (p['login-by'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+        if (current.includes(method)) continue;
+        const next = [...current, method].join(',');
+        this.extractRecords(
+          await transport.executeCommand('/ip/hotspot/profile/set', { numbers: p['.id'], 'login-by': next })
+        );
+        changedProfiles.push(p.name);
+      }
+      return { changed: changedProfiles.length > 0, profiles: changedProfiles };
+    });
+  }
+
+  async listHotspotUsersWithPasswords(): Promise<Array<MikrotikHotspotUser & { password: string }>> {
+    return this.runWithSession(async (transport) => {
+      const rows = this.extractRecords(await transport.executeCommand('/ip/hotspot/user/print'));
+      return rows.map((r) => ({
+        id: r['.id'] || '',
+        name: r.name || '',
+        password: r.password || '',
+        profile: r.profile || 'default',
+        limitUptime: r['limit-uptime'] || null,
+        limitBytesTotal: r['limit-bytes-total'] ? parseInt(r['limit-bytes-total'], 10) : null,
+        macAddress: r['mac-address'] || null,
+        comment: r.comment || null,
+        disabled: r.disabled === 'true' || r.disabled === 'yes',
+        uptimeSeconds: RouterOSProtocolCodec.parseRouterOSUptimeToSeconds(r.uptime),
+        bytesIn: parseInt(r['bytes-in'] || '0', 10) || 0,
+        bytesOut: parseInt(r['bytes-out'] || '0', 10) || 0,
+      }));
+    });
+  }
+
+  async getRouterClock(): Promise<{ date: string; time: string }> {
+    return this.runWithSession(async (transport) => {
+      const rows = this.extractRecords(await transport.executeCommand('/system/clock/print'));
+      return { date: rows[0]?.date || '', time: rows[0]?.time || '' };
+    });
+  }
+
+  async findHotspotHostByMac(
+    macAddress: string
+  ): Promise<{ macAddress: string; address: string; authorized: boolean } | null> {
+    return this.runWithSession(async (transport) => {
+      const rows = this.extractRecords(
+        await transport.executeCommand('/ip/hotspot/host/print', { '?mac-address': macAddress })
+      );
+      const r = rows.find((x) => (x['mac-address'] || '').toUpperCase() === macAddress.toUpperCase());
+      if (!r) return null;
+      return {
+        macAddress: (r['mac-address'] || '').toUpperCase(),
+        address: r.address || '',
+        authorized: r.authorized === 'true' || r.authorized === 'yes',
+      };
+    });
+  }
+
+  async loginHotspotDevice(input: {
+    username: string;
+    password: string;
+    macAddress: string;
+    ipAddress: string;
+  }): Promise<void> {
+    return this.runWithSession(async (transport) => {
+      this.extractRecords(
+        await transport.executeCommand('/ip/hotspot/active/login', {
+          user: input.username,
+          password: input.password,
+          'mac-address': input.macAddress,
+          ip: input.ipAddress,
+        })
+      );
     });
   }
 
@@ -1130,8 +1363,13 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
 
       let contentBuffer: Buffer | null = null;
       let relayFileError: string | null = null;
+      const prefetched = this.prefetched.get(resolved.fullRouterPath);
+      if (prefetched) this.prefetched.delete(resolved.fullRouterPath);
       if (expectedSizeBytes === 0) {
         contentBuffer = Buffer.alloc(0);
+      } else if (prefetched && prefetched.length === expectedSizeBytes) {
+        // Déjà lu dans la session FTP groupée
+        contentBuffer = prefetched;
       } else {
         // 1. Tenter la lecture via le service FTP natif RouterOS (port 21) uniquement si autorisé (jamais en TCP direct sur mode mtls-relay/gateway)
         if (this.isDirectFtpAllowed()) {
@@ -1232,6 +1470,7 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
 
       const resolved = validateAndResolveHotspotPath(targetDir, filePath);
       const classified = classifyHotspotFile(resolved.baseName, 'file');
+      this.prefetched.delete(resolved.fullRouterPath);
 
       if (!classified.isAllowedResource) {
         throw new ForbiddenError(

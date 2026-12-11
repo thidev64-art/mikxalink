@@ -14,7 +14,11 @@ import {
   FirestoreHotspotPortalBackupRepository,
   FirestoreHotspotPortalDraftRepository,
   FirestoreHotspotPortalPublicationRepository,
+  FirestorePlanRepository,
 } from '../repositories/firestore';
+import { PublicCatalogService } from '../services/public-catalog.service';
+import { createPortalRuntimeContextResolver } from '../portal-runtime/portal-runtime-context';
+import { MikrotikWalledGardenService } from '../services/mikrotik-walled-garden.service';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { validateRequest } from '../middlewares/validateRequest';
 import { IMikrotikClientFactory, getDefaultMikrotikClientFactory } from '../network/mikrotik';
@@ -32,6 +36,40 @@ const filePreviewQuerySchema = z.object({
   path: z.string().trim().min(1, 'Le chemin du fichier "path" est obligatoire'),
 });
 
+const LIVE_PREVIEW_PATH_REGEX = /^(?!.*\.\.)(?!\/)[A-Za-z0-9_\-./ ]{1,160}$/;
+export const livePreviewBodySchema = z
+  .object({
+    files: z
+      .record(z.string().max(1_000_000, 'Fichier trop volumineux pour l\'aperçu (1 Mo maximum)'))
+      .optional()
+      .refine((files) => !files || Object.keys(files).length <= 40, {
+        message: 'Trop de fichiers envoyés pour l\'aperçu (40 maximum)',
+      })
+      .refine((files) => !files || Object.keys(files).every((p) => LIVE_PREVIEW_PATH_REGEX.test(p)), {
+        message: 'Chemin de fichier invalide pour l\'aperçu',
+      }),
+    simError: z.boolean().optional(),
+  })
+  .strict();
+
+const STUDIO_PATH = z
+  .string()
+  .trim()
+  .regex(LIVE_PREVIEW_PATH_REGEX, 'Chemin de fichier invalide (lettres, chiffres, - _ . / uniquement)');
+export const studioAssetBodySchema = z
+  .object({
+    path: STUDIO_PATH,
+    // 2 Mo binaires ≈ 2,8 Mo en base64
+    contentBase64: z.string().min(1).max(2_900_000, 'Fichier trop volumineux (2 Mo maximum)'),
+  })
+  .strict();
+const studioFileQuerySchema = z.object({ path: STUDIO_PATH });
+// ZIP de 7 Mo au plus ≈ 9,4 Mo en base64 (le corps JSON est limité à 10 Mo)
+const draftZipImportBodySchema = z
+  .object({ contentBase64: z.string().min(1).max(9_400_000, 'Archive trop volumineuse (7 Mo maximum)') })
+  .strict();
+const studioRenameBodySchema = z.object({ from: STUDIO_PATH, to: STUDIO_PATH }).strict();
+
 const publishConfirmBodySchema = z.object({
   confirmed: z.literal(true, {
     errorMap: () => ({
@@ -40,6 +78,7 @@ const publishConfirmBodySchema = z.object({
   }),
   expectedPackageHash: z.string().trim().min(1).optional(),
   notes: z.string().trim().max(300).optional(),
+  removeRemotePaths: z.array(z.string().trim().min(1).max(300)).max(500).optional(),
 });
 
 export const createCaptivePortalRouter = (
@@ -97,6 +136,34 @@ export const createCaptivePortalRouter = (
       undefined,
       customStorageRootDir
     );
+
+  // Composants fonctionnels Mikxalink (data-mx) ajoutés automatiquement aux portails publiés
+  if (!customPublishService) {
+    const portalRuntimeResolver = createPortalRuntimeContextResolver({
+      catalogService: new PublicCatalogService(new FirestorePlanRepository(), routerRepo, zoneRepo),
+      routerRepo,
+    });
+    publishService.setPortalRuntimeContextResolver(portalRuntimeResolver);
+    if (!customDraftService) draftService.setPortalRuntimeContextResolver(portalRuntimeResolver);
+    const walledGardenService = new MikrotikWalledGardenService({
+      routerRepo,
+      clientFactory: mikrotikFactory,
+    });
+    publishService.setPurchaseJourneyWalledGardenEnsurer(async (routerId) => {
+      const sync = await walledGardenService.syncPurchaseJourneyRules(routerId, {
+        includeFontsCdn: true,
+        includeHttpsIpRules: true,
+        includeMoneyFusion: true,
+      });
+      if (sync.status === 'ready') {
+        return null;
+      }
+      const details =
+        sync.report.syncPlan.unresolvableConflicts.join(' ; ') ||
+        "certaines autorisations n'ont pas pu être ajoutées";
+      return `Walled Garden du parcours d'achat incomplet (${details}). Les clients risquent de ne pas pouvoir payer avant d'être connectés : vérifiez le Walled Garden depuis la fiche du routeur.`;
+    });
+  }
 
   const controller = new CaptivePortalController(service);
   const draftController = new CaptivePortalDraftController(draftService);
@@ -235,6 +302,36 @@ export const createCaptivePortalRouter = (
     draftController.createDraftFile
   );
 
+  // Studio : images et polices, suppression, renommage
+  router.post(
+    '/routers/:routerId/draft/assets',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: routerIdParamSchema, body: studioAssetBodySchema }),
+    draftController.uploadDraftAsset
+  );
+  router.post(
+    '/routers/:routerId/draft/import',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: routerIdParamSchema, body: draftZipImportBodySchema }),
+    draftController.importDraftZip
+  );
+  router.delete(
+    '/routers/:routerId/draft/files',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: routerIdParamSchema, query: studioFileQuerySchema }),
+    draftController.deleteDraftFile
+  );
+  router.post(
+    '/routers/:routerId/draft/files/rename',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: routerIdParamSchema, body: studioRenameBodySchema }),
+    draftController.renameDraftFile
+  );
+
   // POST /api/v1/admin/captive-portals/routers/:routerId/draft/save
   router.post(
     '/routers/:routerId/draft/save',
@@ -262,6 +359,24 @@ export const createCaptivePortalRouter = (
     draftController.previewPortal
   );
 
+  // POST /api/v1/admin/captive-portals/routers/:routerId/draft/preview (aperçu en direct du studio)
+  router.post(
+    '/routers/:routerId/draft/preview',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: routerIdParamSchema, body: livePreviewBodySchema }),
+    draftController.previewPortalLive
+  );
+
+  // GET /api/v1/admin/captive-portals/routers/:routerId/draft/export (archive ZIP du brouillon)
+  router.get(
+    '/routers/:routerId/draft/export',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: routerIdParamSchema }),
+    draftController.exportDraft
+  );
+
   // GET /api/v1/admin/captive-portals/routers/:routerId/draft/files/raw?path=...
   router.get(
     '/routers/:routerId/draft/files/raw',
@@ -285,6 +400,14 @@ export const createCaptivePortalRouter = (
   );
 
   // GET /api/v1/admin/captive-portals/routers/:routerId/publish/preflight
+  router.get(
+    '/routers/:routerId/publish/progress',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: routerIdParamSchema }),
+    publishController.getOperationProgress
+  );
+
   router.get(
     '/routers/:routerId/publish/preflight',
     requireAuth(),

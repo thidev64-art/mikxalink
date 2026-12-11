@@ -1,4 +1,9 @@
 import {
+  alignProfileRouterSettings,
+  ensureMacCookieLogin,
+  planProfileRouterSettings,
+} from '../domain/utils/hotspot-validity-script';
+import {
   IPlanRepository,
   IAuditLogRepository,
   IUniqueLockRepository,
@@ -167,7 +172,9 @@ export class PlanService {
     profileName: string,
     rateLimit: string,
     sharedUsers: number,
-    allowUpdateIfOwnedByPlan = false
+    allowUpdateIfOwnedByPlan = false,
+    /** Durée / validité du forfait : appliquées par le routeur (script de validité + reconnexion automatique). */
+    planTime: { timeAccountingMode?: string; durationMinutes: number; calendarExpiryAfterFirstLoginMinutes?: number | null } | null = null
   ): Promise<void> {
     if (
       router.status === 'maintenance' ||
@@ -226,8 +233,21 @@ export class PlanService {
           name: profileName,
           rateLimit,
           sharedUsers,
+          ...(planTime ? planProfileRouterSettings(planTime) : {}),
         });
       }
+
+      // Validité du forfait appliquée par le routeur : script on-login au modèle fixe.
+      // Un script on-login posé par quelqu'un d'autre n'est jamais écrasé.
+      if (existing && planTime) {
+        const { foreignOnLogin } = await alignProfileRouterSettings(client as any, profileName, existing, planTime);
+        if (foreignOnLogin) {
+          throw new BadRequestError(
+            `Le profil Hotspot "${profileName}" du routeur "${router.name}" a déjà un script de connexion (on-login) qui n'a pas été installé par Mikxalink : la validité du forfait ne peut pas y être appliquée. Utilisez un autre nom de profil pour ce forfait.`
+          );
+        }
+      }
+      if (planTime) await ensureMacCookieLogin(client);
 
       // Relecture obligatoire post-configuration pour confirmer la présence réelle du profil sur ce routeur
       const profilesAfter = await client.listHotspotProfiles();
@@ -337,7 +357,8 @@ export class PlanService {
           validated.mikrotikProfile,
           validated.rateLimit,
           validated.sharedUsers ?? 1,
-          false
+          false,
+          validated
         );
         profileSynced = Boolean(this.mikrotikClientFactory);
         lastProfileSyncedAt = profileSynced ? new Date() : null;
@@ -389,6 +410,24 @@ export class PlanService {
     const existing = await this.planRepo.findById(id);
     if (!existing) {
       throw new NotFoundError(`Forfait introuvable avec l'identifiant ${id}`);
+    }
+
+    // Forfait importé (Mikhmon) : seuls le nom et la description changent, le profil du routeur n'est jamais touché
+    if (existing.importSource) {
+      const allowed = new Set(['name', 'description']);
+      const other = Object.keys(validated).filter(
+        (k) => (validated as Record<string, unknown>)[k] !== undefined && !allowed.has(k)
+      );
+      if (other.length > 0) {
+        throw new BadRequestError(
+          'Ce forfait a été importé de Mikhmon pour suivre les tickets déjà vendus : on ne peut modifier que son nom et sa description. Pour vendre, créez un nouveau forfait Mikxalink.'
+        );
+      }
+      const updatedImported = await this.planRepo.update(id, {
+        ...(validated.name !== undefined ? { name: validated.name } : {}),
+        ...(validated.description !== undefined ? { description: validated.description ?? null } : {}),
+      });
+      return updatedImported;
     }
 
     const effectiveZoneId =
@@ -458,6 +497,9 @@ export class PlanService {
         validated.rateLimit !== undefined ||
         validated.sharedUsers !== undefined ||
         validated.routerId !== undefined ||
+        validated.timeAccountingMode !== undefined ||
+        validated.durationMinutes !== undefined ||
+        validated.calendarExpiryAfterFirstLoginMinutes !== undefined ||
         (validated.status === 'active' && existing.status !== 'active');
 
       if (router && (technicalParamsChanged || effectiveStatus === 'active')) {
@@ -466,7 +508,15 @@ export class PlanService {
           effectiveProfile,
           effectiveRateLimit,
           effectiveSharedUsers,
-          !lockKeyChanged
+          !lockKeyChanged,
+          ({
+            timeAccountingMode: validated.timeAccountingMode ?? existing.timeAccountingMode,
+            durationMinutes: validated.durationMinutes ?? existing.durationMinutes,
+            calendarExpiryAfterFirstLoginMinutes:
+              validated.calendarExpiryAfterFirstLoginMinutes !== undefined
+                ? validated.calendarExpiryAfterFirstLoginMinutes
+                : existing.calendarExpiryAfterFirstLoginMinutes,
+          })
         );
         if (this.mikrotikClientFactory) {
           profileSynced = true;
@@ -526,13 +576,19 @@ export class PlanService {
     if (!router) {
       throw new NotFoundError(`Routeur MikroTik cible introuvable (${plan.routerId})`);
     }
+    if (plan.importSource) {
+      throw new BadRequestError(
+        'Ce forfait a été importé de Mikhmon : son profil reste géré tel quel sur le routeur et n’est jamais synchronisé.'
+      );
+    }
 
     await this.verifyOrProvisionHotspotProfileOnRouter(
       router,
       plan.mikrotikProfile,
       plan.rateLimit,
       plan.sharedUsers ?? 1,
-      true
+      true,
+      plan
     );
 
     const updated = await this.planRepo.update(plan.id, {

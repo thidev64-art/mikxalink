@@ -1,4 +1,5 @@
 import { ForbiddenError, BadRequestError } from '../../errors/AppError';
+import { isAllowedOnLoginValue, HOTSPOT_LOGIN_METHODS } from './hotspot-validity-script';
 
 /**
  * Spécification des paramètres autorisés par commande RouterOS.
@@ -63,8 +64,21 @@ export const ALLOWED_COMMAND_RULES: Record<string, CommandRule> = {
   '/ip/hotspot/profile/print': {
     allowedParams: new Set(['.proplist', '?name']),
   },
+  // Profil serveur Hotspot : seule la liste des méthodes de connexion (login-by) peut être modifiée
+  '/ip/hotspot/profile/set': {
+    allowedParams: new Set(['numbers', '.id', 'login-by']),
+    requireTargetIdentifier: true,
+  },
+  // Horloge du routeur (lecture seule) : fuseau des dates écrites par Mikhmon
+  '/system/clock/print': {
+    allowedParams: new Set(['.proplist']),
+  },
   '/ip/hotspot/host/print': {
     allowedParams: new Set(['.proplist', '?authorized', '?address', '?mac-address']),
+  },
+  // Connexion d'un appareil déjà présent sur le Hotspot avec son ticket (récupération par l'appareil)
+  '/ip/hotspot/active/login': {
+    allowedParams: new Set(['user', 'password', 'mac-address', 'ip']),
   },
   '/ip/hotspot/active/print': {
     allowedParams: new Set(['.proplist', '?user', '?address', '?mac-address']),
@@ -121,7 +135,8 @@ export const ALLOWED_COMMAND_RULES: Record<string, CommandRule> = {
   },
 
   // --- Hotspot Profils Utilisateurs (/ip/hotspot/user/profile/*) ---
-  // Sécurisé : Exclusion stricte de on-login et on-logout pour interdire l'exécution de scripts arbitraires
+  // Sécurisé : on-logout interdit ; on-login accepté UNIQUEMENT s'il est strictement le script de validité
+  // Mikxalink (modèle fixe, seule la durée varie) — voir hotspot-validity-script.ts et la règle plus bas.
   '/ip/hotspot/user/profile/print': {
     allowedParams: new Set(['.proplist', '?name']),
   },
@@ -135,6 +150,8 @@ export const ALLOWED_COMMAND_RULES: Record<string, CommandRule> = {
       'status-autorefresh',
       'mac-cookie-timeout',
       'idle-timeout',
+      'on-login',
+      'add-mac-cookie',
     ]),
   },
   '/ip/hotspot/user/profile/set': {
@@ -149,6 +166,8 @@ export const ALLOWED_COMMAND_RULES: Record<string, CommandRule> = {
       'status-autorefresh',
       'mac-cookie-timeout',
       'idle-timeout',
+      'on-login',
+      'add-mac-cookie',
     ]),
     requireTargetIdentifier: true,
   },
@@ -361,6 +380,48 @@ export class GatewayCommandGuard {
           `Longueur excessive pour la valeur du paramètre "${key}" (max 2048 caractères)`
         );
       }
+    }
+
+    // 5 bis. Script on-login : seul le script de validité Mikxalink (modèle fixe) ou une valeur vide
+    if (
+      (normalizedPath === '/ip/hotspot/user/profile/add' || normalizedPath === '/ip/hotspot/user/profile/set') &&
+      params['on-login'] !== undefined &&
+      params['on-login'] !== null &&
+      !isAllowedOnLoginValue(String(params['on-login']))
+    ) {
+      throw new ForbiddenError(
+        'Script on-login refusé : seul le script de validité Mikxalink peut être installé sur un profil Hotspot'
+      );
+    }
+
+    // 5 quater. Connexion d'appareil : un utilisateur, une MAC et une IPv4 bien formées, rien d'autre
+    if (normalizedPath === '/ip/hotspot/active/login') {
+      const user = String(params.user ?? '');
+      const mac = String(params['mac-address'] ?? '');
+      const ip = String(params.ip ?? '');
+      if (
+        !/^[A-Za-z0-9_.@-]{1,64}$/.test(user) ||
+        !/^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/i.test(mac) ||
+        !/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(ip) ||
+        typeof params.password !== 'string'
+      ) {
+        throw new BadRequestError('Connexion Hotspot refusée : paramètres invalides');
+      }
+    }
+
+    // 5 ter. login-by : uniquement des méthodes de connexion RouterOS connues
+    if (normalizedPath === '/ip/hotspot/profile/set' && params['login-by'] !== undefined) {
+      const methods = String(params['login-by']).split(',').map((m) => m.trim());
+      if (methods.length === 0 || methods.some((m) => !HOTSPOT_LOGIN_METHODS.has(m))) {
+        throw new BadRequestError('Méthode de connexion Hotspot (login-by) non reconnue');
+      }
+    }
+    if (
+      (normalizedPath === '/ip/hotspot/user/profile/add' || normalizedPath === '/ip/hotspot/user/profile/set') &&
+      params['add-mac-cookie'] !== undefined &&
+      !['yes', 'no', 'true', 'false'].includes(String(params['add-mac-cookie']))
+    ) {
+      throw new BadRequestError('Valeur add-mac-cookie invalide');
     }
 
     // 6. Validation sémantique des actions RouterOS (Walled Garden Web vs IP)

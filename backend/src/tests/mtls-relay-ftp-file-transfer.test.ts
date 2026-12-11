@@ -377,3 +377,274 @@ describe('Script d’installation — transfert de fichiers par FTP réservé au
     expect(script).not.toMatch(/\/ip service set ftp[^\n]*address=""/);
   });
 });
+
+describe('Relais mTLS — transferts groupés : une seule session FTP pour tout le portail', () => {
+  const files = new Map<string, Buffer>();
+  let ftp: { server: net.Server; port: number; dirs: string[] };
+  let relay: TikWiFiMtlsRelayServer;
+  let ftpSessions = 0;
+  const PORT = RELAY_PORT + 7;
+  const transport = () =>
+    new MtlsRelayRouterOSTransport({
+      relayHost: 'localhost',
+      relayPort: PORT,
+      ca: caCert,
+      cert: clientCert,
+      key: clientKey,
+      defaultTimeoutMs: 5000,
+    });
+
+  beforeAll(async () => {
+    ftp = await startMockRouterFtp(files);
+    ftp.server.on('connection', () => ftpSessions++);
+    relay = new TikWiFiMtlsRelayServer({
+      host: '127.0.0.1',
+      port: PORT,
+      ca: caCert,
+      cert: relayCert,
+      key: relayKey,
+      routerFtpPort: ftp.port,
+      fileTransferTimeoutMs: 5000,
+    });
+    relay.registerRouter({
+      routerId: ROUTER_ID,
+      vpnIp: '127.0.0.1',
+      port: 8728,
+      authorizedCertCNs: ['tikwifi-fly-backend'],
+      isRevoked: false,
+    });
+    await relay.start();
+  });
+
+  afterAll(async () => {
+    await relay.stop();
+    ftp.server.close();
+  });
+
+  it('écrit puis relit 40 fichiers (texte, binaires, vides, dossiers imbriqués) en une session chacun', async () => {
+    const batch = Array.from({ length: 40 }, (_, i) => ({
+      path: `hotspot/${i % 3 === 0 ? 'img/sub/' : ''}f${i}.${i % 2 ? 'png' : 'css'}`,
+      content: i === 5 ? Buffer.alloc(0) : crypto.randomBytes(500 + i * 997),
+    }));
+    const confirmed: string[] = [];
+    ftpSessions = 0;
+    await transport().writeFilesViaRelay(ROUTER_ID, batch, CREDS, (p) => confirmed.push(p));
+    expect(ftpSessions).toBe(1);
+    expect(confirmed).toEqual(batch.map((b) => b.path));
+    for (const b of batch) expect(files.get(b.path)!.equals(b.content)).toBe(true);
+    // Chaque dossier n'est créé qu'une fois
+    expect(ftp.dirs.filter((d) => d === 'hotspot/img/sub')).toHaveLength(1);
+
+    ftpSessions = 0;
+    const back = await transport().readFilesViaRelay(
+      ROUTER_ID,
+      [...batch.map((b) => b.path), 'hotspot/absent.css'],
+      CREDS,
+      1_000_000
+    );
+    expect(ftpSessions).toBe(1);
+    for (const b of batch) expect(back.get(b.path)!.equals(b.content)).toBe(true);
+    expect(back.get('hotspot/absent.css')).toBeNull();
+  });
+
+  it('découpe une très longue liste en plusieurs trames sans dépasser la limite de négociation', async () => {
+    const many = Array.from({ length: 150 }, (_, i) => ({
+      path: `hotspot/un/dossier/assez/long/pour/remplir/la/trame/fichier-${i}.css`,
+      content: Buffer.from(`/* ${i} */`),
+    }));
+    await transport().writeFilesViaRelay(ROUTER_ID, many, CREDS);
+    const back = await transport().readFilesViaRelay(ROUTER_ID, many.map((m) => m.path), CREDS, 1000);
+    expect(back.size).toBe(150);
+    expect(back.get(many[149].path)!.toString()).toBe('/* 149 */');
+  });
+
+  it('refuse toute remontée de dossier, en lecture comme en écriture', async () => {
+    await expect(
+      transport().writeFilesViaRelay(ROUTER_ID, [{ path: 'hotspot/../etc/x', content: Buffer.from('a') }], CREDS)
+    ).rejects.toThrow(/INVALID_HANDSHAKE/);
+    await expect(
+      transport().readFilesViaRelay(ROUTER_ID, ['hotspot/ok.css', '../../etc/passwd'], CREDS, 1000)
+    ).rejects.toThrow(/INVALID_HANDSHAKE/);
+  });
+
+  it('reconnaît un ancien relais (action inconnue) pour revenir au fichier par fichier', async () => {
+    const tls = await import('node:tls');
+    const old = tls.createServer(
+      { ca: caCert, cert: relayCert, key: relayKey, requestCert: true, rejectUnauthorized: true },
+      (s) => {
+        s.once('data', () =>
+          s.end(
+            JSON.stringify({
+              status: 'error',
+              code: 'INVALID_HANDSHAKE',
+              message: 'Paramètre action="connect" et routerId obligatoires',
+            }) + '\n'
+          )
+        );
+      }
+    );
+    await new Promise<void>((r) => old.listen(PORT + 1, '127.0.0.1', () => r()));
+    try {
+      const t = new MtlsRelayRouterOSTransport({
+        relayHost: 'localhost',
+        relayPort: PORT + 1,
+        ca: caCert,
+        cert: clientCert,
+        key: clientKey,
+        defaultTimeoutMs: 5000,
+      });
+      await expect(
+        t.writeFilesViaRelay(ROUTER_ID, [{ path: 'hotspot/a.css', content: Buffer.from('a') }], CREDS)
+      ).rejects.toMatchObject({ name: 'RelayBatchUnsupportedError' });
+    } finally {
+      old.close();
+    }
+  });
+});
+
+describe('Adaptateur — lecture anticipée et écriture groupées, avec repli', () => {
+  const big = Buffer.from('y'.repeat(9000));
+  const make = (opts: { batchUnsupported?: boolean }) => {
+    const calls = { single: 0, batchRead: 0, batchWrite: 0, singleWrite: 0 };
+    const t: IRouterOSBinaryTransport = {
+      connectAndAuthenticate: async () => undefined,
+      close: async () => undefined,
+      executeCommand: async (cmd: string, params?: Record<string, string>): Promise<RouterOSRawSentence[]> => {
+        if (cmd === '/file/print') {
+          const name = (params && (params['?name'] as string)) || 'hotspot/css/portal.css';
+          return [
+            { replyType: '!re', attributes: { '.id': '*A', name, type: '.css file', size: String(big.length) } },
+            { replyType: '!done', attributes: {} },
+          ];
+        }
+        return [{ replyType: '!done', attributes: {} }];
+      },
+      readFileViaRelay: async () => {
+        calls.single++;
+        return big;
+      },
+      writeFileViaRelay: async () => {
+        calls.singleWrite++;
+      },
+      readFilesViaRelay: async (_r, paths) => {
+        calls.batchRead++;
+        if (opts.batchUnsupported) {
+          const e = new Error('x');
+          e.name = 'RelayBatchUnsupportedError';
+          throw e;
+        }
+        return new Map(paths.map((p) => [p, big] as [string, Buffer]));
+      },
+      writeFilesViaRelay: async (_r, fs2, _c, onFile) => {
+        calls.batchWrite++;
+        if (opts.batchUnsupported) {
+          const e = new Error('x');
+          e.name = 'RelayBatchUnsupportedError';
+          throw e;
+        }
+        fs2.forEach((f) => onFile?.(f.path));
+      },
+    };
+    const a = new RouterOSBinaryClientAdapter(
+      {
+        routerId: ROUTER_ID,
+        host: '10.200.1.20',
+        port: 8728,
+        username: CREDS.username,
+        password: CREDS.password,
+        expectedRosVersion: 'v6',
+        connectionMode: 'mtls-relay',
+      },
+      t
+    );
+    return { a, calls };
+  };
+
+  it('lit d’avance en un lot puis sert readHotspotFile sans nouveau transfert', async () => {
+    const { a, calls } = make({});
+    const n = await a.prefetchHotspotFiles(
+      [
+        { relativePath: 'css/portal.css', sizeBytes: big.length },
+        { relativePath: 'small.html', sizeBytes: 100 },
+      ],
+      { hotspotDirectory: 'hotspot' }
+    );
+    expect(n).toBe(1);
+    const f = await a.readHotspotFile('css/portal.css', { hotspotDirectory: 'hotspot' });
+    expect(f.contentBuffer.equals(big)).toBe(true);
+    expect(calls.single).toBe(0);
+    // Le cache est consommé : une deuxième lecture repasse par le routeur
+    await a.readHotspotFile('css/portal.css', { hotspotDirectory: 'hotspot' });
+    expect(calls.single).toBe(1);
+  });
+
+  it('écrit en un lot et signale chaque fichier', async () => {
+    const { a, calls } = make({});
+    const done: string[] = [];
+    await a.writeHotspotFiles(
+      [
+        { relativePath: 'css/a.css', contentBuffer: Buffer.from('a') },
+        { relativePath: 'img/b.png', contentBuffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+      ],
+      { hotspotDirectory: 'hotspot', onFile: (r) => done.push(r.relativePath) }
+    );
+    expect(calls.batchWrite).toBe(1);
+    expect(done).toEqual(['css/a.css', 'img/b.png']);
+  });
+
+  it('revient au fichier par fichier avec un ancien relais, sans réessayer le lot ensuite', async () => {
+    const { a, calls } = make({ batchUnsupported: true });
+    expect(await a.prefetchHotspotFiles([{ relativePath: 'css/portal.css', sizeBytes: big.length }], { hotspotDirectory: 'hotspot' })).toBe(0);
+    await a.readHotspotFile('css/portal.css', { hotspotDirectory: 'hotspot' });
+    expect(calls.single).toBe(1);
+    const done: string[] = [];
+    await a.writeHotspotFiles(
+      [
+        { relativePath: 'img/a.png', contentBuffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+        { relativePath: 'img/b.png', contentBuffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+      ],
+      { hotspotDirectory: 'hotspot', onFile: (r) => done.push(r.relativePath) }
+    );
+    expect(calls.batchWrite).toBe(0);
+    expect(done).toEqual(['img/a.png', 'img/b.png']);
+  });
+});
+
+describe('Adaptateur — un lot interrompu reprend fichier par fichier sans renvoyer ce qui est confirmé', () => {
+  it('termine les fichiers restants un par un', async () => {
+    const single: string[] = [];
+    const t: IRouterOSBinaryTransport = {
+      connectAndAuthenticate: async () => undefined,
+      close: async () => undefined,
+      executeCommand: async (): Promise<RouterOSRawSentence[]> => [{ replyType: '!done', attributes: {} }],
+      readFileViaRelay: async () => Buffer.alloc(0),
+      writeFileViaRelay: async (_r, p) => {
+        single.push(p);
+      },
+      readFilesViaRelay: async () => new Map(),
+      writeFilesViaRelay: async (_r, files, _c, onFile) => {
+        onFile?.(files[0].path);
+        throw new Error('Liaison avec le relais mTLS interrompue');
+      },
+    };
+    const a = new RouterOSBinaryClientAdapter(
+      {
+        routerId: ROUTER_ID,
+        host: '10.200.1.20',
+        port: 8728,
+        username: CREDS.username,
+        password: CREDS.password,
+        expectedRosVersion: 'v6',
+        connectionMode: 'mtls-relay',
+      },
+      t
+    );
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    const res = await a.writeHotspotFiles(
+      ['img/a.png', 'img/b.png', 'img/c.png'].map((relativePath) => ({ relativePath, contentBuffer: png })),
+      { hotspotDirectory: 'hotspot' }
+    );
+    expect(single).toEqual(['hotspot/img/b.png', 'hotspot/img/c.png']);
+    expect(res.map((r) => r.relativePath)).toEqual(['img/a.png', 'img/b.png', 'img/c.png']);
+  });
+});

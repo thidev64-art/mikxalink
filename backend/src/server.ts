@@ -17,6 +17,16 @@ import { GatewayAuthService } from './services/gateway-auth.service';
 import { GatewayConnectionManager } from './services/gateway-connection-manager';
 import { GatewayWebSocketServer } from './services/gateway-websocket.server';
 import { registerDefaultGatewayConnectionManager } from './network/mikrotik';
+import { PushNotificationService, setDefaultPushNotificationService } from './services/push-notification.service';
+import { FirestorePushSubscriptionRepository } from './repositories/firestore/push-subscription.repository';
+
+// 0. Notifications push : actives seulement si les clés VAPID sont configurées (secrets du serveur)
+const pushSubject = env.VAPID_SUBJECT || env.PUBLIC_APP_URL;
+const pushConfig =
+  env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && pushSubject
+    ? { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: pushSubject }
+    : null;
+setDefaultPushNotificationService(new PushNotificationService(new FirestorePushSubscriptionRepository(), pushConfig));
 
 // 1. Initialisation et démarrage du planificateur de nettoyage périodique des commandes expirées et de reprise Outbox C3
 const orderCleanupScheduler = new OrderCleanupScheduler(defaultPublicOrderService, {
@@ -59,6 +69,7 @@ const server = app.listen(env.PORT, () => {
 🩺 Santé          : http://localhost:${env.PORT}${env.API_PREFIX}/health
 ⏱️  Nettoyage auto : Actif (intervalle ${Math.round(env.ORDER_CLEANUP_INTERVAL_MS / 1000)}s)
 🔄 Sync MikroTik  : ${env.TICKET_USAGE_SYNC_ENABLED ? `Actif (intervalle ${Math.round(env.TICKET_USAGE_SYNC_INTERVAL_MS / 1000)}s)` : 'Désactivé'}
+🔔 Push          : ${pushConfig ? 'Actif' : 'Désactivé (clés VAPID absentes)'}
 🛡️  Gateway Hub    : wss://.../api/v1/gateway/connect
 ==================================================
   `);

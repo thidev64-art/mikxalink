@@ -690,7 +690,12 @@ export class CaptivePortalFileService {
   async retrieveAndBackupHotspotPortal(
     routerId: string,
     context: ExecutionContext,
-    options?: { zoneId?: string | null; triggerReason?: HotspotBackupTriggerReason }
+    options?: {
+      zoneId?: string | null;
+      triggerReason?: HotspotBackupTriggerReason;
+      /** Avancement (fichiers sauvegardés / total), pour l'affichage pendant une publication. */
+      onProgress?: (done: number, total: number, relativePath: string | null) => void;
+    }
   ): Promise<HotspotPortalBackupEntity> {
     this.requireAdminAccess(context);
 
@@ -776,7 +781,19 @@ export class CaptivePortalFileService {
         let totalBytesSaved = 0;
         let hasMainLoginFile = false;
 
+        // Lire d'avance, en une seule session FTP, les fichiers trop gros pour l'API RouterOS v6
+        const progressTotal = allowedFiles.length;
+        let progressDone = 0;
+        options?.onProgress?.(0, progressTotal, null);
+        if (client.prefetchHotspotFiles) {
+          await client.prefetchHotspotFiles(
+            allowedFiles.filter((f) => f.apiRetrievable),
+            { hotspotDirectory: dirInfo.hotspotDirectory }
+          );
+        }
+
         for (const fileEntry of allowedFiles) {
+          options?.onProgress?.(progressDone++, progressTotal, fileEntry.relativePath);
           if (!fileEntry.apiRetrievable) {
             filesSkippedCount++;
             const reason =

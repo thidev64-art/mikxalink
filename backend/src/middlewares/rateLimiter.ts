@@ -10,6 +10,8 @@ const activeLimiterMaps: Array<Map<string, RateLimitRecord>> = [];
 export interface RateLimiterOptions {
   windowMs?: number;
   maxRequests?: number;
+  /** Clé de comptage personnalisée (par défaut : l'IP cliente). */
+  keyGenerator?: (req: Request) => string;
 }
 
 /**
@@ -31,14 +33,15 @@ export const createRateLimiter = (options: RateLimiterOptions = {}) => {
       'unknown';
 
     const now = Date.now();
-    let record = ipRequestMap.get(clientIp);
+    const key = options.keyGenerator ? options.keyGenerator(req) || clientIp : clientIp;
+    let record = ipRequestMap.get(key);
 
     if (!record || now >= record.resetTime) {
       record = {
         count: 1,
         resetTime: now + windowMs,
       };
-      ipRequestMap.set(clientIp, record);
+      ipRequestMap.set(key, record);
     } else {
       record.count += 1;
     }

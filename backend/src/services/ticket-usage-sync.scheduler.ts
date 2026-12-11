@@ -8,7 +8,7 @@ import {
 } from '../domain/utils/firestore-quota-guard';
 
 export interface TicketUsageSyncSchedulerOptions {
-  intervalMs?: number; // Défaut : 600 000 ms (10 minutes)
+  intervalMs?: number; // Défaut : 120 000 ms (2 minutes)
 }
 
 /**
@@ -28,7 +28,7 @@ export class TicketUsageSyncScheduler {
     private readonly usageSyncService: MikrotikTicketUsageSyncService,
     options?: TicketUsageSyncSchedulerOptions
   ) {
-    this.intervalMs = options?.intervalMs ?? 600 * 1000;
+    this.intervalMs = options?.intervalMs ?? 120 * 1000;
   }
 
   start(): void {

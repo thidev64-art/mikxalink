@@ -1,4 +1,7 @@
 import fs from 'fs/promises';
+import { buildZip } from '../domain/utils/zip-writer';
+import { readZip, ZipReadError } from '../domain/utils/zip-reader';
+import { validatePortalPackageEntry } from '../network/mikrotik/hotspot-file.utils';
 import path from 'path';
 import crypto from 'crypto';
 import {
@@ -32,6 +35,36 @@ const DEFAULT_STORAGE_ROOT = path.resolve(process.cwd(), 'storage', 'captive-por
 
 const ALLOWED_TEXT_EXTENSIONS = new Set(['.html', '.htm', '.css', '.js', '.txt', '.json']);
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.ico']);
+/** Polices envoyées depuis le studio (traitées comme des binaires, au même plafond que les images). */
+const ALLOWED_FONT_EXTENSIONS = new Set(['.woff', '.woff2', '.ttf']);
+
+/** Vérifie que le contenu envoyé correspond bien à son extension (pas d'exécutable renommé en .png). */
+export function assetContentMatchesExtension(ext: string, buf: Buffer): boolean {
+  const starts = (...bytes: number[]) => bytes.every((b, i) => buf[i] === b);
+  switch (ext) {
+    case '.png':
+      return starts(0x89, 0x50, 0x4e, 0x47);
+    case '.jpg':
+    case '.jpeg':
+      return starts(0xff, 0xd8, 0xff);
+    case '.gif':
+      return starts(0x47, 0x49, 0x46, 0x38);
+    case '.webp':
+      return starts(0x52, 0x49, 0x46, 0x46) && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    case '.ico':
+      return starts(0x00, 0x00, 0x01, 0x00);
+    case '.svg':
+      return /<svg[\s>]/i.test(buf.subarray(0, 4096).toString('utf8'));
+    case '.woff':
+      return buf.subarray(0, 4).toString('ascii') === 'wOFF';
+    case '.woff2':
+      return buf.subarray(0, 4).toString('ascii') === 'wOF2';
+    case '.ttf':
+      return starts(0x00, 0x01, 0x00, 0x00) || buf.subarray(0, 4).toString('ascii') === 'true';
+    default:
+      return false;
+  }
+}
 const MAX_TEXT_FILE_BYTES = 512 * 1024; // 512 Ko
 const MAX_IMAGE_FILE_BYTES = 2 * 1024 * 1024; // 2 Mo
 
@@ -334,11 +367,11 @@ export class HotspotDraftFileStorage {
     const ext = path.extname(relativePath).toLowerCase();
 
     const isText = ALLOWED_TEXT_EXTENSIONS.has(ext);
-    const isImage = ALLOWED_IMAGE_EXTENSIONS.has(ext);
+    const isImage = ALLOWED_IMAGE_EXTENSIONS.has(ext) || ALLOWED_FONT_EXTENSIONS.has(ext);
 
     if (!isText && !isImage) {
       throw new BadRequestError(
-        `Extension de fichier non autorisée ("${ext}"). Seuls les fichiers HTML, CSS, JS et images sont acceptés.`
+        `Extension de fichier non autorisée ("${ext}"). Seuls les fichiers HTML, CSS, JS, images et polices sont acceptés.`
       );
     }
 
@@ -395,9 +428,56 @@ export class HotspotDraftFileStorage {
 }
 
 import { CaptivePortalFileService } from './captive-portal-file.service';
+import {
+  PortalRuntimeContext,
+  injectPreviewRuntime,
+} from '../portal-runtime/portal-runtime-injector';
+
+/** Fichiers texte non enregistrés envoyés par le studio pour l'aperçu en direct (chemin relatif -> contenu). */
+export type PreviewFileOverrides = Record<string, string>;
+
+/** Aperçu en direct : identité du routeur et forfaits gardés en mémoire pour ne pas relire Firestore à chaque frappe. */
+const PREVIEW_CACHE_TTL_MS = 2 * 60_000;
 
 export class CaptivePortalDraftService {
   private readonly fileStorage: HotspotDraftFileStorage;
+  private portalRuntimeResolver: ((routerId: string) => Promise<PortalRuntimeContext | null>) | null =
+    null;
+  private readonly previewIdentityCache = new Map<string, { identity: string; expiresAt: number }>();
+  private readonly previewRuntimeCache = new Map<
+    string,
+    { context: PortalRuntimeContext | null; expiresAt: number }
+  >();
+
+  /** Active les composants Mikxalink (forfaits réels, boutons simulés) dans l'aperçu du studio. */
+  setPortalRuntimeContextResolver(
+    resolver: ((routerId: string) => Promise<PortalRuntimeContext | null>) | null
+  ): void {
+    this.portalRuntimeResolver = resolver;
+    this.previewRuntimeCache.clear();
+  }
+
+  private async getPreviewIdentity(routerId: string, context: ExecutionContext): Promise<string> {
+    const cached = this.previewIdentityCache.get(routerId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.identity;
+    }
+    const draft = await this.getOrInitDraft(routerId, context, undefined, false, true);
+    const identity = draft.routerIdentity || draft.routerName;
+    this.previewIdentityCache.set(routerId, { identity, expiresAt: Date.now() + PREVIEW_CACHE_TTL_MS });
+    return identity;
+  }
+
+  private async getPreviewRuntimeContext(routerId: string): Promise<PortalRuntimeContext | null> {
+    if (!this.portalRuntimeResolver) return null;
+    const cached = this.previewRuntimeCache.get(routerId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.context;
+    }
+    const context = await this.portalRuntimeResolver(routerId).catch(() => null);
+    this.previewRuntimeCache.set(routerId, { context, expiresAt: Date.now() + PREVIEW_CACHE_TTL_MS });
+    return context;
+  }
 
   constructor(
     private readonly routerRepo: IRouterRepository,
@@ -926,6 +1006,84 @@ export class CaptivePortalDraftService {
   }
 
   /**
+   * Studio : ajoute ou remplace une image ou une police du brouillon (contenu en base64).
+   */
+  async uploadDraftAsset(
+    routerId: string,
+    relativePath: string,
+    contentBase64: string,
+    context: ExecutionContext
+  ): Promise<HotspotPortalDraftEntity> {
+    this.requireAdminAccess(context);
+    const ext = path.extname(relativePath).toLowerCase();
+    if (!ALLOWED_IMAGE_EXTENSIONS.has(ext) && !ALLOWED_FONT_EXTENSIONS.has(ext)) {
+      throw new BadRequestError(
+        `Type de fichier non accepté ("${ext || 'sans extension'}"). Envoyez une image (PNG, JPG, WEBP, GIF, SVG, ICO) ou une police (WOFF, WOFF2, TTF).`
+      );
+    }
+    const buf = Buffer.from(contentBase64, 'base64');
+    if (buf.length === 0) {
+      throw new BadRequestError('Le fichier envoyé est vide.');
+    }
+    if (!assetContentMatchesExtension(ext, buf)) {
+      throw new BadRequestError(
+        `Le contenu de "${path.basename(relativePath)}" ne correspond pas à un fichier ${ext.slice(1).toUpperCase()} valide.`
+      );
+    }
+    const draft = await this.getOrInitDraft(routerId, context, undefined, false, true);
+    await this.fileStorage.writeDraftFile(routerId, relativePath, buf);
+    return this.touchDraftFiles(draft, context);
+  }
+
+  /** Studio : supprime un fichier du brouillon (login.html est protégé). */
+  async deleteDraftFileFromStudio(
+    routerId: string,
+    relativePath: string,
+    context: ExecutionContext
+  ): Promise<HotspotPortalDraftEntity> {
+    this.requireAdminAccess(context);
+    const draft = await this.getOrInitDraft(routerId, context, undefined, false, true);
+    await this.fileStorage.deleteDraftFile(routerId, relativePath);
+    return this.touchDraftFiles(draft, context);
+  }
+
+  /** Studio : renomme ou déplace un fichier du brouillon sans écraser un fichier existant. */
+  async renameDraftFile(
+    routerId: string,
+    fromPath: string,
+    toPath: string,
+    context: ExecutionContext
+  ): Promise<HotspotPortalDraftEntity> {
+    this.requireAdminAccess(context);
+    if (fromPath.toLowerCase() === 'login.html' || toPath.toLowerCase() === 'login.html') {
+      throw new BadRequestError('Le fichier principal "login.html" ne peut pas être renommé ni remplacé.');
+    }
+    if (path.extname(fromPath).toLowerCase() !== path.extname(toPath).toLowerCase()) {
+      throw new BadRequestError("Le renommage doit conserver l'extension du fichier.");
+    }
+    const draft = await this.getOrInitDraft(routerId, context, undefined, false, true);
+    if (await this.fileStorage.existsDraftFile(routerId, toPath)) {
+      throw new BadRequestError(`Un fichier "${toPath}" existe déjà.`);
+    }
+    const source = await this.fileStorage.readDraftFile(routerId, fromPath);
+    await this.fileStorage.writeDraftFile(routerId, toPath, source.buffer);
+    await this.fileStorage.deleteDraftFile(routerId, fromPath);
+    return this.touchDraftFiles(draft, context);
+  }
+
+  private async touchDraftFiles(
+    draft: HotspotPortalDraftEntity,
+    context: ExecutionContext
+  ): Promise<HotspotPortalDraftEntity> {
+    draft.isDirty = true;
+    draft.lastSavedByUserId = context.actorId;
+    draft.files = await this.fileStorage.scanFiles(draft.routerId);
+    draft.updatedAt = new Date();
+    await this.draftRepo.save(draft);
+    return draft;
+  }
+
+  /**
    * Sauvegarde formellement l'état du brouillon (réinitialise l'état isDirty).
    */
   async saveDraftState(
@@ -991,20 +1149,36 @@ export class CaptivePortalDraftService {
   async generateSimulatedPreview(
     routerId: string,
     context: ExecutionContext,
-    options?: { simulateError?: boolean; simulateUser?: string }
+    options?: { simulateError?: boolean; simulateUser?: string; overrides?: PreviewFileOverrides }
   ): Promise<string> {
     this.requireAdminAccess(context);
 
-    const draft = await this.getOrInitDraft(routerId, context, undefined, false, true);
+    const routerIdentity = await this.getPreviewIdentity(routerId, context);
 
-    const loginExists = await this.fileStorage.existsDraftFile(routerId, 'login.html');
-    if (!loginExists) {
-      throw new NotFoundError(
-        `Impossible de générer l'aperçu : le fichier login.html est introuvable pour le routeur "${draft.routerName}".`
-      );
+    // Fichiers non enregistrés du studio prioritaires sur le disque (aperçu en direct)
+    const overrides = new Map<string, string>();
+    for (const [rel, content] of Object.entries(options?.overrides || {})) {
+      overrides.set(rel.replace(/^\.\//, ''), content);
+    }
+    const readPreviewFile = async (rel: string): Promise<{ buffer: Buffer; mimeType: string }> => {
+      const clean = rel.replace(/^\.\//, '');
+      const override = overrides.get(clean);
+      if (override !== undefined) {
+        return { buffer: Buffer.from(override, 'utf-8'), mimeType: 'text/plain' };
+      }
+      return this.fileStorage.readDraftFile(routerId, clean);
+    };
+
+    if (!overrides.has('login.html')) {
+      const loginExists = await this.fileStorage.existsDraftFile(routerId, 'login.html');
+      if (!loginExists) {
+        throw new NotFoundError(
+          `Impossible de générer l'aperçu : le fichier login.html est introuvable pour le routeur "${routerIdentity}".`
+        );
+      }
     }
 
-    const file = await this.fileStorage.readDraftFile(routerId, 'login.html');
+    const file = await readPreviewFile('login.html');
     const rawHtml = file.buffer.toString('utf-8');
 
     // 1. Simulation des variables RouterOS indispensables et des blocs conditionnels
@@ -1059,7 +1233,7 @@ export class CaptivePortalDraftService {
       .split('$(password)').join('••••••••')
       .split('$(error)').join(simulatedError)
       .split('$(hostname)').join('hotspot.tikwifi.local')
-      .split('$(identity)').join(draft.routerIdentity || draft.routerName)
+      .split('$(identity)').join(routerIdentity)
       .split('$(mac)').join('AA:BB:CC:11:22:33')
       .split('$(ip)').join('192.168.88.254')
       .split('$(logged-in)').join('no')
@@ -1090,7 +1264,7 @@ export class CaptivePortalDraftService {
       if (!href.startsWith('http://') && !href.startsWith('https://') && !href.startsWith('//')) {
         const cleanRelPath = href.replace(/^\.\//, '').split('?')[0];
         try {
-          const cssFile = await this.fileStorage.readDraftFile(routerId, cleanRelPath);
+          const cssFile = await readPreviewFile(cleanRelPath);
           const inlinedStyle = `<style data-tikwifi-source="${cleanRelPath}">\n${cssFile.buffer.toString('utf-8')}\n</style>`;
           previewHtml = previewHtml.replace(fullTag, inlinedStyle);
         } catch {
@@ -1125,7 +1299,7 @@ export class CaptivePortalDraftService {
       if (!src.startsWith('http://') && !src.startsWith('https://') && !src.startsWith('//') && !src.startsWith('/api')) {
         const cleanRelPath = src.replace(/^\.\//, '').split('?')[0];
         try {
-          const scriptFile = await this.fileStorage.readDraftFile(routerId, cleanRelPath);
+          const scriptFile = await readPreviewFile(cleanRelPath);
           const inlinedScript = `<script type="text/javascript" data-tikwifi-inlined="${cleanRelPath}">\n${scriptFile.buffer.toString('utf-8')}\n</script>`;
           previewHtml = previewHtml.replace(fullTag, inlinedScript);
         } catch {
@@ -1197,6 +1371,8 @@ export class CaptivePortalDraftService {
 
       var forms = document.querySelectorAll('form');
       forms.forEach(function(f) {
+        // Les composants Mikxalink (data-mx) affichent leur propre simulation
+        if (f.getAttribute('data-mx')) return;
         f.addEventListener('submit', function(e) {
           e.preventDefault();
           showNotice('Simulateur TikWiFi : Formulaire Hotspot soumis avec succès (Mode Prévisualisation)', '#10B981');
@@ -1221,6 +1397,14 @@ export class CaptivePortalDraftService {
 </script>
 `;
 
+    // Composants fonctionnels Mikxalink : forfaits réels du routeur, boutons simulés
+    if (/\bdata-mx\s*=/i.test(previewHtml)) {
+      const runtimeContext = await this.getPreviewRuntimeContext(routerId);
+      if (runtimeContext) {
+        previewHtml = injectPreviewRuntime(previewHtml, runtimeContext, simulatedError);
+      }
+    }
+
     if (previewHtml.includes('</body>')) {
       previewHtml = previewHtml.replace('</body>', `${securityScript}</body>`);
     } else {
@@ -1228,6 +1412,130 @@ export class CaptivePortalDraftService {
     }
 
     return previewHtml;
+  }
+
+  /**
+   * Export du brouillon enregistré : une archive ZIP de tous ses fichiers, à garder en sauvegarde
+   * ou à réutiliser sur un autre routeur. Le script Mikxalink ajouté à la publication n'y figure pas.
+   */
+  async exportDraftZip(routerId: string, context: ExecutionContext): Promise<{ buffer: Buffer; fileCount: number }> {
+    this.requireAdminAccess(context);
+    await this.getOrInitDraft(routerId, context);
+    const files = await this.fileStorage.scanFiles(routerId);
+    if (!files.length) throw new NotFoundError('Le brouillon de ce portail ne contient aucun fichier.');
+    const entries = [];
+    for (const f of files) {
+      const { buffer } = await this.fileStorage.readDraftFile(routerId, f.relativePath);
+      entries.push({ path: f.relativePath, data: buffer, modifiedAt: new Date(f.lastModifiedAt) });
+    }
+    return { buffer: buildZip(entries), fileCount: entries.length };
+  }
+
+  /**
+   * Remplace le brouillon par un portail envoyé en ZIP (portail Mikhmon, modèle acheté, export Mikxalink…).
+   * Tout est vérifié en mémoire AVANT de toucher au brouillon ; le routeur n'est modifié qu'à la publication.
+   */
+  async importDraftZip(
+    routerId: string,
+    zipBase64: string,
+    context: ExecutionContext
+  ): Promise<{ draft: HotspotPortalDraftEntity; importedCount: number; skipped: string[]; stripPrefix: string | null }> {
+    this.requireAdminAccess(context);
+    const zipBuf = Buffer.from(zipBase64, 'base64');
+    if (zipBuf.length === 0) throw new BadRequestError('Le fichier envoyé est vide.');
+
+    let entries;
+    try {
+      entries = readZip(zipBuf, {
+        maxEntries: 250,
+        maxEntryBytes: MAX_IMAGE_FILE_BYTES,
+        maxTotalBytes: 10 * 1024 * 1024,
+      });
+    } catch (err) {
+      if (err instanceof ZipReadError) throw new BadRequestError(err.message);
+      throw err;
+    }
+
+    // Fichiers parasites ajoutés par macOS / Windows
+    const skipped: string[] = [];
+    entries = entries.filter((e) => {
+      const parts = e.path.split('/');
+      const base = parts[parts.length - 1].toLowerCase();
+      const junk = parts[0] === '__MACOSX' || parts.some((p) => p.startsWith('.')) || base === 'thumbs.db' || base === 'desktop.ini';
+      return !junk;
+    });
+
+    // login.html à la racine, ou dans un unique dossier englobant (ex. « hotspot/login.html »)
+    let stripPrefix: string | null = null;
+    if (!entries.some((e) => e.path.toLowerCase() === 'login.html')) {
+      const firstDirs = new Set(entries.map((e) => (e.path.includes('/') ? e.path.split('/')[0] : '')));
+      const [only] = Array.from(firstDirs);
+      if (firstDirs.size === 1 && only && entries.some((e) => e.path.toLowerCase() === `${only.toLowerCase()}/login.html`)) {
+        stripPrefix = only;
+        entries = entries.map((e) => ({ ...e, path: e.path.slice(only.length + 1) }));
+      } else {
+        throw new BadRequestError(
+          'Aucun fichier login.html à la racine de l’archive : ce ZIP ne ressemble pas à un portail Hotspot MikroTik.'
+        );
+      }
+    }
+
+    const accepted: Array<{ path: string; data: Buffer }> = [];
+    for (const e of entries) {
+      const ext = path.extname(e.path).toLowerCase();
+      const isText = ALLOWED_TEXT_EXTENSIONS.has(ext);
+      const isAsset = ALLOWED_IMAGE_EXTENSIONS.has(ext) || ALLOWED_FONT_EXTENSIONS.has(ext);
+      if (!isText && !isAsset) {
+        skipped.push(`${e.path} (type de fichier non accepté)`);
+        continue;
+      }
+      if (isText && e.data.length > MAX_TEXT_FILE_BYTES) {
+        skipped.push(`${e.path} (plus de 512 Ko)`);
+        continue;
+      }
+      if (isAsset && !assetContentMatchesExtension(ext, e.data)) {
+        skipped.push(`${e.path} (contenu différent de son extension)`);
+        continue;
+      }
+      try {
+        // Mêmes règles qu'à la publication : noms dangereux et extensions refusées dès maintenant
+        validatePortalPackageEntry('hotspot', e.path, e.data.length);
+      } catch (err: any) {
+        skipped.push(`${e.path} (${err?.message || 'refusé'})`);
+        continue;
+      }
+      accepted.push(e);
+    }
+    if (!accepted.some((e) => e.path.toLowerCase() === 'login.html')) {
+      throw new BadRequestError('Le fichier login.html de l’archive a été refusé : import annulé.');
+    }
+
+    if (!(await this.routerRepo.findById(routerId))) {
+      throw new NotFoundError(`Routeur MikroTik introuvable avec l'identifiant "${routerId}"`);
+    }
+    await this.fileStorage.clearDraftDir(routerId);
+    for (const e of accepted) {
+      await this.fileStorage.writeDraftFile(routerId, e.path, e.data);
+    }
+    // Brouillon existant conservé ; sinon créé à partir des fichiers qui viennent d'être écrits
+    const draft = await this.getOrInitDraft(routerId, context, undefined, false, true);
+    const saved = await this.touchDraftFiles(draft, context);
+
+    try {
+      await this.auditLogRepo.createLog({
+        action: 'captive_portal.draft_zip_imported',
+        actorId: context.actorId,
+        actorRole: context.actorRole,
+        targetEntity: 'hotspot_portal_drafts',
+        targetId: draft.id,
+        changes: { after: { routerId, importedCount: accepted.length, skippedCount: skipped.length } },
+        ipAddress: context.ipAddress ?? null,
+        userAgent: context.userAgent ?? null,
+      });
+    } catch {
+      // journal non bloquant
+    }
+    return { draft: saved, importedCount: accepted.length, skipped, stripPrefix };
   }
 
   /**
