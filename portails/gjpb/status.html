@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF5EF">
+$(if refresh-timeout)
+<meta http-equiv="refresh" content="$(refresh-timeout-secs)">
+$(endif)
+<title>GJPB Wi-Fi Zone — Ma session</title>
+<link rel="icon" href="favicon.ico">
+<link rel="stylesheet" href="style.css">
+<script type="text/javascript">
+$(if advert-pending == 'yes')
+  var popup = '';
+  function focusAdvert() { if (window.focus) { popup.focus(); } }
+  function openAdvert() {
+    popup = open('$(link-advert)', 'hotspot_advert', '');
+    setTimeout(focusAdvert, 1000);
+  }
+$(endif)
+  function openLogout() {
+    if (window.name != 'hotspot_status') { return true; }
+    open('$(link-logout)', 'hotspot_logout', 'toolbar=0,location=0,directories=0,status=0,menubars=0,resizable=1,width=320,height=480');
+    window.close();
+    return false;
+  }
+</script>
+</head>
+<body $(if advert-pending == 'yes') onload="openAdvert()" $(endif)>
+<div class="page narrow">
+  <header class="topbar">
+    <span class="brand"><img src="img/logo.svg" width="42" height="42" alt=""><span><span class="brand-name">GJPB</span><br><span class="brand-sub">Wi-Fi Zone</span></span></span>
+    <span class="chip"><span class="dot"></span>En ligne</span>
+  </header>
+
+  <section class="card" aria-labelledby="titre">
+    <h1 class="title" id="titre">Vous êtes en ligne</h1>
+    $(if login-by == 'trial')
+    <p class="subtitle">Accès d’essai</p>
+    $(elif login-by != 'mac')
+    <p class="subtitle">Bonne navigation !</p>
+    <span class="user-pill">$(username)</span>
+    $(else)
+    <p class="subtitle">Bonne navigation !</p>
+    $(endif)
+
+    $(if blocked == 'yes')
+    <div class="alert alert-info" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg><span>Une annonce doit être affichée : <a href="$(link-advert)" target="hotspot_advert">ouvrir l’annonce</a>.</span></div>
+    $(endif)
+
+    $(if session-time-left)
+    <div class="big-stat"><div class="lbl">Temps restant</div><div class="val">$(session-time-left)</div></div>
+    $(else)
+    <div class="big-stat"><div class="lbl">Connecté depuis</div><div class="val">$(uptime)</div></div>
+    $(endif)
+
+    <div class="tiles">
+      $(if session-time-left)
+      <div class="tile wide"><span class="ico ci-violet"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/></svg></span><div class="lbl">Connecté depuis</div><div class="val">$(uptime)</div></div>
+      $(endif)
+      <div class="tile"><span class="ico ci-green"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 4v15M6 13l6 6 6-6"/></svg></span><div class="lbl">Téléchargé</div><div class="val">$(bytes-out-nice)</div></div>
+      <div class="tile"><span class="ico ci-peach"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 20V5M6 11l6-6 6 6"/></svg></span><div class="lbl">Envoyé</div><div class="val">$(bytes-in-nice)</div></div>
+      $(if remain-bytes-total)
+      <div class="tile wide"><span class="ico ci-violet"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg></span><div class="lbl">Données restantes</div><div class="val">$(remain-bytes-total-nice)</div></div>
+      $(endif)
+    </div>
+    <p class="device">Appareil $(mac) · Adresse $(ip)$(if refresh-timeout) · Mise à jour toutes les $(refresh-timeout)$(endif)</p>
+
+    $(if login-by-mac != 'yes')
+    <form action="$(link-logout)" name="logout" onsubmit="return openLogout()">
+      <button type="submit" class="btn btn-soft">Se déconnecter</button>
+    </form>
+    $(endif)
+  </section>
+
+  <section class="slider compact bg-lilac section" id="services" aria-roledescription="carrousel" aria-label="Nos services">
+    <div data-slides></div>
+    <div class="slider-foot">
+      <div class="dots" data-dots></div>
+      <a class="slider-cta" href="tel:+22898527478">Appeler</a>
+    </div>
+  </section>
+
+  <p class="footer">GJPB Wi-Fi Zone · 98 52 74 78 · Réalisé par <a href="https://wa.me/22899703399">HD3C Center</a></p>
+</div>
+<script src="app.js"></script>
+<script>GJPB.initSlider(document.getElementById('services'));</script>
+</body>
+</html>

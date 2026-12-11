@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF5EF">
+<meta http-equiv="pragma" content="no-cache">
+<meta http-equiv="expires" content="-1">
+<title>GJPB Wi-Fi Zone — Connexion</title>
+<link rel="icon" href="favicon.ico">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Formulaire réellement envoyé au routeur (mot de passe haché en CHAP quand le Hotspot le demande) -->
+<form name="sendin" action="$(link-login-only)" method="post" style="display:none">
+  <input type="hidden" name="username">
+  <input type="hidden" name="password">
+  <input type="hidden" name="dst" value="$(link-orig)">
+  <input type="hidden" name="popup" value="true">
+</form>
+$(if chap-id)
+<script type="text/javascript" src="md5.js"></script>
+<script type="text/javascript">
+  window.GJPB_CHAP = function (p) { return hexMD5('$(chap-id)' + p + '$(chap-challenge)'); };
+</script>
+$(endif)
+
+<div class="page">
+  <header class="topbar">
+    <a class="brand" href="$(link-login)">
+      <img src="img/logo.svg" width="42" height="42" alt="">
+      <span><span class="brand-name">GJPB</span><br><span class="brand-sub">Wi-Fi Zone</span></span>
+    </a>
+    <span class="chip"><span class="dot"></span>Wi-Fi GJPB</span>
+  </header>
+
+  <div class="cols">
+    <div class="col-hero">
+      <section class="slider bg-lilac" id="services" aria-roledescription="carrousel" aria-label="Nos services">
+        <div data-slides></div>
+        <div class="slider-foot">
+          <div class="dots" data-dots></div>
+          <a class="slider-cta" href="#contact">Nous contacter</a>
+        </div>
+      </section>
+    </div>
+
+    <main class="col-main">
+      <section class="card login" aria-labelledby="titre">
+        <svg class="heart" viewBox="0 0 30 26" aria-hidden="true"><defs><linearGradient id="hg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFA8B9"/><stop offset="1" stop-color="#F7687F"/></linearGradient></defs><path d="M15 25C4 17 0 12 0 7.5 0 3.4 3.2 0 7.3 0 10.6 0 13.3 2 15 4.6 16.7 2 19.4 0 22.7 0 26.8 0 30 3.4 30 7.5 30 12 26 17 15 25Z" fill="url(#hg)"/><ellipse cx="8" cy="6" rx="3" ry="2" fill="#fff" opacity=".5"/></svg>
+        <h1 class="title" id="titre"><svg class="spark" viewBox="0 0 14 18" aria-hidden="true"><g stroke="#FFC23D" stroke-width="2.6" stroke-linecap="round"><path d="M3 3l5 3.5"/><path d="M2 9h7"/><path d="M3 15l5-3.5"/></g></svg>Bienvenue<svg class="spark" viewBox="0 0 14 18" aria-hidden="true"><g stroke="#FFC23D" stroke-width="2.6" stroke-linecap="round"><path d="M11 3L6 6.5"/><path d="M12 9H5"/><path d="M11 15l-5-3.5"/></g></svg></h1>
+        <p class="subtitle">Connectez-vous pour profiter d’Internet</p>
+
+        $(if error)
+        <div class="alert alert-error" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg><span>$(error)</span></div>
+        $(endif)
+
+        <div class="tabs" role="tablist" aria-label="Mode de connexion">
+          <button type="button" class="tab is-on" id="tab-code" data-mode="code" role="tab" aria-selected="true">Code ticket</button>
+          <button type="button" class="tab" id="tab-compte" data-mode="compte" role="tab" aria-selected="false">Compte</button>
+        </div>
+
+        <form name="login" action="$(link-login-only)" method="post" autocomplete="off" novalidate>
+          <input type="hidden" name="dst" value="$(link-orig)">
+          <input type="hidden" name="popup" value="true">
+          <div id="login-msg" aria-live="polite"></div>
+
+          <label class="sr" for="username" id="user-label">Code du ticket</label>
+          <div class="field">
+            <span class="field-ico" aria-hidden="true">
+              <svg id="ico-ticket" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4Z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg>
+              <svg id="ico-user" viewBox="0 0 24 24" fill="#fff" style="display:none"><circle cx="12" cy="8" r="4.2"/><path d="M4 20.5c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5c0 .5-.4.5-.8.5H4.8c-.4 0-.8 0-.8-.5Z"/></svg>
+            </span>
+            <input id="username" name="username" type="text" value="$(username)" placeholder="Code du ticket" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="go">
+          </div>
+
+          <div id="field-pass" style="display:none">
+            <label class="sr" for="password">Mot de passe</label>
+            <div class="field">
+              <span class="field-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="#fff"><path d="M7 10V8a5 5 0 0 1 10 0v2h.5A2.5 2.5 0 0 1 20 12.5v6a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-6A2.5 2.5 0 0 1 6.5 10H7Zm2.5 0h5V8a2.5 2.5 0 0 0-5 0v2Z"/></svg></span>
+              <input id="password" name="password" type="password" placeholder="Mot de passe" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="go">
+              <button type="button" class="eye" id="eye" aria-label="Afficher le mot de passe" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            </div>
+          </div>
+          <p class="hint" id="login-hint">Le code est imprimé sur votre ticket.</p>
+
+          <button type="submit" class="btn btn-primary" id="btn-login"><span class="spinner" aria-hidden="true"></span><span id="btn-login-label">Se connecter</span></button>
+        </form>
+
+        <div class="or"><span>ou</span></div>
+        <div class="row-btns">
+          <a class="btn btn-peach" href="#forfaits">Nos forfaits</a>
+          <a class="btn btn-soft" href="#forfaits" data-mx="recuperer">Ticket perdu ?</a>
+        </div>
+      </section>
+
+      <section class="card section" id="forfaits" aria-labelledby="titre-forfaits">
+        <div class="section-head">
+          <div><h3 id="titre-forfaits">Nos forfaits</h3><p id="plans-sub">Payez une fois, naviguez sans souci</p></div>
+          <span class="live" id="plans-live" style="display:none"><span class="loading-dots">Offres en ligne</span></span>
+        </div>
+        <div class="plans" id="plans">
+          <noscript><p>12 h : 100 F · 24 h : 200 F · 7 jours : 500 F · 15 jours : 1 000 F · 30 jours : 2 000 F</p></noscript>
+        </div>
+        <div class="plans-note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#E07A45" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0Z"/><path d="M5 13v7h14v-7"/><path d="M10 20v-4h4v4"/></svg>
+          <span id="plans-note-text">Tickets en vente chez <b>Julien &amp; Godwin</b>, 24h/24.</span>
+        </div>
+      </section>
+
+      <section class="card section" id="contact" aria-labelledby="titre-contact">
+        <div class="section-head"><div><h3 id="titre-contact">Besoin d’aide ?</h3><p>Un ticket, une installation, un projet : parlons-en.</p></div></div>
+        <a class="contact" href="tel:+22898527478">
+          <span class="contact-ico ci-violet"><svg viewBox="0 0 24 24" fill="#6352E3"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1Z"/></svg></span>
+          <span><b>GJPB · 98 52 74 78</b><span>Tickets et assistance Wi-Fi</span></span><span class="go" aria-hidden="true">›</span>
+        </a>
+        <a class="contact" href="tel:+22898171651">
+          <span class="contact-ico ci-peach"><svg viewBox="0 0 24 24" fill="#E07A45"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1Z"/></svg></span>
+          <span><b>HD3C Center · 98 17 16 51</b><span>Informatique, réseaux et développement</span></span><span class="go" aria-hidden="true">›</span>
+        </a>
+        <a class="contact" href="https://wa.me/22899703399">
+          <span class="contact-ico ci-green"><svg viewBox="0 0 24 24" fill="#1F9D6B"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.6-.1 1.1Z"/></svg></span>
+          <span><b>Écrire sur WhatsApp</b><span>Disponible une fois connecté à Internet</span></span><span class="go" aria-hidden="true">›</span>
+        </a>
+      </section>
+
+      <p class="footer">GJPB Wi-Fi Zone · Réalisé par <a href="https://wa.me/22899703399">HD3C Center</a></p>
+    </main>
+  </div>
+</div>
+
+<!-- mikxalink:runtime:start -->
+<div id="mx-hotspot" hidden data-link-login-only="$(link-login-only)" data-link-orig="$(link-orig-esc)" data-chap-id="$(chap-id)" data-chap-challenge="$(chap-challenge)" data-mac="$(mac-esc)" data-ip="$(ip)"></div>
+<div id="mx-hotspot-error" hidden>$(error)</div>
+<script>window.MIKXALINK_CONFIG={"version":"1.1.0","apiBase":"https://tikwifi-backend-staging-v2.fly.dev/api/v1","appBase":"https://tikwifi.vercel.app","routerId":"RTR-819e6f731c0d4918","zoneId":"ZON-f03ca1a90d114c1a","plans":[]};</script>
+<script src="mikxalink/portal.js"></script>
+<!-- mikxalink:runtime:end -->
+<script src="app.js"></script>
+<script>
+  GJPB.initSlider(document.getElementById('services'));
+  GJPB.initLogin();
+  GJPB.initPlans();
+</script>
+</body>
+</html>

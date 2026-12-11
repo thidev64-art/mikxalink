@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 260"><defs>
+<linearGradient id="v" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8C7DF5"/><stop offset="1" stop-color="#5A4BD6"/></linearGradient>
+<radialGradient id="sh"><stop offset="0" stop-color="#4B3F9E" stop-opacity=".26"/><stop offset="1" stop-color="#4B3F9E" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="184" cy="228" rx="132" ry="16" fill="url(#sh)"/>
+<rect x="64" y="58" width="244" height="164" rx="22" fill="#C7DBFF"/>
+<rect x="60" y="48" width="244" height="164" rx="22" fill="#fff"/>
+<path d="M60 70A22 22 0 0 1 82 48H282A22 22 0 0 1 304 70V80H60Z" fill="#E6EFFF"/>
+<circle cx="82" cy="64" r="5" fill="#FF8FA3"/><circle cx="98" cy="64" r="5" fill="#FFC94D"/><circle cx="114" cy="64" r="5" fill="#34D399"/>
+<rect x="132" y="57" width="150" height="14" rx="7" fill="#fff"/>
+<rect x="76" y="94" width="132" height="62" rx="14" fill="url(#v)"/><rect x="90" y="108" width="70" height="8" rx="4" fill="#fff"/><rect x="90" y="122" width="96" height="6" rx="3" fill="#fff" opacity=".6"/><rect x="90" y="136" width="40" height="12" rx="6" fill="#FFC94D"/>
+<rect x="216" y="94" width="72" height="62" rx="14" fill="#FFE0CC"/><circle cx="268" cy="110" r="8" fill="#FFB938"/><path d="M222 150L246 122L262 140L272 130L284 150Z" fill="#FF8A5B"/>
+<g fill="#F1EEFF"><rect x="76" y="166" width="64" height="32" rx="10"/><rect x="148" y="166" width="64" height="32" rx="10"/><rect x="220" y="166" width="68" height="32" rx="10"/></g>
+<g transform="translate(36 30) rotate(-8)"><rect width="62" height="38" rx="13" fill="#2F2A55"/><text x="31" y="25" font-family="monospace" font-weight="700" font-size="16" fill="#9BF0C8" text-anchor="middle">&lt;/&gt;</text></g>
+<path d="M0 0L0 30L8 22L14 35L20 32L14 20L25 20Z" fill="#2F2A45" stroke="#fff" stroke-width="3" stroke-linejoin="round" transform="translate(262 178)"/>
+<g fill="#FFC94D"><path d="M0-11Q2-2 11 0Q2 2 0 11Q-2 2-11 0Q-2-2 0-11Z" transform="translate(326 96) scale(.75)"/><path d="M0-11Q2-2 11 0Q2 2 0 11Q-2 2-11 0Q-2-2 0-11Z" transform="translate(44 196) scale(.6)"/></g>
+</svg>

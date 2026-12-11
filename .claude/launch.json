@@ -4,14 +4,34 @@
     {
       "name": "backend",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "backend", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "backend",
+        "run",
+        "dev"
+      ],
       "port": 5000
     },
     {
       "name": "frontend",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev"
+      ],
       "port": 3000
+    },
+    {
+      "name": "portail-gjpb",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "portails/apercu-routeur.js",
+        "portails/gjpb",
+        "5180"
+      ],
+      "port": 5180
     }
   ]
 }

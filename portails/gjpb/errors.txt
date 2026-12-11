@@ -1,0 +1,18 @@
+# Messages d'erreur du Hotspot affichés par $(error), en français.
+# Variables utilisables : $(error-orig), $(ip), $(username)
+internal-error = Erreur interne du routeur ($(error-orig)). Réessayez dans un instant.
+config-error = Erreur de configuration du Hotspot ($(error-orig)). Contactez GJPB au 98 52 74 78.
+not-logged-in = Vous n'êtes pas connecté (adresse $(ip)).
+ippool-empty = Le réseau est complet pour le moment : aucune adresse disponible. Réessayez dans quelques minutes.
+shutting-down = Le service Wi-Fi redémarre. Réessayez dans un instant.
+user-session-limit = Le ticket $(username) est déjà utilisé sur un autre appareil.
+license-session-limit = Nombre maximal de connexions atteint ($(error-orig)). Réessayez plus tard.
+wrong-mac-username = Le ticket $(username) est lié à un autre appareil.
+chap-missing = Votre navigateur n'a pas envoyé la réponse de sécurité. Réessayez en activant JavaScript.
+invalid-username = Code ou mot de passe incorrect. Vérifiez votre ticket et réessayez.
+invalid-mac = Le ticket $(username) ne peut pas être utilisé depuis cet appareil.
+uptime-limit = Le temps du ticket $(username) est épuisé. Achetez un nouveau forfait pour continuer.
+traffic-limit = Le volume de données du ticket $(username) est épuisé. Achetez un nouveau forfait pour continuer.
+radius-timeout = Le serveur d'authentification ne répond pas. Réessayez dans un instant.
+auth-in-progress = Connexion déjà en cours, patientez quelques secondes.
+radius-reply = $(error-orig)

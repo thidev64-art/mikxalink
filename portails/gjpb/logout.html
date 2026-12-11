@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF5EF">
+<meta http-equiv="pragma" content="no-cache">
+<meta http-equiv="expires" content="-1">
+<link rel="icon" href="favicon.ico">
+<link rel="stylesheet" href="style.css">
+<title>GJPB Wi-Fi Zone — Déconnecté</title>
+<script type="text/javascript">
+  function openLogin() {
+    if (window.name != 'hotspot_logout') { return true; }
+    open('$(link-login)', '_blank', '');
+    window.close();
+    return false;
+  }
+</script>
+</head>
+<body>
+<div class="page narrow">
+  <header class="topbar">
+    <span class="brand"><img src="img/logo.svg" width="42" height="42" alt=""><span><span class="brand-name">GJPB</span><br><span class="brand-sub">Wi-Fi Zone</span></span></span>
+  </header>
+  <section class="card" aria-labelledby="titre">
+    <svg class="hero-badge" viewBox="0 0 92 92" aria-hidden="true"><circle cx="46" cy="46" r="40" fill="#EFEAFF"/><path d="M0 7C-15-3-9-19 0-10C9-19 15-3 0 7Z" fill="#F7687F" transform="translate(46 50) scale(1.7)"/></svg>
+    <h1 class="title" id="titre">À bientôt !</h1>
+    <p class="subtitle">Vous êtes déconnecté$(if login-by != 'mac'), <b>$(username)</b>$(endif).</p>
+    <div class="tiles">
+      <div class="tile wide"><div class="lbl">Durée de la session</div><div class="val">$(uptime)</div></div>
+      <div class="tile"><div class="lbl">Téléchargé</div><div class="val">$(bytes-out-nice)</div></div>
+      <div class="tile"><div class="lbl">Envoyé</div><div class="val">$(bytes-in-nice)</div></div>
+      $(if session-time-left)
+      <div class="tile wide"><div class="lbl">Temps restant sur le ticket</div><div class="val">$(session-time-left)</div></div>
+      $(endif)
+      $(if remain-bytes-total)
+      <div class="tile wide"><div class="lbl">Données restantes</div><div class="val">$(remain-bytes-total-nice)</div></div>
+      $(endif)
+    </div>
+    <form action="$(link-login)" name="login" onsubmit="return openLogin()">
+      <button type="submit" class="btn btn-primary">Se reconnecter</button>
+    </form>
+  </section>
+  <p class="footer">GJPB Wi-Fi Zone · 98 52 74 78 · Réalisé par <a href="https://wa.me/22899703399">HD3C Center</a></p>
+</div>
+</body>
+</html>
