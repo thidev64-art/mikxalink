@@ -72,6 +72,8 @@ const ACTIVE_CACHE_TTL_MS = 30 * 60 * 1000;
 const ROUTERS_CACHE_TTL_MS = 10 * 60 * 1000;
 /** Liste complète des utilisateurs Hotspot relue au plus toutes les 10 min ; les sessions actives à chaque cycle. */
 const FULL_USER_SCAN_EVERY_MS = 10 * 60 * 1000;
+/** Délai de la lecture complète des comptes Hotspot (liaison lente + centaines de tickets Mikhmon). */
+const FULL_USER_SCAN_TIMEOUT_MS = 30_000;
 const PERIODIC_UPTIME_WRITE_MIN_DELTA_SEC = 120; // Évite d'écrire toutes les quelques secondes sur session stable
 const PERIODIC_BYTES_WRITE_MIN_DELTA = 100_000; // 100 Ko
 
@@ -378,8 +380,25 @@ export class MikrotikTicketUsageSyncService {
       activeSessions = await client.listActiveHotspotSessions();
       const lastScan = this.lastFullUserScanMsByRouter.get(router.id);
       if (options?.force || lastScan === undefined || nowMs - lastScan >= FULL_USER_SCAN_EVERY_MS) {
-        hotspotUsers = await client.listHotspotUsers();
-        this.lastFullUserScanMsByRouter.set(router.id, nowMs);
+        // Lecture lourde (tous les comptes Hotspot : des centaines sur un routeur Mikhmon) : délai plus long.
+        // Le routeur vient de répondre (sessions lues) : un dépassement ici n'est PAS une panne,
+        // la lecture est simplement reprise au passage suivant.
+        try {
+          const scanClient = this.mikrotikClientFactory.createClient(
+            buildMikrotikConnectionConfig(router, creds, {
+              timeoutMs: Math.max(options?.timeoutMs ?? 0, FULL_USER_SCAN_TIMEOUT_MS),
+            })
+          );
+          hotspotUsers = await scanClient.listHotspotUsers();
+          this.lastFullUserScanMsByRouter.set(router.id, nowMs);
+        } catch (scanErr: unknown) {
+          hotspotUsers = [];
+          console.warn(
+            `[UsageSync] ${router.name} : lecture complète des comptes Hotspot trop lente, reprise au prochain passage (${redactSensitiveText(
+              scanErr instanceof Error ? scanErr.message : String(scanErr)
+            )})`
+          );
+        }
       }
     } catch (err: unknown) {
       const safeError = redactSensitiveText(

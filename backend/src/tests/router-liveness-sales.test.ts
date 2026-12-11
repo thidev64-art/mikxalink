@@ -210,4 +210,46 @@ describe('Offres en ligne masquées quand le routeur est injoignable', () => {
     await sync.syncAllActiveRouters({ force: true });
     expect((await routerRepo.findById('RTR-NEUF'))?.status).toBe('offline');
   });
+
+  it('4. Routeur lent (GJPB, 733 comptes) : une lecture complète trop longue ne le déclare jamais hors ligne', async () => {
+    const routerRepo = new InMemoryRouterRepository();
+    const notifRepo = new InMemoryNotificationRepository();
+    const factory = new InMemoryMikrotikClientFactory();
+    const notifications = new NotificationService(notifRepo);
+    await routerRepo.create(
+      {
+        name: 'GJPB', ipAddress: '10.200.1.20', apiPort: 8728, rosVersion: 'v6', status: 'online', lastSeenAt: null, zoneIds: [],
+        credentialsEncrypted: RouterCryptoUtil.encryptCredentials({ username: 'api', password: 'x' }, KEY),
+        connectionMode: 'mtls-relay', onboardingStatus: 'operational', macAddress: null,
+      } as any,
+      'RTR-LENT'
+    );
+    const sim = factory.getOrCreateSimulator('RTR-LENT', 'v6');
+    const timeouts: number[] = [];
+    const realCreate = factory.createClient.bind(factory);
+    (factory as any).createClient = (cfg: any) => {
+      timeouts.push(cfg.timeoutMs);
+      const client = realCreate(cfg);
+      // La liste des comptes ne répond pas dans le délai (cas réel du 11/12 à 12:19 et 13:58)
+      (client as any).listHotspotUsers = async () => {
+        throw new Error("Délai d'attente dépassé (6000ms) lors de l'exécution de /ip/hotspot/user/print");
+      };
+      return client;
+    };
+    const sync = new MikrotikTicketUsageSyncService(
+      routerRepo, new InMemoryTicketRepository(), new InMemoryTicketBatchRepository(), undefined as any, factory, new InMemoryWifiZoneRepository(), KEY
+    );
+    sync.setAvailabilityNotifier(notifications);
+    expect(sim).toBeTruthy();
+
+    for (const t of ['10:00', '10:15', '10:30', '10:45']) {
+      await sync.syncAllActiveRouters({ force: true, now: new Date(`2026-12-11T${t}:00Z`) });
+    }
+    expect((await routerRepo.findById('RTR-LENT'))?.status).toBe('online');
+    expect(routerLiveness.isKnownOffline('RTR-LENT')).toBe(false);
+    expect((await notifRepo.findAll(50)).filter((n: any) => n.type === 'router_unreachable')).toHaveLength(0);
+    // La lecture lourde dispose d'un délai long (30 s), la vérification de vie garde le délai court
+    expect(Math.max(...timeouts)).toBe(30_000);
+    expect(Math.min(...timeouts)).toBeLessThanOrEqual(6_000);
+  });
 });
