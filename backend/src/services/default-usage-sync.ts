@@ -65,6 +65,7 @@ export function getDefaultTicketUsageSyncService(): MikrotikTicketUsageSyncServi
       mikrotikFactory,
       zoneRepo
     );
+    sharedInstance.setAvailabilityNotifier(notifService);
   }
   return sharedInstance;
 }

@@ -1,3 +1,5 @@
+import { sharedReadCache } from '../domain/utils/memory-ttl-cache';
+import { routerLiveness } from '../domain/utils/router-liveness';
 import {
   IRouterRepository,
   ITicketRepository,
@@ -141,6 +143,84 @@ export class MikrotikTicketUsageSyncService {
     private readonly zoneRepo?: IWifiZoneRepository,
     private readonly masterKeyHexOverride?: string
   ) {}
+
+  /** Prévient les administrateurs quand un routeur passe hors ligne (optionnel). */
+  private availabilityNotifier: {
+    notifyAdminRouterAlert(params: {
+      routerId: string;
+      routerName: string;
+      type: 'router_unreachable';
+      detail: string;
+    }): Promise<unknown>;
+  } | null = null;
+
+  setAvailabilityNotifier(notifier: MikrotikTicketUsageSyncService['availabilityNotifier']): void {
+    this.availabilityNotifier = notifier;
+  }
+
+  /**
+   * Routeur injoignable plusieurs fois de suite : statut « hors ligne » (une écriture, au changement
+   * seulement) pour que ses offres ne soient plus vendues, puis alerte des administrateurs.
+   */
+  private async handleRouterFailure(router: RouterEntity, nowMs: number, detail: string): Promise<void> {
+    const justWentOffline = routerLiveness.recordFailure(router.id, nowMs);
+    if (!justWentOffline) return;
+    sharedReadCache.invalidatePrefix('public:routers');
+    try {
+      const fresh = await this.routerRepo.findById(router.id);
+      if (fresh && fresh.status === 'online') {
+        await this.routerRepo.update(router.id, { status: 'offline' } as Partial<RouterEntity>);
+        router.status = 'offline';
+      }
+      console.warn(`[UsageSync] Routeur ${router.name} injoignable : offres en ligne suspendues`);
+      if (this.availabilityNotifier) {
+        await this.availabilityNotifier.notifyAdminRouterAlert({
+          routerId: router.id,
+          routerName: router.name,
+          type: 'router_unreachable',
+          detail: `Le routeur ne répond plus. Ses forfaits ne sont plus proposés à l’achat en ligne jusqu’à son retour. (${detail})`,
+        });
+      }
+    } catch (err: unknown) {
+      if (isFirestoreQuotaExceededError(err)) throw err;
+      // Non bloquant : la vente reste protégée par l'état en mémoire
+    }
+  }
+
+  /** Dernière vérification d'un routeur resté « hors ligne » en base alors qu'il répond (10 min max). */
+  private readonly restoreCheckMsByRouter = new Map<string, number>();
+
+  /** Routeur de nouveau joignable : remet le statut « en ligne » s'il était hors ligne. */
+  private async handleRouterSuccess(router: RouterEntity, nowMs: number): Promise<void> {
+    const wasOffline = routerLiveness.recordSuccess(router.id, nowMs);
+    if (wasOffline) sharedReadCache.invalidatePrefix('public:routers');
+    const storedOffline = router.status === 'offline' || router.status === 'unreachable';
+    if (!wasOffline && !storedOffline) return;
+    if (!wasOffline) {
+      const lastCheck = this.restoreCheckMsByRouter.get(router.id);
+      if (lastCheck !== undefined && nowMs - lastCheck < FULL_USER_SCAN_EVERY_MS) return;
+    }
+    this.restoreCheckMsByRouter.set(router.id, nowMs);
+    try {
+      const fresh = await this.routerRepo.findById(router.id);
+      if (!fresh) return;
+      // Ne jamais rendre vendable un routeur dont l'installation n'est pas terminée
+      const onboardingDone = !fresh.onboardingStatus || fresh.onboardingStatus === 'operational';
+      if (onboardingDone && (fresh.status === 'offline' || fresh.status === 'unreachable')) {
+        await this.routerRepo.update(router.id, {
+          status: 'online',
+          lastSeenAt: new Date(nowMs),
+        } as Partial<RouterEntity>);
+        router.status = 'online';
+        sharedReadCache.invalidatePrefix('public:routers');
+        console.log(`[UsageSync] Routeur ${router.name} de nouveau joignable : offres en ligne rétablies`);
+      } else {
+        router.status = fresh.status;
+      }
+    } catch (err: unknown) {
+      if (isFirestoreQuotaExceededError(err)) throw err;
+    }
+  }
 
   getLastSyncAt(routerId: string): string | null {
     const ms = this.lastSyncMsByRouter.get(routerId);
@@ -315,6 +395,7 @@ export class MikrotikTicketUsageSyncService {
         UNREACHABLE_BASE_BACKOFF_MS * Math.pow(2, failures - 1)
       );
       this.nextAllowedAttemptMsByRouter.set(router.id, nowMs + backoffMs);
+      await this.handleRouterFailure(router, nowMs, safeError);
 
       // Même hors ligne, évaluer EN MÉMOIRE uniquement les tickets déjà `active` pour expiration calendaire
       const offlineActiveCandidates =
@@ -373,6 +454,7 @@ export class MikrotikTicketUsageSyncService {
     this.lastSyncMsByRouter.set(router.id, nowMs);
     this.unreachableFailuresByRouter.delete(router.id);
     this.nextAllowedAttemptMsByRouter.delete(router.id);
+    await this.handleRouterSuccess(router, nowMs);
 
     const activeSessionByUser = new Map<string, MikrotikActiveSession>();
     const usedRawCodeByKey = new Map<string, string>();

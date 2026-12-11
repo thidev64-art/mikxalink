@@ -1,3 +1,4 @@
+import { routerLiveness } from '../domain/utils/router-liveness';
 import * as crypto from 'crypto';
 import {
   IOrderRepository,
@@ -215,6 +216,11 @@ export class PublicOrderService {
             `Le point d'accès Wi-Fi "${router.name}" est temporairement indisponible (statut: ${router.status})`
           );
         }
+        if (routerLiveness.isKnownOffline(router.id)) {
+          throw new BadRequestError(
+            `Le point d'accès Wi-Fi "${router.name}" est momentanément injoignable : l'achat en ligne reprendra dès son retour. Aucun paiement n'a été demandé.`
+          );
+        }
 
         if (targetZoneId) {
           if (!Array.isArray(router.zoneIds) || !router.zoneIds.includes(targetZoneId)) {
@@ -251,12 +257,13 @@ export class PublicOrderService {
             (Array.isArray(r.zoneIds) && r.zoneIds.includes(selectedZone.id)) ||
             (Array.isArray(selectedZone.routerIds) && selectedZone.routerIds.includes(r.id))
         );
-        const onlineZoneRouters = zoneRouters.filter((r) => r.status === 'online');
+        const onlineZoneRouters = zoneRouters.filter(
+          (r) => r.status === 'online' && !routerLiveness.isKnownOffline(r.id)
+        );
 
         if (onlineZoneRouters.length === 0) {
-          const fallbackStatus = zoneRouters[0]?.status || 'offline';
           throw new BadRequestError(
-            `Le point d'accès Wi-Fi de la zone "${selectedZone.name}" est temporairement indisponible (statut: ${fallbackStatus})`
+            `Le point d'accès Wi-Fi de la zone "${selectedZone.name}" est momentanément indisponible : l'achat en ligne reprendra dès son retour. Aucun paiement n'a été demandé.`
           );
         }
         if (onlineZoneRouters.length > 1) {
@@ -292,12 +299,13 @@ export class PublicOrderService {
             (Array.isArray(r.zoneIds) && r.zoneIds.includes(singleZone.id)) ||
             (Array.isArray(singleZone.routerIds) && singleZone.routerIds.includes(r.id))
         );
-        const onlineZoneRouters = zoneRouters.filter((r) => r.status === 'online');
+        const onlineZoneRouters = zoneRouters.filter(
+          (r) => r.status === 'online' && !routerLiveness.isKnownOffline(r.id)
+        );
 
         if (onlineZoneRouters.length === 0) {
-          const fallbackStatus = zoneRouters[0]?.status || 'offline';
           throw new BadRequestError(
-            `Le point d'accès Wi-Fi de la zone "${singleZone.name}" est temporairement indisponible (statut: ${fallbackStatus})`
+            `Le point d'accès Wi-Fi de la zone "${singleZone.name}" est momentanément indisponible : l'achat en ligne reprendra dès son retour. Aucun paiement n'a été demandé.`
           );
         }
         if (onlineZoneRouters.length > 1 || zoneRouters.length > 1) {

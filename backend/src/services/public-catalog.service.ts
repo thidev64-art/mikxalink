@@ -3,7 +3,8 @@ import {
   IRouterRepository,
   IWifiZoneRepository,
 } from '../repositories/interfaces/repository.interfaces';
-import { PlanEntity } from '../domain/types';
+import { PlanEntity, RouterEntity, WifiZoneEntity } from '../domain/types';
+import { routerLiveness } from '../domain/utils/router-liveness';
 import {
   PublicPlanDto,
   PublicZoneDto,
@@ -72,6 +73,11 @@ export class PublicCatalogService {
           `Le point d'accès Wi-Fi "${router.name}" est actuellement indisponible (statut: ${router.status})`
         );
       }
+      if (routerLiveness.isKnownOffline(router.id)) {
+        throw new BadRequestError(
+          `Le point d'accès Wi-Fi "${router.name}" est momentanément injoignable : l'achat en ligne reprendra dès son retour.`
+        );
+      }
       if (query.zoneId) {
         const isAssociated = router.zoneIds && router.zoneIds.includes(query.zoneId);
         if (!isAssociated) {
@@ -115,10 +121,61 @@ export class PublicCatalogService {
       return true;
     });
 
+    // 4. Ne jamais proposer une offre qu'on ne pourra pas livrer : chaque ticket en ligne est créé
+    //    sur le routeur après le paiement, il faut donc qu'au moins un routeur concerné réponde.
+    const deliverablePlans = await this.filterDeliverablePlans(publicPlans);
+    publicPlans.length = 0;
+    publicPlans.push(...deliverablePlans);
+
     // Tri par prix croissant
     publicPlans.sort((a, b) => a.priceAmountXOF - b.priceAmountXOF);
 
     return publicPlans.map(this.mapToPublicPlan);
+  }
+
+  /** Un routeur peut livrer un ticket : en ligne en base et pas observé hors ligne par la synchronisation. */
+  static isRouterDeliverable(router: Pick<RouterEntity, 'id' | 'status'>): boolean {
+    return router.status === 'online' && !routerLiveness.isKnownOffline(router.id);
+  }
+
+  private async filterDeliverablePlans(plans: PlanEntity[]): Promise<PlanEntity[]> {
+    if (!this.routerRepo || plans.length === 0) return plans;
+    const routerRepo = this.routerRepo;
+    const routers = await sharedReadCache.getOrLoad(
+      'public:routers:all',
+      resolveReadCacheTtlMs(PUBLIC_CATALOG_CACHE_TTL_MS),
+      () => routerRepo.findAll(200)
+    );
+    const zoneRepo = this.wifiZoneRepo;
+    const needsZones = plans.some((p) => !p.routerId && p.zoneId);
+    const zones: WifiZoneEntity[] =
+      needsZones && zoneRepo
+        ? await sharedReadCache.getOrLoad(
+            'public:zones:entities',
+            resolveReadCacheTtlMs(PUBLIC_CATALOG_CACHE_TTL_MS),
+            () => zoneRepo.findActive()
+          )
+        : [];
+
+    const routerById = new Map(routers.map((r) => [r.id, r]));
+    const deliverable = routers.filter((r) => PublicCatalogService.isRouterDeliverable(r));
+    const zoneHasDeliverableRouter = (zoneId: string) => {
+      const zone = zones.find((z) => z.id === zoneId);
+      return deliverable.some(
+        (r) =>
+          (Array.isArray(r.zoneIds) && r.zoneIds.includes(zoneId)) ||
+          (Array.isArray(zone?.routerIds) && zone!.routerIds!.includes(r.id))
+      );
+    };
+
+    return plans.filter((p) => {
+      if (p.routerId) {
+        const router = routerById.get(p.routerId);
+        return Boolean(router && PublicCatalogService.isRouterDeliverable(router));
+      }
+      if (p.zoneId) return zoneHasDeliverableRouter(p.zoneId);
+      return deliverable.length > 0;
+    });
   }
 
   /**
@@ -207,6 +264,11 @@ export class PublicCatalogService {
       ) {
         throw new BadRequestError(
           `Le point d'accès Wi-Fi "${router.name}" est actuellement indisponible (statut: ${router.status})`
+        );
+      }
+      if (routerLiveness.isKnownOffline(router.id)) {
+        throw new BadRequestError(
+          `Le point d'accès Wi-Fi "${router.name}" est momentanément injoignable : l'achat en ligne reprendra dès son retour.`
         );
       }
       if (query.zoneId) {
