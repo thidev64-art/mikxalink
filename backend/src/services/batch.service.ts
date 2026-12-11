@@ -293,6 +293,7 @@ export class BatchService {
       calendarExpiryAfterFirstLoginMinutes: plan.calendarExpiryAfterFirstLoginMinutes,
       rateLimit: plan.rateLimit,
       mikrotikProfile: plan.mikrotikProfile,
+      ...(plan.importSource ? { importSource: plan.importSource } : {}),
       dataLimitBytes: plan.dataLimitBytes ?? null,
       expirationMode: plan.expirationMode ?? 'remove',
       lockToMacOnFirstLogin: plan.lockToMacOnFirstLogin ?? true,

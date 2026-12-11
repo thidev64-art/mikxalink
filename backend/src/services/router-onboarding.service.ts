@@ -1549,6 +1549,8 @@ export class RouterOnboardingService {
         ? (await this.planRepo.findActive()).filter(
             (p) =>
               p.status === 'active' &&
+              // Profils Mikhmon importés : gérés par Mikhmon, jamais réalignés par Mikxalink
+              !p.importSource &&
               (p.routerId === routerId ||
                 (!p.routerId && p.zoneId && (router!.zoneIds || []).includes(p.zoneId)))
           )

@@ -106,5 +106,29 @@ export const createPlanSchema = basePlanSchema
 
 export const updatePlanSchema = basePlanSchema.partial();
 
+/**
+ * Forfait importé de Mikhmon : son profil reste géré par Mikhmon sur le routeur (jamais modifié).
+ * On accepte donc ce que le routeur contient réellement : débit vide ou au format long RouterOS
+ * (rafales, priorité), prix 0, nom court. Il se vend comme un forfait Mikxalink (en ligne et par lots),
+ * les tickets étant créés dans le profil Mikhmon existant avec les conventions de Mikhmon.
+ */
+export const importedPlanSchema = basePlanSchema.extend({
+  name: z.string().trim().min(1).max(100),
+  priceAmountXOF: z.number().int().min(0),
+  rateLimit: z.string().max(200),
+  availableOnline: z.boolean(),
+  availablePhysical: z.boolean(),
+  status: z.enum(['active', 'inactive']),
+});
+
+/** Vérification appliquée à l'enregistrement d'un nouveau forfait. */
+export function validatePlanForCreate(data: Record<string, unknown>): void {
+  if (data.importSource === 'mikhmon') {
+    importedPlanSchema.parse(data);
+  } else {
+    createPlanSchema.parse(data);
+  }
+}
+
 export type CreatePlanInput = z.infer<typeof createPlanSchema>;
 export type UpdatePlanInput = z.infer<typeof updatePlanSchema>;

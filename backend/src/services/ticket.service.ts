@@ -1,4 +1,5 @@
 import { alignProfileRouterSettings, planProfileRouterSettings } from '../domain/utils/hotspot-validity-script';
+import { buildMikhmonOnlineComment, buildMikhmonVoucherComment, isMikhmonOnlineComment } from '../domain/utils/mikhmon-parser';
 import {
   ITicketRepository,
   ITicketBatchRepository,
@@ -317,6 +318,15 @@ export class TicketService {
     try {
       const profiles = await client.listHotspotProfiles();
       const existingProfile = profiles.find((p) => p.name === plan.mikrotikProfile);
+      if (plan.importSource === 'mikhmon') {
+        // Profil géré par Mikhmon : on vérifie seulement qu'il existe, sans jamais le créer ni le modifier.
+        if (!existingProfile) {
+          throw new BadRequestError(
+            `Le profil Mikhmon « ${plan.mikrotikProfile} » n'existe plus sur le routeur "${router.name}". Réimportez les forfaits Mikhmon de ce routeur.`
+          );
+        }
+        return;
+      }
       const expectedRateLimit = (plan.rateLimit || '').trim();
       const expectedSharedUsers = plan.sharedUsers ?? 1;
 
@@ -776,6 +786,7 @@ export class TicketService {
       calendarExpiryAfterFirstLoginMinutes: plan.calendarExpiryAfterFirstLoginMinutes,
       rateLimit: plan.rateLimit,
       mikrotikProfile: plan.mikrotikProfile,
+      ...(plan.importSource ? { importSource: plan.importSource } : {}),
       dataLimitBytes: plan.dataLimitBytes,
       expirationMode: plan.expirationMode,
       lockToMacOnFirstLogin: plan.lockToMacOnFirstLogin,
@@ -995,7 +1006,12 @@ export class TicketService {
     const orderIdTag = options?.orderId || ticket.orderId || 'none';
     const zoneIdTag = options?.zoneId || 'none';
     const envPart = ticket.isTest ? ';env=test' : '';
-    const expectedComment = `tikwifi:ticket=${ticket.id};order=${orderIdTag};zone=${zoneIdTag}${envPart}`;
+    const fromMikhmon = ticket.planSnapshot.importSource === 'mikhmon';
+    // Profil Mikhmon : commentaire au format Mikhmon pour que son script on-login prenne le ticket en charge
+    // (validité, suppression à l'expiration, enregistrement de la vente dans ses rapports).
+    const expectedComment = fromMikhmon
+      ? buildMikhmonOnlineComment(ticket, attemptedAt)
+      : `tikwifi:ticket=${ticket.id};order=${orderIdTag};zone=${zoneIdTag}${envPart}`;
 
     try {
       // 1. Vérification et création automatique du profil Hotspot sur le routeur
@@ -1004,7 +1020,14 @@ export class TicketService {
       const hasProfile = existingProfiles.some(
         (p: MikrotikHotspotProfile) => p.name === targetProfileName
       );
-      if (!hasProfile) {
+      if (fromMikhmon) {
+        // Jamais de création ni de modification d'un profil géré par Mikhmon
+        if (!hasProfile) {
+          throw new BadRequestError(
+            `Le profil Mikhmon « ${targetProfileName} » n'existe plus sur le routeur « ${router.name} » : le ticket ne peut pas être créé. Réimportez les forfaits depuis Mikhmon.`
+          );
+        }
+      } else if (!hasProfile) {
         await client.createHotspotProfile({
           name: targetProfileName,
           sharedUsers: ticket.planSnapshot.sharedUsers ?? 1,
@@ -1355,7 +1378,10 @@ export class TicketService {
     }
 
     const comment = existingUser.comment || '';
-    const hasMatchingTicketTag = comment.includes(`ticket=${ticket.id}`);
+    const hasMatchingTicketTag =
+      ticket.planSnapshot.importSource === 'mikhmon'
+        ? isMikhmonOnlineComment(comment)
+        : comment.includes(`ticket=${ticket.id}`);
     if (!hasMatchingTicketTag) {
       return {
         compatible: false,
@@ -1614,10 +1640,12 @@ export class TicketService {
     }
 
     try {
-      const { router } = await this.resolveTargetRouterForBatch(
+      const { router, pos } = await this.resolveTargetRouterForBatch(
         batch,
         validatedOptions?.targetRouterId ?? null
       );
+      // Forfait importé de Mikhmon : profil jamais touché, tickets au format Mikhmon (étiquette = point de vente)
+      const fromMikhmon = batch.planSnapshot.importSource === 'mikhmon';
 
       const { client, decryptedCredentials } = this.getClientForRouter(router);
 
@@ -1820,7 +1848,15 @@ export class TicketService {
             (p: MikrotikHotspotProfile) => p.name === targetProfileName
           );
 
-          if (existingProfile) {
+          if (fromMikhmon) {
+            if (!existingProfile) {
+              const missingErr: any = new Error(
+                `Le profil Mikhmon « ${targetProfileName} » n'existe plus sur le routeur "${router.name}" : réimportez les forfaits Mikhmon de ce routeur.`
+              );
+              missingErr.errorCode = 'MIKROTIK_PROFILE_INCOMPATIBLE';
+              throw missingErr;
+            }
+          } else if (existingProfile) {
             const expectedRate = (batch.planSnapshot.rateLimit || '').trim();
             const currentRate = (existingProfile.rateLimit || '').trim();
             const expectedShared = batch.planSnapshot.sharedUsers ?? 1;
@@ -1845,7 +1881,7 @@ export class TicketService {
               ...planProfileRouterSettings(batch.planSnapshot),
             });
           }
-          if (existingProfile) {
+          if (existingProfile && !fromMikhmon) {
             await this.syncProfileValidity(
               client,
               targetProfileName,
@@ -2086,7 +2122,9 @@ export class TicketService {
                 profile: ticket.planSnapshot.mikrotikProfile,
                 limitUptime: this.formatMikrotikLimitUptime(ticket.planSnapshot.durationMinutes),
                 limitBytesTotal: ticket.planSnapshot.dataLimitBytes ?? null,
-                comment: this.buildMikrotikTicketComment(ticket, batch),
+                comment: fromMikhmon
+                  ? buildMikhmonVoucherComment(ticket, attemptedAt, pos.name)
+                  : this.buildMikrotikTicketComment(ticket, batch),
                 disabled: false,
               });
             } catch (createErr: any) {

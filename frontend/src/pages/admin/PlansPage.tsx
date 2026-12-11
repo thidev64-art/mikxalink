@@ -141,7 +141,14 @@ export function PlansPage(): React.JSX.Element {
     const nextStatus = plan.status === 'active' ? 'inactive' : 'active';
     try {
       await planService.updatePlan(plan.id, { status: nextStatus });
-      setFeedback({ type: 'success', message: `Statut du forfait mis à jour vers "${nextStatus}"` });
+      setFeedback({
+        type: 'success',
+        message: plan.importSource
+          ? nextStatus === 'active'
+            ? `« ${plan.name} » est actif : vendu en ligne et par lots de tickets. Les tickets sont créés dans le profil Mikhmon « ${plan.mikrotikProfile} », sans le modifier.`
+            : `« ${plan.name} » est désactivé. Les tickets déjà vendus restent valables.`
+          : `Statut du forfait mis à jour vers "${nextStatus}"`,
+      });
       fetchAll();
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Erreur lors de la modification' });
@@ -319,15 +326,19 @@ export function PlansPage(): React.JSX.Element {
                       <h3 className="text-base font-bold text-slate-900">{plan.name}</h3>
                       <p className="text-xs text-slate-500 mt-0.5">{plan.description || 'Sans description'}</p>
                     </div>
-                    {plan.importSource ? (
-                      <Badge variant="outline" title="Suivi des tickets créés avec Mikhmon. Ne se vend pas : créez un forfait Mikxalink pour vendre.">
-                        Importé de Mikhmon
-                      </Badge>
-                    ) : (
+                    <div className="flex flex-col items-end gap-1">
                       <Badge variant={plan.status === 'active' ? 'success' : 'outline'}>
                         {plan.status === 'active' ? 'Actif' : 'Inactif'}
                       </Badge>
-                    )}
+                      {plan.importSource && (
+                        <Badge
+                          variant="outline"
+                          title="Profil Mikhmon : Mikxalink le vend en ligne et par lots. Une nouvelle validité est écrite dans le profil au format Mikhmon ; le débit et le prix se changent dans Mikhmon."
+                        >
+                          Importé de Mikhmon
+                        </Badge>
+                      )}
+                    </div>
                   </div>
 
                   <div className="mt-4 flex items-baseline gap-1">
@@ -369,7 +380,7 @@ export function PlansPage(): React.JSX.Element {
                         <span className="font-semibold text-slate-800">
                           {planValidityMinutes(plan) ? formatPlanMinutes(planValidityMinutes(plan)) : 'Aucune'}
                         </span>
-                        {!plan.importSource && <button
+                        <button
                           type="button"
                           onClick={() =>
                             setTimeEdit({
@@ -381,7 +392,7 @@ export function PlansPage(): React.JSX.Element {
                           className="text-[11px] font-semibold text-[#B84F0F] hover:underline cursor-pointer"
                         >
                           Modifier
-                        </button>}
+                        </button>
                       </span>
                     </div>
 
@@ -418,16 +429,20 @@ export function PlansPage(): React.JSX.Element {
                         {isSyncing ? 'Vérif...' : 'Vérifier MikroTik'}
                       </Button>
                     )}
-                    {!plan.importSource && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleToggleStatus(plan)}
-                        className="text-xs h-8"
-                      >
-                        {plan.status === 'active' ? 'Désactiver' : 'Activer'}
-                      </Button>
-                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleToggleStatus(plan)}
+                      disabled={!!plan.importSource && plan.status !== 'active' && !(plan.priceAmountXOF > 0)}
+                      title={
+                        plan.importSource && !(plan.priceAmountXOF > 0)
+                          ? 'Ce forfait n’a pas de prix : il ne peut pas être vendu.'
+                          : undefined
+                      }
+                      className="text-xs h-8"
+                    >
+                      {plan.status === 'active' ? 'Désactiver' : 'Activer'}
+                    </Button>
                   </div>
                 </div>
               </Card>
@@ -616,7 +631,11 @@ export function PlansPage(): React.JSX.Element {
         isOpen={!!timeEdit}
         onClose={() => !actionLoading && setTimeEdit(null)}
         title={`Durée et validité — ${timeEdit?.plan.name ?? ''}`}
-        description="Le routeur MikroTik applique lui-même ces deux limites. Les tickets déjà vendus gardent leur durée ; la validité s’applique à tous les tickets de ce forfait."
+        description={
+          timeEdit?.plan.importSource
+            ? 'Forfait Mikhmon : la nouvelle validité est écrite dans le profil, au format Mikhmon. Elle s’applique aux tickets dont la 1re connexion a lieu après la modification ; les tickets déjà connectés gardent leur date d’expiration. La durée s’applique aux nouveaux tickets.'
+            : 'Le routeur MikroTik applique lui-même ces deux limites. Les tickets déjà vendus gardent leur durée ; la validité s’applique à tous les tickets de ce forfait.'
+        }
       >
         {timeEdit && (
           <div className="space-y-4">

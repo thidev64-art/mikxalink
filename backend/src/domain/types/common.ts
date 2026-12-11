@@ -58,6 +58,8 @@ export interface PlanSnapshot {
   sharedUsers?: number;
   zoneId?: string | null;
   routerId?: string | null;
+  /** Forfait importé de Mikhmon : le profil du routeur n'est jamais modifié, le ticket suit les conventions Mikhmon. */
+  importSource?: 'mikhmon' | null;
 }
 
 export interface CommissionRuleSnapshot {

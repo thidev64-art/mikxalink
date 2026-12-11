@@ -315,31 +315,42 @@ export class MikhmonImportService {
           ? { timeAccountingMode: 'calendar_validity' as const, durationMinutes: s.validityMinutes, calendarExpiryAfterFirstLoginMinutes: null }
           : { timeAccountingMode: 'accumulated_uptime' as const, durationMinutes: NO_LIMIT_MINUTES, calendarExpiryAfterFirstLoginMinutes: null };
     const name = (choice.planName || s.planName).trim().slice(0, 80) || profile.name;
-    const plan = await this.planRepo.create(
-      {
-        name,
-        description: `Importé de Mikhmon (profil ${profile.name}) : suivi des tickets déjà en service.`,
-        priceAmountXOF: Math.max(0, Math.round(choice.priceXOF ?? s.priceXOF)),
-        currency: 'XOF',
-        ...time,
-        rateLimit: profile.rateLimit || '',
-        mikrotikProfile: profile.name,
-        dataLimitBytes: null,
-        expirationMode: meta?.expirationMode ?? 'none',
-        lockToMacOnFirstLogin: meta?.lockToMac ?? false,
-        sharedUsers: profile.sharedUsers ?? 1,
-        availableOnline: false,
-        availablePhysical: false,
-        zoneId: router.zoneIds?.[0] ?? null,
-        routerId: router.id,
-        profileSynced: true,
-        lastProfileSyncedAt: this.now(),
-        lastProfileSyncError: null,
-        status: 'inactive',
-        importSource: 'mikhmon',
-      } as Omit<PlanEntity, 'id' | 'createdAt' | 'updatedAt'>,
-      planId
-    );
+    // Traité comme un forfait Mikxalink : actif et vendable (en ligne et par lots) dès qu'il a un prix.
+    // Seule différence : son profil reste géré par Mikhmon et n'est jamais modifié sur le routeur.
+    const priceXOF = Math.max(0, Math.round(choice.priceXOF ?? s.priceXOF));
+    const sellable = priceXOF > 0;
+    let plan: PlanEntity;
+    try {
+      plan = await this.planRepo.create(
+        {
+          name,
+          description: `Importé de Mikhmon (profil ${profile.name}).`,
+          priceAmountXOF: priceXOF,
+          currency: 'XOF',
+          ...time,
+          rateLimit: profile.rateLimit || '',
+          mikrotikProfile: profile.name,
+          dataLimitBytes: null,
+          expirationMode: meta?.expirationMode ?? 'none',
+          lockToMacOnFirstLogin: meta?.lockToMac ?? false,
+          sharedUsers: profile.sharedUsers ?? 1,
+          availableOnline: sellable,
+          availablePhysical: sellable,
+          zoneId: router.zoneIds?.[0] ?? null,
+          routerId: router.id,
+          profileSynced: true,
+          lastProfileSyncedAt: this.now(),
+          lastProfileSyncError: null,
+          status: sellable ? 'active' : 'inactive',
+          importSource: 'mikhmon',
+        } as Omit<PlanEntity, 'id' | 'createdAt' | 'updatedAt'>,
+        planId
+      );
+    } catch (err) {
+      // Ne jamais laisser le profil réservé par un forfait qui n'a pas été créé
+      await this.uniqueLockRepo.releaseLock('mikrotik_profile', lockKey, planId).catch(() => undefined);
+      throw err;
+    }
     await this.auditLogRepo.createLog({
       action: 'plan.create',
       actorId: context.actorId,

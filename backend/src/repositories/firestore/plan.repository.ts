@@ -2,7 +2,7 @@ import * as admin from 'firebase-admin';
 import { BaseFirestoreRepository } from '../base.repository';
 import { PlanEntity } from '../../domain/types';
 import { IPlanRepository } from '../interfaces/repository.interfaces';
-import { createPlanSchema, updatePlanSchema } from '../../domain/schemas/plan.schema';
+import { updatePlanSchema, validatePlanForCreate } from '../../domain/schemas/plan.schema';
 
 export class FirestorePlanRepository
   extends BaseFirestoreRepository<PlanEntity>
@@ -16,7 +16,7 @@ export class FirestorePlanRepository
     data: Omit<PlanEntity, 'id' | 'createdAt' | 'updatedAt'>,
     customId?: string
   ): Promise<PlanEntity> {
-    createPlanSchema.parse(data);
+    validatePlanForCreate(data as unknown as Record<string, unknown>);
     return super.create(data, customId);
   }
 

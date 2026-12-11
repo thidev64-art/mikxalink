@@ -352,6 +352,7 @@ export class PublicOrderService {
         calendarExpiryAfterFirstLoginMinutes: plan.calendarExpiryAfterFirstLoginMinutes,
         rateLimit: plan.rateLimit,
         mikrotikProfile: plan.mikrotikProfile,
+        ...(plan.importSource ? { importSource: plan.importSource } : {}),
         dataLimitBytes: plan.dataLimitBytes,
         expirationMode: plan.expirationMode,
         lockToMacOnFirstLogin: plan.lockToMacOnFirstLogin,

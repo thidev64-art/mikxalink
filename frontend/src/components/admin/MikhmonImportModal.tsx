@@ -155,8 +155,9 @@ export function MikhmonImportModal({
             </div>
           )}
           <p className="text-xs text-ink-secondary">
-            Les forfaits importés apparaissent dans Forfaits avec la mention « importé de Mikhmon » : ils servent à suivre ces
-            tickets, pas à vendre. Pour vendre, créez des forfaits Mikxalink avec de nouveaux noms de profil.
+            Les forfaits importés apparaissent dans Forfaits avec la mention « importé de Mikhmon ». Ceux qui ont un prix sont
+            actifs : ils se vendent en ligne et par lots de tickets, comme vos forfaits Mikxalink. Les tickets sont créés dans
+            le profil Mikhmon existant, sans jamais le modifier.
           </p>
         </div>
       )}

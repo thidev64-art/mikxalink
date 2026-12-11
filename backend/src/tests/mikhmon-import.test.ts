@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { validatePlanForCreate } from '../domain/schemas/plan.schema';
 import {
   InMemoryAuditLogRepository,
   InMemoryPlanRepository,
@@ -128,7 +129,7 @@ describe('Import Mikhmon → Mikxalink', () => {
     expect(JSON.stringify(await sim.listHotspotProfiles())).toBe(before);
 
     const plan = (await plans.findByRouterId('RTR-1'))[0];
-    expect(plan).toMatchObject({ name: '24h — Mikhmon', importSource: 'mikhmon', status: 'inactive', mikrotikProfile: '24H200', priceAmountXOF: 200, availableOnline: false });
+    expect(plan).toMatchObject({ name: '24h — Mikhmon', importSource: 'mikhmon', status: 'active', mikrotikProfile: '24H200', priceAmountXOF: 200, availableOnline: true, availablePhysical: true });
 
     const active = (await tickets.findByCode('p9q4r'))!;
     expect(active).toMatchObject({ status: 'active', originType: 'imported', provisionedRouterId: 'RTR-1', macAddress: 'AA:BB:CC:00:11:22', consumedUptimeSeconds: 3600 });
@@ -152,11 +153,11 @@ describe('Import Mikhmon → Mikxalink', () => {
     expect(await tickets.findByCode('old01')).toMatchObject({ status: 'expired' });
   });
 
-  it('le forfait importé ne peut ni être mis en vente ni synchronisé sur le routeur', async () => {
+  it('le forfait importé ne change ni de débit ni de prix depuis Mikxalink, et son profil n’est jamais synchronisé', async () => {
     await service.import('RTR-1', { profiles: [{ profileName: '24H200' }], include: { unused: true, active: true, finished: false } }, ctx);
     const plan = (await plans.findByRouterId('RTR-1'))[0];
     const planService = new PlanService(plans, new InMemoryAuditLogRepository(), locks, routerRepo, undefined as any, undefined as any, masterKey);
-    await expect(planService.updatePlan(plan.id, { status: 'active' } as any, ctx)).rejects.toThrow(/importé de Mikhmon/);
+    await expect(planService.updatePlan(plan.id, { priceAmountXOF: 50 } as any, ctx)).rejects.toThrow(/importé de Mikhmon/);
     await expect(planService.updatePlan(plan.id, { rateLimit: '5M/5M' } as any, ctx)).rejects.toThrow(/importé de Mikhmon/);
     expect((await planService.updatePlan(plan.id, { name: 'Ancien 24h' } as any, ctx)).name).toBe('Ancien 24h');
   });
@@ -166,5 +167,38 @@ describe('Import Mikhmon → Mikxalink', () => {
     await expect(
       service.import('RTR-1', { profiles: [{ profileName: '24H200' }], include: { unused: true, active: true, finished: false } }, ctx)
     ).rejects.toThrow(/déjà au forfait Mikxalink/);
+  });
+
+  it('la vraie vérification de la base accepte les profils tels qu’ils sont sur le routeur (débit long ou vide, prix 0)', async () => {
+    // Le dépôt Firestore vérifie chaque forfait à l'enregistrement : on reproduit cette vérification ici
+    const realCreate = plans.create.bind(plans);
+    vi.spyOn(plans, 'create').mockImplementation(async (data: any, id?: string) => {
+      validatePlanForCreate(data);
+      return realCreate(data, id);
+    });
+    await sim.createHotspotProfile({ name: '12Heures', rateLimit: '1M/2M 2M/4M 1M/2M 8/8 8', sharedUsers: 1, onLoginScript: MIKHMON_ON_LOGIN('rem', '100', '1d', '100') });
+    await sim.createHotspotProfile({ name: 'X', sharedUsers: 1, onLoginScript: MIKHMON_ON_LOGIN('rem', '0', '1d', '0') });
+    await sim.createHotspotUser({ name: 'h12a', password: 'h12a', profile: '12Heures', limitUptime: '12h' });
+    await sim.createHotspotUser({ name: 'xa01', password: 'xa01', profile: 'X' });
+    const r = await service.import(
+      'RTR-1',
+      { profiles: [{ profileName: '12Heures', priceXOF: 100 }, { profileName: 'X', priceXOF: 0 }, { profileName: '24H200' }], include: { unused: true, active: true, finished: true } },
+      ctx
+    );
+    expect(r.plansCreated).toBe(3);
+    expect(r.errors).toEqual([]);
+    // Et un forfait normal reste soumis à la règle stricte
+    expect(() => validatePlanForCreate({ name: 'Normal', priceAmountXOF: 100, timeAccountingMode: 'calendar_validity', durationMinutes: 60, rateLimit: '1M/2M 2M/4M', mikrotikProfile: 'p', availableOnline: true })).toThrow(/débit/);
+  });
+
+  it('un échec d’enregistrement ne laisse pas le profil réservé', async () => {
+    const realCreate = plans.create.bind(plans);
+    const spy = vi.spyOn(plans, 'create').mockRejectedValueOnce(new Error('Firestore indisponible'));
+    await expect(
+      service.import('RTR-1', { profiles: [{ profileName: '24H200' }], include: { unused: true, active: true, finished: false } }, ctx)
+    ).rejects.toThrow(/Firestore indisponible/);
+    spy.mockImplementation((data: any, id?: string) => realCreate(data, id));
+    const r = await service.import('RTR-1', { profiles: [{ profileName: '24H200' }], include: { unused: true, active: true, finished: false } }, ctx);
+    expect(r.plansCreated).toBe(1);
   });
 });

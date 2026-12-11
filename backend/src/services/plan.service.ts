@@ -1,3 +1,4 @@
+import { rewriteMikhmonValidity } from '../domain/utils/mikhmon-parser';
 import {
   alignProfileRouterSettings,
   ensureMacCookieLogin,
@@ -412,21 +413,111 @@ export class PlanService {
       throw new NotFoundError(`Forfait introuvable avec l'identifiant ${id}`);
     }
 
-    // Forfait importé (Mikhmon) : seuls le nom et la description changent, le profil du routeur n'est jamais touché
+    // Forfait importé (Mikhmon) : son profil reste géré par Mikhmon et n'est jamais touché sur le routeur.
+    // On peut changer son nom, sa description, et l'ouvrir ou le fermer à la vente en ligne
+    // (les tickets vendus sont alors créés dans le profil Mikhmon existant, avec ses conventions).
     if (existing.importSource) {
-      const allowed = new Set(['name', 'description']);
+      const allowed = new Set([
+        'name',
+        'description',
+        'availableOnline',
+        'availablePhysical',
+        'status',
+        'timeAccountingMode',
+        'durationMinutes',
+        'calendarExpiryAfterFirstLoginMinutes',
+      ]);
       const other = Object.keys(validated).filter(
         (k) => (validated as Record<string, unknown>)[k] !== undefined && !allowed.has(k)
       );
       if (other.length > 0) {
         throw new BadRequestError(
-          'Ce forfait a été importé de Mikhmon pour suivre les tickets déjà vendus : on ne peut modifier que son nom et sa description. Pour vendre, créez un nouveau forfait Mikxalink.'
+          'Ce forfait a été importé de Mikhmon : on peut modifier son nom, sa description, sa durée de connexion et sa validité, l’activer ou le désactiver et choisir ses canaux de vente. Son débit et son prix se changent dans Mikhmon, puis en réimportant le forfait.'
         );
       }
-      const updatedImported = await this.planRepo.update(id, {
+      // Comme un forfait Mikxalink : statut actif/inactif + canaux de vente (en ligne, par lots).
+      // « Activer » sans préciser de canal ouvre les deux (comme un forfait Mikxalink).
+      if (validated.status === 'archived') {
+        throw new BadRequestError('Un forfait importé de Mikhmon ne s’archive pas : désactivez-le simplement.');
+      }
+      let nextStatus: 'active' | 'inactive' =
+        validated.status !== undefined ? (validated.status as 'active' | 'inactive') : existing.status === 'active' ? 'active' : 'inactive';
+      let nextOnline = validated.availableOnline ?? existing.availableOnline ?? false;
+      let nextPhysical = validated.availablePhysical ?? existing.availablePhysical ?? false;
+      if (validated.status === 'active' && validated.availableOnline === undefined && validated.availablePhysical === undefined) {
+        nextOnline = true;
+        nextPhysical = true;
+      }
+      if (validated.status === undefined && (validated.availableOnline === true || validated.availablePhysical === true)) {
+        nextStatus = 'active';
+      }
+      if (!nextOnline && !nextPhysical) {
+        nextStatus = 'inactive';
+      }
+      const sellOnline: boolean | undefined =
+        validated.status !== undefined || validated.availableOnline !== undefined || validated.availablePhysical !== undefined
+          ? nextStatus === 'active'
+          : undefined;
+      if (sellOnline === true) {
+        if (!(existing.priceAmountXOF > 0)) {
+          throw new BadRequestError(
+            'Ce forfait importé n’a pas de prix : il ne peut pas être vendu en ligne. Indiquez son prix dans le profil Mikhmon, puis réimportez-le.'
+          );
+        }
+        if (!existing.routerId) {
+          throw new BadRequestError('Ce forfait importé n’est rattaché à aucun routeur : il ne peut pas être vendu en ligne.');
+        }
+      }
+      // Durée de connexion et validité, comme pour un forfait Mikxalink.
+      // La durée s'applique aux nouveaux tickets (limite de temps du ticket) ; la validité est écrite
+      // dans le profil au format Mikhmon (comme l'écran de modification de Mikhmon), pour les prochaines 1res connexions.
+      const timeChanges = await this.applyImportedPlanTime(existing, validated as Record<string, unknown>);
+      const changes: Partial<PlanEntity> = {
+        ...timeChanges,
         ...(validated.name !== undefined ? { name: validated.name } : {}),
         ...(validated.description !== undefined ? { description: validated.description ?? null } : {}),
-      });
+        ...(sellOnline !== undefined
+          ? { availableOnline: nextOnline, availablePhysical: nextPhysical, status: nextStatus }
+          : {}),
+      } as Partial<PlanEntity>;
+      const updatedImported = await this.planRepo.update(id, changes);
+      if (Object.keys(timeChanges).length > 0) {
+        await this.auditLogRepo.createLog({
+          action: 'plan.update',
+          actorId: context.actorId,
+          actorRole: context.actorRole,
+          targetEntity: 'plans',
+          targetId: id,
+          changes: {
+            before: {
+              timeAccountingMode: existing.timeAccountingMode,
+              durationMinutes: existing.durationMinutes,
+              calendarExpiryAfterFirstLoginMinutes: existing.calendarExpiryAfterFirstLoginMinutes ?? null,
+            },
+            after: timeChanges,
+          },
+          ipAddress: context.ipAddress ?? null,
+          userAgent: context.userAgent ?? null,
+        });
+      }
+      if (
+        sellOnline !== undefined &&
+        (nextStatus !== existing.status || nextOnline !== existing.availableOnline || nextPhysical !== existing.availablePhysical)
+      ) {
+        await this.auditLogRepo.createLog({
+          action: 'plan.update',
+          actorId: context.actorId,
+          actorRole: context.actorRole,
+          targetEntity: 'plans',
+          targetId: id,
+          changes: {
+            before: { status: existing.status, availableOnline: existing.availableOnline, availablePhysical: existing.availablePhysical },
+            after: { status: nextStatus, availableOnline: nextOnline, availablePhysical: nextPhysical },
+          },
+          ipAddress: context.ipAddress ?? null,
+          userAgent: context.userAgent ?? null,
+        });
+      }
       return updatedImported;
     }
 
@@ -560,6 +651,89 @@ export class PlanService {
   /**
    * Vérifie et synchronise explicitement le profil Hotspot RouterOS d'un forfait sur son MikroTik cible.
    */
+  /**
+   * Durée / validité d'un forfait importé de Mikhmon. Retourne les champs à enregistrer ({} si rien ne change).
+   * Une nouvelle validité est d'abord écrite sur le routeur (script Mikhmon du profil) : si le routeur
+   * refuse ou est injoignable, rien n'est enregistré dans Mikxalink.
+   */
+  private async applyImportedPlanTime(existing: PlanEntity, input: Record<string, unknown>): Promise<Partial<PlanEntity>> {
+    const touched =
+      input.durationMinutes !== undefined ||
+      input.calendarExpiryAfterFirstLoginMinutes !== undefined ||
+      input.timeAccountingMode !== undefined;
+    if (!touched) return {};
+
+    const currentValidity =
+      existing.timeAccountingMode === 'calendar_validity'
+        ? existing.durationMinutes
+        : (existing.calendarExpiryAfterFirstLoginMinutes ?? null);
+    const duration = (input.durationMinutes as number | undefined) ?? existing.durationMinutes;
+    const validity =
+      input.calendarExpiryAfterFirstLoginMinutes !== undefined
+        ? ((input.calendarExpiryAfterFirstLoginMinutes as number | null) ?? null)
+        : currentValidity;
+    if (!(duration > 0)) {
+      throw new BadRequestError('Indiquez une durée de connexion.');
+    }
+    if (validity === null) {
+      throw new BadRequestError('Un forfait Mikhmon a toujours une validité : indiquez-en une.');
+    }
+    if (validity < duration) {
+      throw new BadRequestError('La validité doit être au moins égale à la durée de connexion.');
+    }
+
+    if (validity !== currentValidity) {
+      if (!existing.routerId || !this.routerRepo) {
+        throw new BadRequestError('Ce forfait importé n’est rattaché à aucun routeur : sa validité ne peut pas être modifiée.');
+      }
+      const router = await this.routerRepo.findById(existing.routerId);
+      if (!router) {
+        throw new NotFoundError(`Routeur MikroTik introuvable (${existing.routerId})`);
+      }
+      if (router.status === 'maintenance' || router.status === 'offline' || router.status === 'unreachable') {
+        throw new ServiceUnavailableError(
+          `Le routeur « ${router.name} » est injoignable : la validité ne peut pas être modifiée maintenant. Réessayez quand il est en ligne.`
+        );
+      }
+      if (this.mikrotikClientFactory) {
+        const client = this.getClientForRouter(router);
+        let profiles: MikrotikHotspotProfile[];
+        try {
+          profiles = await client.listHotspotProfiles();
+        } catch {
+          throw new ServiceUnavailableError(
+            `Le routeur « ${router.name} » ne répond pas : la validité n’a pas été modifiée. Réessayez dans un instant.`
+          );
+        }
+        const profile = profiles.find((p) => p.name === existing.mikrotikProfile);
+        if (!profile) {
+          throw new BadRequestError(
+            `Le profil Mikhmon « ${existing.mikrotikProfile} » n’existe plus sur le routeur « ${router.name} ». Réimportez les forfaits Mikhmon de ce routeur.`
+          );
+        }
+        const script = rewriteMikhmonValidity(profile.onLoginScript, profile.name, validity);
+        if (!script) {
+          throw new BadRequestError(
+            `Le profil « ${profile.name} » n’a pas de script Mikhmon : sa validité ne peut pas être modifiée depuis Mikxalink.`
+          );
+        }
+        try {
+          await client.updateHotspotProfile(profile.name, { onLoginScript: script });
+        } catch {
+          throw new ServiceUnavailableError(
+            `Le routeur « ${router.name} » n’a pas accepté la nouvelle validité : rien n’a été modifié. Réessayez dans un instant.`
+          );
+        }
+      }
+    }
+
+    return {
+      timeAccountingMode: 'accumulated_uptime',
+      durationMinutes: duration,
+      calendarExpiryAfterFirstLoginMinutes: validity,
+    } as Partial<PlanEntity>;
+  }
+
   async syncPlanProfileOnRouter(id: string, context: ExecutionContext): Promise<PlanEntity> {
     this.requireSuperAdmin(context);
     const plan = await this.planRepo.findById(id);

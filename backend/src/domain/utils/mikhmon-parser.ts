@@ -65,6 +65,38 @@ export function parseMikhmonProfileMeta(onLogin: string | null | undefined): Mik
   };
 }
 
+/** Validité au format Mikhmon / RouterOS : 1440 → « 1d », 720 → « 12h », 90 → « 90m ». */
+export function formatMikhmonValidity(minutes: number): string {
+  const m = Math.max(1, Math.round(minutes));
+  if (m % 1440 === 0) return String(m / 1440) + 'd';
+  if (m % 60 === 0) return String(m / 60) + 'h';
+  return String(m) + 'm';
+}
+
+/**
+ * Change la validité d'un profil Mikhmon comme le fait l'écran « modifier le profil » de Mikhmon :
+ * en-tête « :put (",remc,100,24h,…") », intervalle du planificateur (interval="24h") et ligne de vente
+ * enregistrée (…-|-24h-|-12Heures-|-…). Le reste du script est conservé tel quel.
+ * Retourne null si le script n'est pas un script Mikhmon reconnu.
+ */
+export function rewriteMikhmonValidity(onLogin: string | null | undefined, profileName: string, minutes: number): string | null {
+  const script = onLogin || '';
+  const m = /:put\s*\(\s*"(,[^"]*)"\s*\)/.exec(script);
+  if (!m) return null;
+  const parts = m[1].split(',');
+  if (parts.length < 5) return null;
+  const oldValidity = (parts[3] || '').trim();
+  const v = formatMikhmonValidity(minutes);
+  parts[3] = v;
+  const header = m[0].split(m[1]).join(parts.join(','));
+  let out = script.slice(0, m.index) + header + script.slice(m.index + m[0].length);
+  out = out.replace(/interval="[^"]*"/g, () => 'interval="' + v + '"');
+  if (oldValidity) {
+    out = out.split('-|-' + oldValidity + '-|-' + profileName + '-|-').join('-|-' + v + '-|-' + profileName + '-|-');
+  }
+  return out;
+}
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /**
@@ -151,4 +183,58 @@ export function classifyMikhmonUser(u: MikhmonUserLike, now: Date, routerOffset 
     limitUptimeMinutes,
     usedSeconds,
   };
+}
+
+/** Repère des tickets vendus en ligne par Mikxalink dans un profil Mikhmon (« mx » à la place du numéro de lot). */
+const MIKHMON_ONLINE_TAG = 'mx';
+
+/**
+ * Commentaire d'un ticket vendu en ligne dans un profil Mikhmon, au format de Mikhmon lui-même :
+ *   vc-mx-12.11.26-enligne   (vc = code seul ; up = identifiant + mot de passe)
+ * Le script on-login de Mikhmon ne prend en charge que les commentaires commençant par « vc » ou « up » :
+ * il programme alors la validité, remplace le commentaire par la date d'expiration et, en mode « …c »,
+ * enregistre la vente dans ses rapports. Les tickets en ligne apparaissent groupés par jour dans Mikhmon.
+ */
+export function buildMikhmonOnlineComment(ticket: { code: string; password?: string | null }, at: Date): string {
+  return buildMikhmonVoucherComment(ticket, at, 'enligne');
+}
+
+/**
+ * Étiquette Mikhmon (dernier segment du commentaire) à partir d'un nom de point de vente :
+ * « Maman merveille » → « mamanmerveille ». Lettres et chiffres seulement (le script et les
+ * rapports de Mikhmon découpent les commentaires sur « - » et « | »).
+ */
+export function mikhmonCommentLabel(name: string | null | undefined): string {
+  const label = (name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 20);
+  return label || 'mikxalink';
+}
+
+/**
+ * Commentaire d'un ticket créé par Mikxalink dans un profil Mikhmon (vente en ligne ou lot d'un
+ * point de vente), au format de Mikhmon : vc-mx-12.11.26-mamanmerveille.
+ */
+export function buildMikhmonVoucherComment(
+  ticket: { code: string; password?: string | null },
+  at: Date,
+  label: string
+): string {
+  const mode = !ticket.password || ticket.password === ticket.code ? 'vc' : 'up';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const date = `${pad(at.getUTCMonth() + 1)}.${pad(at.getUTCDate())}.${pad(at.getUTCFullYear() % 100)}`;
+  return `${mode}-${MIKHMON_ONLINE_TAG}-${date}-${mikhmonCommentLabel(label)}`;
+}
+
+/**
+ * Commentaire attendu sur le routeur pour un ticket vendu en ligne dans un profil Mikhmon :
+ * celui posé par Mikxalink, ou la date d'expiration écrite par Mikhmon après la première connexion.
+ */
+export function isMikhmonOnlineComment(comment: string | null | undefined): boolean {
+  const c = (comment || '').trim();
+  if (new RegExp(`^(vc|up)-${MIKHMON_ONLINE_TAG}-\\d{2}\\.\\d{2}\\.\\d{2}-[a-z0-9]+$`).test(c)) return true;
+  return parseRouterDateTime(c) !== null;
 }
