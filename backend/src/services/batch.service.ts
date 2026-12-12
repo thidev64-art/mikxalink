@@ -107,6 +107,13 @@ export class BatchService {
     this.zoneRepo = zoneRepo;
   }
 
+  /** Contrôle optionnel du plafond de dette du vendeur avant de lui confier un nouveau lot. */
+  private vendorDebtGuard?: (vendorId: string | null | undefined) => Promise<void>;
+
+  setVendorDebtGuard(guard: (vendorId: string | null | undefined) => Promise<void>): void {
+    this.vendorDebtGuard = guard;
+  }
+
   private async executeTx<T>(operation: (tx?: any) => Promise<T>): Promise<T> {
     if (this.transactionRunner) {
       return this.transactionRunner.runTransaction(operation);
@@ -172,6 +179,9 @@ export class BatchService {
     const pos = await this.posRepo.findById(validated.pointOfSaleId);
     if (!pos) {
       throw new NotFoundError(`Point de vente introuvable avec l'identifiant ${validated.pointOfSaleId}`);
+    }
+    if (this.vendorDebtGuard) {
+      await this.vendorDebtGuard(validated.assignedVendorId || pos.assignedVendorId || null);
     }
     if (pos.status !== 'active') {
       throw new BadRequestError(`Le point de vente "${pos.name}" est inactif ou fermé`);
@@ -445,6 +455,9 @@ export class BatchService {
   ): Promise<{ batch: TicketBatchEntity; assignment: BatchAssignmentEntity }> {
     this.requireSuperAdmin(context);
     const validated = assignBatchSchema.parse(input);
+    if (this.vendorDebtGuard) {
+      await this.vendorDebtGuard(validated.vendorId);
+    }
 
     if (this.transactionRunner) {
       let notifyPayload: {

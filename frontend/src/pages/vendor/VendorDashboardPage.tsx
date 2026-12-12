@@ -25,6 +25,7 @@ import {
   ArrowRightIcon,
 } from '@/components/icons';
 import { vendorService, VendorDashboardData } from '@/services/vendorService';
+import { VendorCashBanner } from '@/components/vendor/VendorCashBanner';
 
 export function VendorDashboardPage(): React.JSX.Element {
   const [data, setData] = useState<VendorDashboardData | null>(null);
@@ -158,6 +159,8 @@ export function VendorDashboardPage(): React.JSX.Element {
           </Link>
         </div>
       </div>
+
+      <VendorCashBanner />
 
       {error && (
         <ErrorState

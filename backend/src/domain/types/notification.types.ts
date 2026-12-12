@@ -20,6 +20,7 @@ export type NotificationType =
   | 'walled_garden_sync_failed'
   | 'ticket_return_requested'
   | 'incident_reported'
+  | 'vendor_cash_alert'
   | 'general';
 
 export type NotificationPriority = 'low' | 'normal' | 'high' | 'urgent';

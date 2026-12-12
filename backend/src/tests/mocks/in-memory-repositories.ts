@@ -22,6 +22,7 @@ import {
   FindNotificationsOptions,
   ITransactionRunner,
   PaginatedResult,
+  IVendorCashRepository,
 } from '../../repositories/interfaces/repository.interfaces';
 import {
   PlanEntity,
@@ -49,6 +50,9 @@ import {
   UserRole,
   PublicOrderEntity,
   GatewayAgentEntity,
+  VendorCashSettings,
+  VendorRemittanceEntity,
+  DEFAULT_VENDOR_CASH_SETTINGS,
 } from '../../domain/types';
 import { IGatewayAgentRepository } from '../../repositories/interfaces/gateway-agent.repository.interface';
 import {
@@ -281,6 +285,11 @@ export class InMemoryTicketRepository
     return Array.from(this.items.values())
       .filter((t) => set.has(t.status))
       .slice(0, limit);
+  }
+
+  async countByBatchIdAndStatuses(batchId: string, statuses: string[]): Promise<number> {
+    const set = new Set(statuses);
+    return Array.from(this.items.values()).filter((t) => t.batchId === batchId && set.has(t.status)).length;
   }
 
   async countByOriginType(originType: TicketOriginType, tx?: any): Promise<number> {
@@ -1010,3 +1019,39 @@ export class InMemoryRouterOnboardingSessionRepository
 
 
 
+
+export class InMemoryVendorCashRepository
+  extends InMemoryBaseRepository<VendorRemittanceEntity>
+  implements IVendorCashRepository
+{
+  private settings: VendorCashSettings = { ...DEFAULT_VENDOR_CASH_SETTINGS };
+
+  async getSettings(): Promise<VendorCashSettings> {
+    return { ...this.settings };
+  }
+
+  async saveSettings(settings: VendorCashSettings): Promise<VendorCashSettings> {
+    this.settings = { ...this.settings, ...settings };
+    return { ...this.settings };
+  }
+
+  async createRemittance(
+    data: Omit<VendorRemittanceEntity, 'id' | 'createdAt' | 'updatedAt'>,
+    id: string,
+    tx?: any
+  ): Promise<VendorRemittanceEntity> {
+    return this.create(data, id, tx);
+  }
+
+  async findRemittanceById(id: string, tx?: any): Promise<VendorRemittanceEntity | null> {
+    return this.findById(id, tx);
+  }
+
+  async listRemittancesByVendor(vendorId: string, limit = 50): Promise<VendorRemittanceEntity[]> {
+    return Array.from(this.items.values())
+      .filter((r) => r.vendorId === vendorId)
+      .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime())
+      .slice(0, limit)
+      .map((r) => ({ ...r }));
+  }
+}

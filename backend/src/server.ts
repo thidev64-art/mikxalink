@@ -7,6 +7,8 @@ import {
 import { OrderCleanupScheduler } from './services/order-cleanup.scheduler';
 import { TicketUsageSyncScheduler } from './services/ticket-usage-sync.scheduler';
 import { getDefaultTicketUsageSyncService } from './services/default-usage-sync';
+import { VendorCashAlertScheduler } from './services/vendor-cash-alert.scheduler';
+import { getDefaultVendorCashService } from './services/default-vendor-cash';
 import {
   firestoreQuotaGuard,
   isFirestoreQuotaExceededError,
@@ -40,8 +42,12 @@ const ticketUsageSyncScheduler = new TicketUsageSyncScheduler(
   { intervalMs: env.TICKET_USAGE_SYNC_INTERVAL_MS }
 );
 
+// 1c. Alertes de la caisse des vendeurs (argent non versé), au plus une par jour et par vendeur
+const vendorCashAlertScheduler = new VendorCashAlertScheduler(getDefaultVendorCashService());
+
 if (env.NODE_ENV !== 'test') {
   orderCleanupScheduler.start();
+  vendorCashAlertScheduler.start();
   if (env.TICKET_USAGE_SYNC_ENABLED) {
     ticketUsageSyncScheduler.start();
   } else {
@@ -101,6 +107,7 @@ const handleShutdown = (signal: string) => {
   // Arrêt propre des timers et du serveur WebSocket
   orderCleanupScheduler.stop();
   ticketUsageSyncScheduler.stop();
+  vendorCashAlertScheduler.stop();
   defaultGatewayWsServer.close();
 
   server.close(() => {

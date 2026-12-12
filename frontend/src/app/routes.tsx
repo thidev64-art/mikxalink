@@ -26,6 +26,7 @@ import { PointsOfSalePage } from '@/pages/admin/PointsOfSalePage';
 import { WifiZonesPage } from '@/pages/admin/WifiZonesPage';
 import { VendorsPage } from '@/pages/admin/VendorsPage';
 import { AccountingPage } from '@/pages/admin/AccountingPage';
+import { VendorCashPage as AdminVendorCashPage } from '@/pages/admin/VendorCashPage';
 import { CommissionsPage } from '@/pages/admin/CommissionsPage';
 import { AdminRoutersPage } from '@/pages/admin/AdminRoutersPage';
 import { AdminRouterMonitoringPage } from '@/pages/admin/AdminRouterMonitoringPage';
@@ -43,6 +44,7 @@ import { VendorTicketsPage } from '@/pages/vendor/VendorTicketsPage';
 import { VendorCommissionsPage } from '@/pages/vendor/VendorCommissionsPage';
 import { VendorDiscrepanciesPage } from '@/pages/vendor/VendorDiscrepanciesPage';
 import { VendorProfilePage } from '@/pages/vendor/VendorProfilePage';
+import { VendorCashPage } from '@/pages/vendor/VendorCashPage';
 import { UnauthorizedPage } from '@/pages/common/UnauthorizedPage';
 import { NotFoundPage } from '@/pages/common/NotFoundPage';
 import { UnassignedAccountPage } from '@/pages/auth/UnassignedAccountPage';
@@ -195,6 +197,9 @@ export function AppRoutes(): React.JSX.Element {
         {/* Comptabilité & Trésorerie */}
         <Route path="accounting" element={<AccountingPage />} />
 
+        {/* Caisse des vendeurs : argent des tickets vendus à verser */}
+        <Route path="vendor-cash" element={<AdminVendorCashPage />} />
+
         {/* Commissions */}
         <Route path="commissions" element={<CommissionsPage />} />
 
@@ -230,6 +235,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="batches" element={<VendorBatchesPage />} />
         <Route path="tickets" element={<VendorTicketsPage />} />
         <Route path="commissions" element={<VendorCommissionsPage />} />
+        <Route path="cash" element={<VendorCashPage />} />
         <Route path="discrepancies" element={<VendorDiscrepanciesPage />} />
         <Route path="profile" element={<VendorProfilePage />} />
       </Route>

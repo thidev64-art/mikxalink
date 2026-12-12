@@ -82,6 +82,17 @@ export class FirestoreTicketRepository
     return snapshot.docs.map((doc) => this.mapDoc(doc));
   }
 
+  async countByBatchIdAndStatuses(batchId: string, statuses: TicketStatus[]): Promise<number> {
+    if (statuses.length === 0) return 0;
+    const query = this.collection.where('batchId', '==', batchId).where('status', 'in', statuses);
+    if (typeof (query as any).count === 'function') {
+      const snapshot = await (query as any).count().get();
+      return snapshot.data().count;
+    }
+    const snapshot = await query.get();
+    return snapshot.size;
+  }
+
   async countByOriginType(originType: TicketOriginType, tx?: admin.firestore.Transaction): Promise<number> {
     const query = this.collection.where('originType', '==', originType);
     if (typeof (query as any).count === 'function') {

@@ -33,6 +33,7 @@ import {
   ChevronLeft,
   LogOut,
   X,
+  Wallet,
 } from 'lucide-react';
 import { useAuthUser } from '@/hooks/useAuthUser';
 import { useAnimatedUnmount } from '@/hooks/useAnimatedUnmount';
@@ -88,6 +89,7 @@ const adminSections: NavSection[] = [
       { name: 'Statistiques', href: '/admin/statistics', icon: BarChart3 },
       { name: 'Ventes & Transactions', href: '/admin/sales', icon: ReceiptText },
       { name: 'Clients', href: '/admin/customers', icon: Users },
+      { name: 'Caisse des vendeurs', href: '/admin/vendor-cash', icon: Wallet },
       { name: 'Trésorerie', href: '/admin/accounting', icon: FinanceIcon },
       { name: 'Commissions', href: '/admin/commissions', icon: CommissionIcon },
     ],
@@ -130,6 +132,7 @@ const vendorSections: NavSection[] = [
       { name: 'Mes Tickets', href: '/vendor/tickets', icon: TicketIcon },
       { name: 'Mes Lots', href: '/vendor/batches', icon: BatchIcon },
       { name: 'Point de Vente', href: '/vendor/points-of-sale', icon: PosIcon },
+      { name: 'Argent à verser', href: '/vendor/cash', icon: Wallet },
       { name: 'Mes Commissions', href: '/vendor/commissions', icon: CommissionIcon },
     ],
   },

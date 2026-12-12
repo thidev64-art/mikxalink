@@ -23,3 +23,4 @@ export * from './gateway-agent.repository';
 export * from './router-onboarding.repository';
 export * from './transaction-runner';
 export * from './push-subscription.repository';
+export * from './vendor-cash.repository';

@@ -17,6 +17,7 @@ import { publicRoutes } from './public.routes';
 import { captivePortalRoutes } from './captive-portal.routes';
 import { createAdminGatewayRouter } from './admin-gateway.routes';
 import { adminCommerceRoutes } from './admin-commerce.routes';
+import { vendorCashRoutes } from './vendor-cash.routes';
 
 const apiRouter = Router();
 
@@ -70,6 +71,9 @@ apiRouter.use('/admin/gateway', createAdminGatewayRouter());
 
 // Administration Commerciale (Ventes, Transactions, Clients & Tickets globaux) /api/v1/admin/commerce
 apiRouter.use('/admin/commerce', adminCommerceRoutes);
+
+// Caisse des vendeurs (argent à verser, versements, plafond) /api/v1/vendor-cash
+apiRouter.use('/vendor-cash', vendorCashRoutes);
 
 // Notifications utilisateur & admin /api/v1/notifications
 apiRouter.use('/notifications', notificationRoutes);

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { BatchController } from '../controllers/batch.controller';
 import { BatchService } from '../services/batch.service';
 import { TicketService } from '../services/ticket.service';
+import { getDefaultVendorCashService } from '../services/default-vendor-cash';
 import {
   FirestoreTicketBatchRepository,
   FirestoreBatchAssignmentRepository,
@@ -110,6 +111,11 @@ export const createBatchRouter = (
       routerRepo,
       zoneRepo
     );
+
+  if (!customService) {
+    const cash = getDefaultVendorCashService();
+    batchService.setVendorDebtGuard((vendorId) => cash.assertVendorCanReceiveNewBatch(vendorId));
+  }
 
   const controller = new BatchController(
     batchService,

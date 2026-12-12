@@ -45,6 +45,7 @@ const ADMIN_TOP_NAV: TopNavItem[] = [
   { label: 'Lots', href: '/admin/batches' },
   { label: 'Tickets', href: '/admin/tickets' },
   { label: 'Routeurs', href: '/admin/routers' },
+  { label: 'Caisse', href: '/admin/vendor-cash' },
   { label: 'Finances', href: '/admin/accounting' },
 ];
 
@@ -62,6 +63,7 @@ const VENDOR_TOP_NAV: TopNavItem[] = [
   { label: 'Mes Tickets', href: '/vendor/tickets' },
   { label: 'Mes Lots', href: '/vendor/batches' },
   { label: 'Point de vente', href: '/vendor/points-of-sale' },
+  { label: 'À verser', href: '/vendor/cash' },
   { label: 'Commissions', href: '/vendor/commissions' },
 ];
 

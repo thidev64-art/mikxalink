@@ -24,6 +24,8 @@ import {
   UserRole,
   PublicOrderEntity,
   RouterOnboardingSessionEntity,
+  VendorCashSettings,
+  VendorRemittanceEntity,
 } from '../../domain/types';
 
 export type TransactionContext = any;
@@ -76,6 +78,20 @@ export interface ITicketRepository extends IBaseRepository<TicketEntity> {
   findByOriginPointOfSaleId(pointOfSaleId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   findByStatuses?(statuses: TicketStatus[], limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   countByOriginType?(originType: TicketOriginType, tx?: TransactionContext): Promise<number>;
+  /** Nombre de tickets d'un lot dans l'un des statuts donnés (requête de comptage, une lecture facturée). */
+  countByBatchIdAndStatuses?(batchId: string, statuses: TicketStatus[]): Promise<number>;
+}
+
+export interface IVendorCashRepository {
+  getSettings(): Promise<VendorCashSettings>;
+  saveSettings(settings: VendorCashSettings): Promise<VendorCashSettings>;
+  createRemittance(
+    data: Omit<VendorRemittanceEntity, 'id' | 'createdAt' | 'updatedAt'>,
+    id: string,
+    tx?: TransactionContext
+  ): Promise<VendorRemittanceEntity>;
+  findRemittanceById(id: string, tx?: TransactionContext): Promise<VendorRemittanceEntity | null>;
+  listRemittancesByVendor(vendorId: string, limit?: number): Promise<VendorRemittanceEntity[]>;
 }
 
 export interface ISaleRepository extends IBaseRepository<SaleEntity> {
