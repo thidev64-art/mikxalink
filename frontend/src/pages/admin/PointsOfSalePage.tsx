@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { GuidedEmptyState } from '@/components/admin/GuidedEmptyState';
 import { History, Layers, User, X } from 'lucide-react';
 import {
   PosIcon,
@@ -349,6 +350,27 @@ export function PointsOfSalePage(): React.JSX.Element {
                   <td colSpan={6} className="text-center py-10 text-slate-400">
                     <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                     Chargement des points de vente...
+                  </td>
+                </tr>
+              ) : pointsOfSale.length === 0 ? (
+                <tr>
+                  <td colSpan={6}>
+                    <GuidedEmptyState
+                      icon={<PosIcon className="w-7 h-7" />}
+                      title="Ajoutez votre premier point de vente"
+                      description="Un point de vente, c’est la boutique ou la personne chez qui vos clients achètent les tickets papier. Chaque lot de tickets part d’un point de vente."
+                      points={[
+                        'Exemple : « Maman Merveille », la boutique du coin qui revend vos tickets.',
+                        'Vous pourrez ensuite y rattacher un vendeur et suivre ses ventes.',
+                      ]}
+                      actionLabel="Ajouter un point de vente"
+                      onAction={() => setIsCreateModalOpen(true)}
+                      prerequisite={
+                        zones.length === 0
+                          ? { message: 'Il faut d’abord une zone Wi-Fi : chaque point de vente se trouve dans une zone.', to: '/admin/wifi-zones', label: 'Créer une zone Wi-Fi' }
+                          : null
+                      }
+                    />
                   </td>
                 </tr>
               ) : filteredPos.length === 0 ? (

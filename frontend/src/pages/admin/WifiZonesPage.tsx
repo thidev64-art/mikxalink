@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { GuidedEmptyState } from '@/components/admin/GuidedEmptyState';
 import { Layers } from 'lucide-react';
 import {
   WifiZoneIcon,
@@ -204,6 +205,20 @@ export function WifiZonesPage(): React.JSX.Element {
         <div className="text-center py-16 text-slate-400">
           <RefreshIcon className="w-8 h-8 animate-spin mx-auto mb-2 text-brand-cobalt" />
           Chargement des zones...
+        </div>
+      ) : zones.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-xl">
+          <GuidedEmptyState
+            icon={<WifiZoneIcon className="w-7 h-7" />}
+            title="Commencez par créer votre première zone Wi-Fi"
+            description="Une zone, c’est le lieu où vous vendez votre Wi-Fi. Vos routeurs, forfaits et points de vente y seront rattachés."
+            points={[
+              'Exemples : « Maison GJPB », « Quartier Bè », « Boutique du marché ».',
+              'Une seule zone suffit pour démarrer ; vous en ajouterez d’autres si vous ouvrez de nouveaux lieux.',
+            ]}
+            actionLabel="Créer ma première zone"
+            onAction={() => setIsCreateModalOpen(true)}
+          />
         </div>
       ) : filteredZones.length === 0 ? (
         <div className="text-center py-16 bg-white border border-slate-200 rounded-xl">

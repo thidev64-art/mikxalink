@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { GuidedEmptyState } from '@/components/admin/GuidedEmptyState';
 import { History, Layers, Wallet, ArrowDownRight, ArrowUpRight, Clock } from 'lucide-react';
 import {
   VendorIcon,
@@ -389,6 +390,22 @@ export function VendorsPage(): React.JSX.Element {
                   <td colSpan={7} className="text-center py-10 text-slate-400">
                     <RefreshIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-brand-cobalt" />
                     Chargement des vendeurs...
+                  </td>
+                </tr>
+              ) : vendors.length === 0 ? (
+                <tr>
+                  <td colSpan={7}>
+                    <GuidedEmptyState
+                      icon={<VendorIcon className="w-7 h-7" />}
+                      title="Invitez votre premier vendeur"
+                      description="Le vendeur est la personne qui vend vos tickets. Il reçoit un lien d’invitation et suit depuis son téléphone ses lots, ses ventes et sa commission."
+                      points={[
+                        'Enregistrez son nom et son numéro, puis envoyez-lui le lien d’invitation (WhatsApp, SMS…).',
+                        'Vous pourrez le rattacher à un point de vente.',
+                      ]}
+                      actionLabel="Ajouter un vendeur"
+                      onAction={() => setIsCreateModalOpen(true)}
+                    />
                   </td>
                 </tr>
               ) : filteredVendors.length === 0 ? (

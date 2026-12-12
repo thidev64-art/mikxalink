@@ -26,6 +26,7 @@ import {
 import { infrastructureService, PointOfSaleItem, VendorItem } from '@/services/infrastructureService';
 import { batchService, TicketBatchItem } from '@/services/batchService';
 import { useAuthUser } from '@/hooks/useAuthUser';
+import { GettingStartedCard, GettingStartedReopenLink } from '@/components/admin/GettingStartedCard';
 import { cn } from '@/lib/utils';
 
 const PERIOD_OPTIONS: Array<{ id: DashboardPeriod; label: string }> = [
@@ -285,6 +286,14 @@ export function AdminOverviewPage(): React.JSX.Element {
           onRetry={fetchDashboardData}
         />
       )}
+
+      {/* Parcours d'installation guidé pour les nouveaux administrateurs */}
+      <GettingStartedCard
+        pointsOfSaleCount={posList.length}
+        vendorsCount={vendorList.length}
+        batchesCount={recentBatches.length}
+        loading={loading}
+      />
 
       {/* ================================================================= */}
       {/* RANGÉE 1 — GRILLE BENTO 3 COLONNES FINEXY (12 COLS)               */}
@@ -968,6 +977,8 @@ export function AdminOverviewPage(): React.JSX.Element {
           </div>
         </section>
       </div>
+
+      <GettingStartedReopenLink />
     </div>
   );
 }

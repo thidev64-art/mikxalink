@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { GuidedEmptyState } from '@/components/admin/GuidedEmptyState';
 import {
   PlanIcon,
   AddIcon,
@@ -299,6 +300,28 @@ export function PlansPage(): React.JSX.Element {
         <div className="text-center py-16 text-slate-400">
           <RefreshIcon className="w-8 h-8 animate-spin mx-auto mb-2 text-brand-cobalt" />
           Chargement du catalogue des forfaits...
+        </div>
+      ) : plans.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-xl">
+          <GuidedEmptyState
+            icon={<PlanIcon className="w-7 h-7" />}
+            title="Préparez vos forfaits"
+            description="Un forfait, c’est ce que vous vendez : un prix, une durée de connexion, une validité et un débit. Il est créé comme profil Hotspot sur votre routeur."
+            points={[
+              'Exemple : « Journée » à 200 F, 24 h de connexion, valable 1 jour.',
+              'Les tickets papier et la vente en ligne utilisent ces forfaits.',
+            ]}
+            actionLabel="Créer mon premier forfait"
+            onAction={() => setIsCreateModalOpen(true)}
+            prerequisite={
+              zones.length === 0
+                ? { message: 'Il faut d’abord une zone Wi-Fi : chaque forfait appartient à une zone.', to: '/admin/wifi-zones', label: 'Créer une zone Wi-Fi' }
+                : routers.length === 0
+                  ? { message: 'Il faut d’abord connecter votre routeur MikroTik : c’est lui qui applique les forfaits.', to: '/admin/routers', label: 'Connecter un routeur' }
+                  : null
+            }
+            secondary={{ label: 'Vous utilisez déjà Mikhmon ? Importez vos forfaits et tickets depuis la page Routeurs', to: '/admin/routers' }}
+          />
         </div>
       ) : filteredPlans.length === 0 ? (
         <div className="text-center py-16 bg-white border border-slate-200 rounded-xl">

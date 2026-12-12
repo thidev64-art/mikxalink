@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { GuidedEmptyState } from '@/components/admin/GuidedEmptyState';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -504,6 +505,25 @@ export function BatchesPage(): React.JSX.Element {
             <RotateCw className="w-6 h-6 animate-spin mx-auto text-[#E86A1C]" />
             <p>Chargement des lots de tickets...</p>
           </div>
+        ) : batches.length === 0 ? (
+          <GuidedEmptyState
+            icon={<Layers className="w-7 h-7" />}
+            title="Créez votre premier lot de tickets"
+            description="Un lot, c’est un paquet de tickets d’un même forfait, préparé pour un point de vente. Les tickets sont créés sur votre routeur, puis vous les imprimez et les découpez."
+            points={[
+              'Choisissez le point de vente, le forfait et la quantité (par exemple 70 tickets = une feuille A4 en petit format).',
+              'Mikxalink suit ensuite les ventes, l’argent à récupérer et la commission du vendeur.',
+            ]}
+            actionLabel="Créer un lot"
+            onAction={() => setIsCreateModalOpen(true)}
+            prerequisite={
+              pointsOfSale.length === 0
+                ? { message: 'Il faut d’abord un point de vente : chaque lot est destiné à un point de vente.', to: '/admin/points-of-sale', label: 'Ajouter un point de vente' }
+                : !plans.some((p) => p.status === 'active' && p.availablePhysical !== false)
+                  ? { message: 'Il faut d’abord un forfait actif, ouvert à la vente par lots.', to: '/admin/plans', label: 'Voir les forfaits' }
+                  : null
+            }
+          />
         ) : filteredBatches.length === 0 ? (
           <div className="py-14 text-center text-[#6B7280] space-y-2">
             <div className="w-11 h-11 rounded-2xl bg-[#F7F8FA] border border-[#E4E7EC] mx-auto flex items-center justify-center text-[#8A909E]">
@@ -1261,6 +1281,13 @@ export function BatchesPage(): React.JSX.Element {
           tickets={printTickets}
           pointOfSaleName={pointsOfSale.find((p) => p.id === printBatch.pointOfSaleId)?.name}
           planName={plans.find((p) => p.id === printBatch.planId)?.name}
+          networkName={
+            zones.find(
+              (z) =>
+                z.id ===
+                ((printBatch as any).zoneId ?? pointsOfSale.find((p) => p.id === printBatch.pointOfSaleId)?.zoneId)
+            )?.name
+          }
           onClose={() => setIsPrintSheetOpen(false)}
         />
       )}
