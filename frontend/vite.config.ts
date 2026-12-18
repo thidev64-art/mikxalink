@@ -16,7 +16,8 @@ export default defineConfig({
     strictPort: false,
     proxy: {
       '/api': {
-        target: 'http://localhost:5000',
+        // Cible du proxy de dev : le backend local par défaut (VITE_PROXY_TARGET pour en viser un autre)
+        target: process.env.VITE_PROXY_TARGET || 'http://localhost:5000',
         changeOrigin: true,
       },
     },

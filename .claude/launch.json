@@ -32,6 +32,15 @@
         "5180"
       ],
       "port": 5180
+    },
+    {
+      "name": "frontend-api-prod",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set VITE_API_URL=/api/v1&& set VITE_PROXY_TARGET=https://tikwifi-backend-staging-v2.fly.dev&& npm --prefix frontend run dev -- --port 3001 --strictPort"
+      ],
+      "port": 3001
     }
   ]
 }
