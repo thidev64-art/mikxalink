@@ -708,6 +708,33 @@ export class RouterOSBinaryClientAdapter implements IMikrotikClient {
     });
   }
 
+  async findHotspotUserByName(name: string): Promise<MikrotikHotspotUser | null> {
+    return this.runWithSession(async (transport) => {
+      // Requête filtrée côté routeur : instantanée même avec des milliers de tickets (Mikhmon).
+      const rows = this.extractRecords(
+        await transport.executeCommand('/ip/hotspot/user/print', { '?name': name })
+      );
+      const r = rows.find((x) => x.name === name);
+      return r ? this.mapHotspotUserRow(r) : null;
+    });
+  }
+
+  private mapHotspotUserRow(r: Record<string, string>): MikrotikHotspotUser {
+    return {
+      id: r['.id'] || '',
+      name: r.name || '',
+      profile: r.profile || 'default',
+      limitUptime: r['limit-uptime'] || null,
+      limitBytesTotal: r['limit-bytes-total'] ? parseInt(r['limit-bytes-total'], 10) : null,
+      macAddress: r['mac-address'] || null,
+      comment: r.comment || null,
+      disabled: r.disabled === 'true' || r.disabled === 'yes',
+      uptimeSeconds: RouterOSProtocolCodec.parseRouterOSUptimeToSeconds(r.uptime),
+      bytesIn: parseInt(r['bytes-in'] || '0', 10) || 0,
+      bytesOut: parseInt(r['bytes-out'] || '0', 10) || 0,
+    };
+  }
+
   async listHotspotUsers(): Promise<MikrotikHotspotUser[]> {
     return this.runWithSession(async (transport) => {
       const sentences = await transport.executeCommand('/ip/hotspot/user/print');

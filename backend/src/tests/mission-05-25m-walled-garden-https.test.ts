@@ -71,7 +71,7 @@ describe('MISSION 05.25-M : Règles Walled Garden HTTPS (/ip/hotspot/walled-gard
     });
   });
 
-  it('1. Génère les exigences Web + IP HTTPS pour les 6 hôtes du parcours sans wildcard', () => {
+  it('1. Génère les exigences Web + IP HTTPS pour les 9 hôtes du parcours sans wildcard', () => {
     const reqs = service.getPurchaseJourneyRequirements(stagingOptions);
     const ipReqs = reqs.filter((r) => r.type === 'ip');
     const webReqs = reqs.filter((r) => r.type === 'web');
@@ -83,8 +83,11 @@ describe('MISSION 05.25-M : Règles Walled Garden HTTPS (/ip/hotspot/walled-gard
       'fonts.gstatic.com',
       'pay.moneyfusion.net',
       'payin.moneyfusion.net',
+      'cdnjs.cloudflare.com',
+      'sc-digital.nyc3.cdn.digitaloceanspaces.com',
+      'img.icons8.com',
     ]);
-    expect(webReqs.length).toBe(6);
+    expect(webReqs.length).toBe(9);
     expect(reqs.every((r) => !r.dstHost.includes('*'))).toBe(true);
   });
 
@@ -96,6 +99,9 @@ describe('MISSION 05.25-M : Règles Walled Garden HTTPS (/ip/hotspot/walled-gard
       ['google_fonts_assets', 'fonts.gstatic.com'],
       ['moneyfusion_api', 'pay.moneyfusion.net'],
       ['moneyfusion_payin', 'payin.moneyfusion.net'],
+      ['moneyfusion_flags_cdn', 'cdnjs.cloudflare.com'],
+      ['moneyfusion_logos_cdn', 'sc-digital.nyc3.cdn.digitaloceanspaces.com'],
+      ['moneyfusion_icons_cdn', 'img.icons8.com'],
     ] as const) {
       await service.ensureWebRule(ROUTER_ID, {
         targetKey: key,
@@ -108,8 +114,8 @@ describe('MISSION 05.25-M : Règles Walled Garden HTTPS (/ip/hotspot/walled-gard
 
     expect(report.status).toBe('incomplete');
     expect(report.isReady).toBe(false);
-    expect(report.summary.presentCount).toBe(6);
-    expect(report.summary.missingCount).toBe(6);
+    expect(report.summary.presentCount).toBe(9);
+    expect(report.summary.missingCount).toBe(9);
     expect(report.syncPlan.rulesToCreate.every((r) => r.type === 'ip')).toBe(true);
     expect(report.categories.frontend.ready).toBe(false);
     expect(report.categories.backend.ready).toBe(false);
@@ -122,14 +128,14 @@ describe('MISSION 05.25-M : Règles Walled Garden HTTPS (/ip/hotspot/walled-gard
     expect(result.status).toBe('ready');
     expect(result.synced).toBe(true);
     expect(result.writePerformed).toBe(true);
-    expect(result.rulesCreatedCount).toBe(12);
+    expect(result.rulesCreatedCount).toBe(18);
     expect(result.report.categories.frontend.ready).toBe(true);
     expect(result.report.categories.backend.ready).toBe(true);
     expect(result.report.categories.cdnAssets.ready).toBe(true);
     expect(result.report.categories.paymentGateway.status).toBe('ready');
 
     const ipRules = await simulator.listWalledGardenIpRules();
-    expect(ipRules.length).toBe(6);
+    expect(ipRules.length).toBe(9);
     expect(ipRules.every((r) => r.action === 'accept' && !r.disabled)).toBe(true);
     expect(ipRules.map((r) => r.dstHost)).toEqual(
       expect.arrayContaining([
@@ -151,8 +157,8 @@ describe('MISSION 05.25-M : Règles Walled Garden HTTPS (/ip/hotspot/walled-gard
     expect(second.rulesCreatedCount).toBe(0);
     expect(second.rulesUpdatedCount).toBe(0);
 
-    expect((await simulator.listWalledGardenIpRules()).length).toBe(6);
-    expect((await simulator.listWalledGardenWebRules()).length).toBe(6);
+    expect((await simulator.listWalledGardenIpRules()).length).toBe(9);
+    expect((await simulator.listWalledGardenWebRules()).length).toBe(9);
   });
 
   it('5. Reconnaît les règles IP tierces déjà présentes (action=accept) sans les écraser', async () => {
@@ -172,7 +178,7 @@ describe('MISSION 05.25-M : Règles Walled Garden HTTPS (/ip/hotspot/walled-gard
     expect(backendIpEval?.currentRuleId).toBe(existingThirdParty.id);
 
     const syncRes = await service.syncPurchaseJourneyRules(ROUTER_ID, stagingOptions);
-    expect(syncRes.rulesCreatedCount).toBe(11);
+    expect(syncRes.rulesCreatedCount).toBe(17);
     const preserved = (await simulator.listWalledGardenIpRules()).find(
       (r) => r.id === existingThirdParty.id
     );
@@ -229,7 +235,7 @@ describe('MISSION 05.25-M : Règles Walled Garden HTTPS (/ip/hotspot/walled-gard
 
     const v7Res = await service.syncPurchaseJourneyRules(ROUTER_ID, stagingOptions);
     expect(v7Res.status).toBe('ready');
-    expect((await simulator.listWalledGardenIpRules()).length).toBe(6);
+    expect((await simulator.listWalledGardenIpRules()).length).toBe(9);
 
     // Vérification sérialisation binaire exacte pour v6 et v7
     for (const rosVersion of ['v6', 'v7'] as const) {

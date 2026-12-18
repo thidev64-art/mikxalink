@@ -850,15 +850,30 @@ export class TicketService {
   }
 
   /**
+   * Cherche un compte Hotspot par son nom. Requête filtrée côté routeur quand le client la propose :
+   * relire toute la liste prend des dizaines de secondes sur un routeur chargé de tickets Mikhmon.
+   */
+  private async findHotspotUserOnRouter(
+    client: IMikrotikClient,
+    name: string
+  ): Promise<MikrotikHotspotUser | undefined> {
+    if (client.findHotspotUserByName) {
+      return (await client.findHotspotUserByName(name)) ?? undefined;
+    }
+    const users = await client.listHotspotUsers();
+    return users.find((u: MikrotikHotspotUser) => u.name === name);
+  }
+
+  /**
    * Synchronise de manière idempotente et vérifiée un ticket individuel acheté en ligne (Mode A)
    * sur son routeur MikroTik cible (Mission 05.13-C3).
    *
    * Garanties obligatoires :
    * 1. Utilise le véritable adaptateur RouterOS configuré et les identifiants API chiffrés AES-256-GCM.
    * 2. Vérifie et crée le profil Hotspot du forfait s'il est absent sur le routeur.
-   * 3. Vérifie préalablement `listHotspotUsers()` pour éviter tout doublon lors de tentatives répétées.
+   * 3. Cherche préalablement le compte par son nom pour éviter tout doublon lors de tentatives répétées.
    * 4. Crée le compte Hotspot sur le routeur cible si absent.
-   * 5. Relit `listHotspotUsers()` APRÈS création pour confirmer que le compte existe réellement et est actif.
+   * 5. Relit le compte sur le routeur APRÈS création pour confirmer qu'il existe réellement et est actif.
    * 6. Ne déclare JAMAIS un ticket `'synced'` si le routeur ne l'a pas confirmé.
    * 7. Nettoie toute erreur et n'expose JAMAIS les identifiants du ticket ou du routeur dans les logs/audits.
    */
@@ -1013,7 +1028,13 @@ export class TicketService {
       ? buildMikhmonOnlineComment(ticket, attemptedAt)
       : `tikwifi:ticket=${ticket.id};order=${orderIdTag};zone=${zoneIdTag}${envPart}`;
 
+    // Le client attend son ticket : une seule session routeur (une connexion à travers le tunnel)
+    // pour toute l'opération, au lieu d'une par commande.
+    const inRouterSession = <T>(fn: () => Promise<T>): Promise<T> =>
+      client.withSharedSession ? client.withSharedSession(fn) : fn();
+
     try {
+      return await inRouterSession(async () => {
       // 1. Vérification et création automatique du profil Hotspot sur le routeur
       const existingProfiles = await client.listHotspotProfiles();
       const targetProfileName = ticket.planSnapshot.mikrotikProfile;
@@ -1043,11 +1064,8 @@ export class TicketService {
         );
       }
 
-      // 2. Lecture préalable des comptes Hotspot existants (idempotence anti-doublon)
-      const existingUsersBefore = await client.listHotspotUsers();
-      const preExisting = existingUsersBefore.find(
-        (u: MikrotikHotspotUser) => u.name === ticket.code
-      );
+      // 2. Recherche préalable du compte Hotspot (idempotence anti-doublon)
+      const preExisting = await this.findHotspotUserOnRouter(client, ticket.code);
 
       if (preExisting) {
         const compatibility = this.isExistingMikrotikUserCompatible(preExisting, ticket);
@@ -1104,10 +1122,7 @@ export class TicketService {
 
       // 4. VÉRIFICATION POST-CRÉATION OBLIGATOIRE SUR LE ROUTEUR
       // Ne jamais déclarer un ticket synchronisé si le routeur ne confirme pas sa présence réelle.
-      const usersAfter = await client.listHotspotUsers();
-      const verifiedOnRouter = usersAfter.find(
-        (u: MikrotikHotspotUser) => u.name === ticket.code
-      );
+      const verifiedOnRouter = await this.findHotspotUserOnRouter(client, ticket.code);
 
       if (!verifiedOnRouter) {
         const verifyMsg =
@@ -1183,7 +1198,8 @@ export class TicketService {
 
       // 5. Confirmation réussie : mise à jour de l'état de santé du routeur et du ticket
       if (router.status !== 'online') {
-        await this.routerRepo.update(router.id, {
+        // Vérifié en tête de méthode (le rétrécissement de type ne traverse pas la fonction fléchée)
+        await this.routerRepo!.update(router.id, {
           status: 'online',
           lastSeenAt: attemptedAt,
         });
@@ -1237,6 +1253,7 @@ export class TicketService {
         errorCode: null,
         errorMessage: null,
       };
+      });
     } catch (err: any) {
       const safeMsg = this.sanitizeSyncErrorMessage(
         err?.message || 'Échec de synchronisation MikroTik du ticket en ligne',

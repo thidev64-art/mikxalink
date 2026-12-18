@@ -646,6 +646,15 @@ export class InMemoryMikrotikSimulator implements IMikrotikClient {
     });
   }
 
+  async findHotspotUserByName(name: string): Promise<MikrotikHotspotUser | null> {
+    this.guardOperation('listHotspotUsers');
+    const user = Array.from(this.state.users.values()).find((u) => u.name === name);
+    if (!user) return null;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { password, ...publicUser } = user;
+    return { ...publicUser };
+  }
+
   async createHotspotUser(input: CreateMikrotikHotspotUserInput): Promise<MikrotikHotspotUser> {
     if (this.onBeforeCreateUserHook) {
       await this.onBeforeCreateUserHook(input);

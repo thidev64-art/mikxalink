@@ -206,12 +206,41 @@ export const DEFAULT_TIKWIFI_WALLED_GARDEN_TARGET_KEYS = [
   'payment_gateway',
   'moneyfusion_api',
   'moneyfusion_payin',
+  'moneyfusion_flags_cdn',
+  'moneyfusion_logos_cdn',
+  'moneyfusion_icons_cdn',
   'cdn_assets',
   'google_fonts_css',
   'google_fonts_assets',
   'vercel_platform',
   'clerk_auth',
 ] as const;
+
+/**
+ * Hôtes d'où la page de paiement MoneyFusion (payin.moneyfusion.net) charge ses images, relevés le
+ * 2026-12-18. Sans eux, le client pas encore connecté voit la page sans drapeaux ni logos d'opérateurs.
+ */
+const MONEYFUSION_CHECKOUT_ASSET_HOSTS: ReadonlyArray<{
+  targetKey: string;
+  dstHost: string;
+  description: string;
+}> = [
+  {
+    targetKey: 'moneyfusion_flags_cdn',
+    dstHost: 'cdnjs.cloudflare.com',
+    description: 'Drapeaux des pays du champ téléphone de la page MoneyFusion',
+  },
+  {
+    targetKey: 'moneyfusion_logos_cdn',
+    dstHost: 'sc-digital.nyc3.cdn.digitaloceanspaces.com',
+    description: 'Logos des opérateurs Mobile Money (T-Money, Moov…) de la page MoneyFusion',
+  },
+  {
+    targetKey: 'moneyfusion_icons_cdn',
+    dstHost: 'img.icons8.com',
+    description: 'Icônes des moyens de paiement de la page MoneyFusion',
+  },
+];
 
 const TARGET_KEY_REGEX = /^[a-zA-Z0-9_\-]+$/;
 const INTERNAL_ROUTEROS_ID_REGEX = /^(\*[0-9a-fA-F]+|\d+)$/;
@@ -1090,6 +1119,18 @@ export class MikrotikWalledGardenService {
             dstHost: 'payin.moneyfusion.net',
             description: 'Page de paiement client MoneyFusion (checkout)',
           });
+        }
+      }
+    }
+
+    // 5. Images de la page de paiement MoneyFusion (drapeaux, logos des opérateurs)
+    const usesMoneyFusion = baseHosts.some(
+      (h) => h.category === 'payment_gateway' && h.dstHost.endsWith('moneyfusion.net')
+    );
+    if (usesMoneyFusion) {
+      for (const asset of MONEYFUSION_CHECKOUT_ASSET_HOSTS) {
+        if (!baseHosts.some((h) => h.dstHost === asset.dstHost)) {
+          baseHosts.push({ category: 'cdn_assets', ...asset });
         }
       }
     }

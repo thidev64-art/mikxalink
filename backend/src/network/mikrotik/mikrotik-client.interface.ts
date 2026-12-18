@@ -383,6 +383,11 @@ export interface IMikrotikClient {
   /** Connecte un appareil au Hotspot avec un ticket existant (/ip hotspot active login). Optionnel. */
   loginHotspotDevice?(input: { username: string; password: string; macAddress: string; ipAddress: string }): Promise<void>;
   listHotspotUsers(): Promise<MikrotikHotspotUser[]>;
+  /**
+   * Un seul compte Hotspot, recherché par son nom côté routeur (sans relire toute la liste). Optionnel.
+   * Retourne null s'il n'existe pas.
+   */
+  findHotspotUserByName?(name: string): Promise<MikrotikHotspotUser | null>;
   createHotspotUser(user: CreateMikrotikHotspotUserInput): Promise<MikrotikHotspotUser>;
   disableHotspotUser(username: string): Promise<void>;
   enableHotspotUser?(username: string): Promise<void>;

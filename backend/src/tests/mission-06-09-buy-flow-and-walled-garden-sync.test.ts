@@ -216,12 +216,13 @@ describe('MISSION 06.09 — Parcours achat en ligne & Walled Garden automatique'
       expect(syncRes.body.data.status).toBe('ready');
       expect(syncRes.body.data.writePerformed).toBe(true);
       expect(syncRes.body.data.rulesUpdatedCount).toBe(2);
-      expect(syncRes.body.data.rulesCreatedCount).toBe(8);
+      expect(syncRes.body.data.rulesCreatedCount).toBe(14);
       expect(syncRes.body.data.readiness.domains.allowed).toContain(
         'tikwifi-backend-staging-v2.fly.dev'
       );
       expect(syncRes.body.data.readiness.domains.allowed).toContain('pay.moneyfusion.net');
       expect(syncRes.body.data.readiness.domains.allowed).toContain('payin.moneyfusion.net');
+      expect(syncRes.body.data.readiness.domains.allowed).toContain('cdnjs.cloudflare.com');
       expect(syncRes.body.data.syncHistory.length).toBeGreaterThanOrEqual(1);
       expect(syncRes.body.data.syncHistory[0].outcome).toBe('synced');
 
