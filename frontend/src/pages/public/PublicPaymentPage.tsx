@@ -289,8 +289,19 @@ export function PublicPaymentPage(): React.JSX.Element {
               className="font-display text-xl font-black text-brand-navy tabular-nums"
               data-testid="payment-amount-xof"
             >
-              {formatPriceXOF(paymentData?.amountXOF ?? session?.amountXOF ?? 0)}
+              {formatPriceXOF(
+                paymentData?.paymentAmountXOF ??
+                  session?.paymentAmountXOF ??
+                  paymentData?.amountXOF ??
+                  session?.amountXOF ??
+                  0
+              )}
             </span>
+            {(session?.walletTopUpXOF ?? 0) > 0 && (
+              <span className="text-[11px] text-emerald-700 font-semibold block" data-testid="payment-topup-note">
+                dont {formatPriceXOF(session?.walletTopUpXOF ?? 0)} sur votre solde
+              </span>
+            )}
           </div>
         </div>
 

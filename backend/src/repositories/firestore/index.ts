@@ -24,3 +24,4 @@ export * from './router-onboarding.repository';
 export * from './transaction-runner';
 export * from './push-subscription.repository';
 export * from './vendor-cash.repository';
+export * from './customer-wallet.repository';

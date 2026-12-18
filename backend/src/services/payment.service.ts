@@ -25,6 +25,8 @@ import {
 import { isValidReturnUrl, buildServerCallbackUrl } from '../utils/url-validator';
 import { OrderFulfillmentService } from './order-fulfillment.service';
 import { NotificationService } from './notification.service';
+import { CustomerWalletService, orderChargeXOF } from './customer-wallet.service';
+import { CustomerWalletEntity } from '../domain/types';
 import { isPaymentTestModeEnabled, isProductionEnvironment } from '../config/env';
 import { SimulatedPaymentGateway } from './gateways/simulated-payment.gateway';
 
@@ -47,6 +49,8 @@ export interface PaymentServiceOptions {
   orderFulfillmentService?: OrderFulfillmentService;
   /** Service de notifications opérationnelles (idempotent, non bloquant) */
   notificationService?: NotificationService;
+  /** Solde client : reçoit la part « recharge » des paiements relevés au minimum MoneyFusion */
+  walletService?: CustomerWalletService;
 }
 
 const DEFAULT_WEBHOOK_MAX_AGE_MS = 5 * 60 * 1000;
@@ -103,6 +107,13 @@ export class PaymentService {
     this.now = options?.now || (() => new Date());
     this.orderFulfillmentService = options?.orderFulfillmentService;
     this.notificationService = options?.notificationService;
+    this.walletService = options?.walletService;
+  }
+
+  private walletService?: CustomerWalletService;
+
+  setWalletService(walletService: CustomerWalletService): void {
+    this.walletService = walletService;
   }
 
   /**
@@ -213,14 +224,15 @@ export class PaymentService {
             checkoutUrl: (existingPayment.metadata?.checkoutUrl as string) || null,
             status: order.status,
             amountXOF: order.amountXOF,
+            paymentAmountXOF: orderChargeXOF(order),
             currency: 'XOF',
             expiresAt: order.expiresAt.toISOString(),
           };
         }
       }
 
-      // 7. Règle absolue de tarification serveur
-      const amountXOF = order.amountXOF;
+      // 7. Règle absolue de tarification serveur (prix relevé au minimum de paiement MoneyFusion)
+      const amountXOF = orderChargeXOF(order);
       const currency = 'XOF';
 
       // 8. Appel de la passerelle de paiement
@@ -307,6 +319,7 @@ export class PaymentService {
         checkoutUrl: gatewayResult.checkoutUrl || null,
         status: order.status,
         amountXOF: order.amountXOF,
+        paymentAmountXOF: amountXOF,
         currency: 'XOF',
         expiresAt: order.expiresAt.toISOString(),
       };
@@ -523,6 +536,11 @@ export class PaymentService {
         const payment: PaymentEntity | null = order.paymentId
           ? await this.paymentRepo.findById(order.paymentId, tx)
           : null;
+        // Solde à créditer : lu ici, avant toute écriture (règle des transactions Firestore)
+        const walletToCredit: CustomerWalletEntity | null =
+          this.walletService && (order.walletTopUpXOF ?? 0) > 0 && verification.status === 'confirmed'
+            ? await this.walletService.readWalletForOrder(order, tx)
+            : null;
 
         // ───── PHASE DÉCISION ─────
         if (eventOwner) {
@@ -561,16 +579,17 @@ export class PaymentService {
           );
         }
 
+        const expectedChargeXOF = orderChargeXOF(order);
         const matchesExpectedAmount =
-          verification.amountXOF === order.amountXOF ||
+          verification.amountXOF === expectedChargeXOF ||
           (typeof verification.grossAmountXOF === 'number' &&
             Number.isInteger(verification.grossAmountXOF) &&
-            verification.grossAmountXOF === order.amountXOF);
+            verification.grossAmountXOF === expectedChargeXOF);
 
         if (!matchesExpectedAmount) {
           rejection = { orderId: order.id, reason: 'amount_mismatch' };
           throw new BadRequestError(
-            `Montant du paiement discordant : attendu ${order.amountXOF} XOF, reçu ${verification.amountXOF} XOF`
+            `Montant du paiement discordant : attendu ${expectedChargeXOF} XOF, reçu ${verification.amountXOF} XOF`
           );
         }
         if (verification.currency !== order.currency) {
@@ -611,7 +630,8 @@ export class PaymentService {
             verification,
             providerName,
             eventKey,
-            clientIp
+            clientIp,
+            walletToCredit
           );
         }
         if (verification.status === 'pending') {
@@ -738,7 +758,8 @@ export class PaymentService {
     verification: WebhookVerificationResult,
     providerName: string,
     eventKey: string,
-    clientIp?: string
+    clientIp?: string,
+    walletToCredit: CustomerWalletEntity | null = null
   ): Promise<WebhookTxOutcome> {
     const confirmedAt = this.now();
     const providerTxnId = verification.providerTransactionId.trim();
@@ -779,10 +800,15 @@ export class PaymentService {
 
     await this.orderRepo.update(
       order.id,
-      { status: 'paid', paidAt: confirmedAt, paymentId },
+      { status: 'paid', paidAt: confirmedAt, paymentId, paidWith: 'gateway' },
       tx,
       order
     );
+
+    // Part « recharge » du paiement minimum versée sur le solde du client, dans la même transaction
+    if (this.walletService && (order.walletTopUpXOF ?? 0) > 0) {
+      await this.walletService.creditTopUpInTransaction(tx, order, walletToCredit, paymentId);
+    }
 
     await this.uniqueLockRepo.writeLock('payment_provider_txn', providerTxnId, order.id, tx);
     await this.uniqueLockRepo.writeLock('payment_webhook_event', eventKey, order.id, tx);
@@ -1069,7 +1095,7 @@ export class PaymentService {
 
       const initResult = await simGateway.initiatePayment({
         orderReference: order.orderReference,
-        amountXOF: order.amountXOF,
+        amountXOF: orderChargeXOF(order),
         currency: order.currency,
         phoneNumber: order.phoneNumber,
         clientIp: clientIp || null,
@@ -1084,7 +1110,7 @@ export class PaymentService {
         paymentReference: initResult.paymentReference,
         provider: 'simulator',
         providerTransactionId: initResult.providerTransactionId,
-        amountXOF: order.amountXOF,
+        amountXOF: orderChargeXOF(order),
         currency: order.currency,
         idempotencyKey: `sim_init_${order.id}_${initResult.providerTransactionId}`,
         status: 'pending',
@@ -1119,7 +1145,7 @@ export class PaymentService {
       orderReference: order.orderReference,
       paymentReference,
       providerTransactionId: providerTxnId,
-      amountXOF: order.amountXOF,
+      amountXOF: orderChargeXOF(order),
       currency: order.currency,
       status: outcome,
       failureReason:

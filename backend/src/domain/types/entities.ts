@@ -434,7 +434,7 @@ export interface SaleEntity extends BaseDomainEntity {
 // -------------------------------------------------------------
 // 10. PAIEMENTS (payments)
 // -------------------------------------------------------------
-export type PaymentProvider = 'moneyfusion' | 'cash' | 'manual_admin' | 'simulator';
+export type PaymentProvider = 'moneyfusion' | 'cash' | 'manual_admin' | 'simulator' | 'wallet';
 export type PaymentStatus = 'pending' | 'confirmed' | 'failed' | 'cancelled' | 'refunded';
 export type PaymentVerifiedBy = 'server_webhook' | 'admin_manual' | 'system';
 export type PaymentPayerType = 'client' | 'vendor' | 'system';

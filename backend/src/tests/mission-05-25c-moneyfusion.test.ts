@@ -404,7 +404,8 @@ describe('MISSION 05.25-C — Intégration MoneyFusion & Cycle complet Achat Pub
     expect(lastInitPayload?.totalPrice).toBe(300);
     expect(lastInitPayload?.article).toEqual([{ 'Pass 24H Illimité': 300 }]);
     expect(lastInitPayload?.personal_Info).toEqual([{ orderReference, paymentReference }]);
-    expect(lastInitPayload?.numeroSend).toBe('+22890112233');
+    // Le numéro saisi « +22890112233 » est enregistré et transmis sous sa forme locale à 8 chiffres
+    expect(lastInitPayload?.numeroSend).toBe('90112233');
     expect(lastInitPayload?.return_url).toBe(
       `https://tikwifi.vercel.app/buy/order/${orderReference}`
     );

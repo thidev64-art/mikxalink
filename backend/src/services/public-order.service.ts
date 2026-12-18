@@ -32,6 +32,11 @@ import {
 import { OrderCryptoUtil } from '../domain/utils/order-crypto.utils';
 import { sanitizeHotspotLoginUrl } from '../utils/url-validator';
 import { OrderFulfillmentService } from './order-fulfillment.service';
+import {
+  computeOnlineCharge,
+  CustomerWalletService,
+  orderChargeXOF,
+} from './customer-wallet.service';
 
 export interface OrderServiceContext {
   clientIp?: string | null;
@@ -56,7 +61,8 @@ export class PublicOrderService {
     private readonly auditLogRepo: IAuditLogRepository,
     private ticketRepo?: ITicketRepository,
     private orderFulfillmentService?: OrderFulfillmentService,
-    private paymentReconciler?: IOrderPaymentReconciler
+    private paymentReconciler?: IOrderPaymentReconciler,
+    private walletService?: CustomerWalletService
   ) {}
 
   /**
@@ -135,6 +141,8 @@ export class PublicOrderService {
         orderSecretToken: restoredToken,
         status: existingOrder.status,
         amountXOF: existingOrder.amountXOF,
+        paymentAmountXOF: orderChargeXOF(existingOrder),
+        walletTopUpXOF: existingOrder.walletTopUpXOF ?? 0,
         currency: 'XOF',
         planName: existingOrder.planSnapshot.planName,
         durationMinutes: existingOrder.planSnapshot.durationMinutes,
@@ -341,6 +349,8 @@ export class PublicOrderService {
 
       // 6. Règle absolue de tarification : lecture exclusive depuis Firestore
       const amountXOF = plan.priceAmountXOF;
+      // Paiement minimum MoneyFusion : sous 200 F, le client paie 200 F et garde la différence en solde
+      const { paymentAmountXOF, walletTopUpXOF } = computeOnlineCharge(amountXOF);
 
       // 7. Constitution du snapshot inaltérable du forfait
       const planSnapshot: PlanSnapshot = {
@@ -393,6 +403,8 @@ export class PublicOrderService {
         routerId: router.id,
         zoneId: targetZoneId,
         amountXOF,
+        paymentAmountXOF,
+        walletTopUpXOF,
         currency: 'XOF',
         status: 'pending_payment',
         expiresAt,
@@ -430,6 +442,8 @@ export class PublicOrderService {
         orderSecretToken,
         status: order.status,
         amountXOF: order.amountXOF,
+        paymentAmountXOF,
+        walletTopUpXOF,
         currency: 'XOF',
         planName: plan.name,
         durationMinutes: plan.durationMinutes,
@@ -445,6 +459,8 @@ export class PublicOrderService {
           orderReference: order.orderReference,
           status: order.status,
           amountXOF: order.amountXOF,
+          paymentAmountXOF,
+          walletTopUpXOF,
           currency: 'XOF',
           planName: plan.name,
           durationMinutes: plan.durationMinutes,
@@ -647,6 +663,13 @@ export class PublicOrderService {
         routerName: router?.name ?? null,
         zoneName: zone?.name ?? null,
       };
+      if (this.walletService) {
+        try {
+          credentialsDto.wallet = await this.walletService.getWalletForDelivery(order);
+        } catch {
+          credentialsDto.wallet = null;
+        }
+      }
       return {
         order,
         ticket,
@@ -686,6 +709,11 @@ export class PublicOrderService {
    * - Vérification cryptographique en temps constant (crypto.timingSafeEqual).
    * - Retourne les identifiants du ticket uniquement lorsque la commande est 'completed' et le ticket 'synced'.
    */
+  /** Solde client : affiché avec le ticket (recharge ou achat par solde). */
+  configureWallet(walletService: CustomerWalletService): void {
+    this.walletService = walletService;
+  }
+
   async getOrderStatus(
     orderReference: string,
     secretToken?: string | null,

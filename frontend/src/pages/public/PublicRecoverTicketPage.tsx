@@ -12,9 +12,9 @@ import {
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { customerPhoneErrorMessage, normalizeCustomerPhone } from '@/utils/customerPhone';
 import { publicBuyService } from '@/services/publicBuyService';
 
-const PHONE_REGEX = /^\+?[0-9]{8,15}$/;
 
 export function PublicRecoverTicketPage(): React.JSX.Element {
   const navigate = useNavigate();
@@ -29,16 +29,16 @@ export function PublicRecoverTicketPage(): React.JSX.Element {
     setError(null);
 
     const cleanRef = orderReference.trim().toUpperCase();
-    const cleanPhone = phoneNumber.replace(/\s+/g, '').trim();
+    const cleanPhone = normalizeCustomerPhone(phoneNumber);
 
     if (cleanRef.length < 3) {
       setError('Veuillez saisir votre référence de commande (ex: CMD-2026-A1B2C3D4).');
       return;
     }
 
-    if (!PHONE_REGEX.test(cleanPhone)) {
+    if (!cleanPhone) {
       setError(
-        'Veuillez saisir le numéro de téléphone utilisé lors de l’achat (8 à 15 chiffres, ex: 90112233 ou +22890112233).'
+        customerPhoneErrorMessage(phoneNumber)
       );
       return;
     }

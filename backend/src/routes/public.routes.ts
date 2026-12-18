@@ -10,6 +10,11 @@ import { getDefaultRouterOnboardingService } from '../services/default-router-on
 import { PublicCatalogService } from '../services/public-catalog.service';
 import { PublicOrderService } from '../services/public-order.service';
 import { PaymentService } from '../services/payment.service';
+import { CustomerWalletService } from '../services/customer-wallet.service';
+import {
+  FirestoreCustomerWalletMovementRepository,
+  FirestoreCustomerWalletRepository,
+} from '../repositories/firestore/customer-wallet.repository';
 import { TicketService } from '../services/ticket.service';
 import { OrderFulfillmentService } from '../services/order-fulfillment.service';
 import { NotificationService } from '../services/notification.service';
@@ -181,6 +186,19 @@ export const defaultPaymentService = new PaymentService(
 
 defaultPublicOrderService.configurePaymentReconciliation(defaultPaymentService);
 
+// Solde client : reste des paiements relevés au minimum MoneyFusion, dépensable sur les tickets suivants
+export const defaultCustomerWalletService = new CustomerWalletService(
+  new FirestoreCustomerWalletRepository(),
+  new FirestoreCustomerWalletMovementRepository(),
+  defaultOrderRepo,
+  defaultPaymentRepo,
+  defaultAuditLogRepo,
+  defaultTransactionRunner
+);
+defaultCustomerWalletService.setOrderFulfillmentService(defaultOrderFulfillmentService);
+defaultPaymentService.setWalletService(defaultCustomerWalletService);
+defaultPublicOrderService.configureWallet(defaultCustomerWalletService);
+
 export const createPublicRouter = (
   customService?: PublicCatalogService,
   customPlanRepo?: IPlanRepository,
@@ -199,7 +217,8 @@ export const createPublicRouter = (
   customSaleRepo?: ISaleRepository,
   customMikrotikFactory?: IMikrotikClientFactory,
   customFulfillmentService?: OrderFulfillmentService,
-  customOnboardingService?: RouterOnboardingService
+  customOnboardingService?: RouterOnboardingService,
+  customWalletService?: CustomerWalletService
 ): Router => {
   const router = Router();
 
@@ -293,6 +312,14 @@ export const createPublicRouter = (
         )
       : defaultPaymentService);
   orderService.configurePaymentReconciliation(paymentService);
+  // Solde client : celui fourni, ou celui de production quand le routeur utilise les services par défaut
+  const walletService =
+    customWalletService ||
+    (orderService === defaultPublicOrderService ? defaultCustomerWalletService : undefined);
+  if (customWalletService) {
+    paymentService.setWalletService(customWalletService);
+    orderService.configureWallet(customWalletService);
+  }
   const paymentController = new PaymentController(paymentService);
   const onboardingController = new RouterOnboardingController(
     customOnboardingService || getDefaultRouterOnboardingService()
@@ -423,6 +450,40 @@ export const createPublicRouter = (
       params: orderReferenceParamSchema,
     }),
     orderController.getOrderTicket
+  );
+
+  // POST /api/v1/public/orders/:reference/pay-with-balance (Achat payé avec le solde du client)
+  // Le code solde est limité à 5 essais par solde ; cette limite par IP freine en plus le balayage.
+  const walletPayLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 30 });
+  router.post(
+    '/orders/:reference/pay-with-balance',
+    walletPayLimiter,
+    validateRequest({
+      params: orderReferenceParamSchema,
+      body: z.object({ pin: z.string().trim().regex(/^[0-9]{4}$/, 'Le code solde a 4 chiffres') }),
+    }),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!walletService) {
+          return res.status(503).json({
+            success: false,
+            error: { code: 'SERVICE_UNAVAILABLE', message: "Le paiement par solde n'est pas disponible" },
+          });
+        }
+        const data = await walletService.payOrderWithBalance(
+          String(req.params.reference).toUpperCase(),
+          req.headers['x-order-token'] as string,
+          req.body.pin,
+          {
+            clientIp: (req.headers['x-forwarded-for'] as string) || req.ip || null,
+            userAgent: (req.headers['user-agent'] as string) || null,
+          }
+        );
+        return res.status(200).json({ success: true, data });
+      } catch (err) {
+        return next(err);
+      }
+    }
   );
 
   // 3. Moteur de Paiement Public (Mission 05.13-C2)

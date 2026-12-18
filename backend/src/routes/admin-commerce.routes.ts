@@ -1,3 +1,9 @@
+import { CustomerWalletService } from '../services/customer-wallet.service';
+import {
+  FirestoreCustomerWalletMovementRepository,
+  FirestoreCustomerWalletRepository,
+} from '../repositories/firestore/customer-wallet.repository';
+import { FirestoreTransactionRunner } from '../repositories/firestore/transaction-runner';
 import { Router } from 'express';
 import { z } from 'zod';
 import { AdminCommerceController } from '../controllers/admin-commerce.controller';
@@ -52,6 +58,20 @@ export const createAdminCommerceRouter = (
       undefined,
       new NotificationService(new FirestoreNotificationRepository())
     );
+
+  if (!customService) {
+    // Lecture des soldes clients (aucune écriture depuis l'administration)
+    service.setWalletService(
+      new CustomerWalletService(
+        new FirestoreCustomerWalletRepository(),
+        new FirestoreCustomerWalletMovementRepository(),
+        new FirestoreOrderRepository(),
+        new FirestorePaymentRepository(),
+        new FirestoreAuditLogRepository(),
+        new FirestoreTransactionRunner()
+      )
+    );
+  }
 
   const controller = new AdminCommerceController(service);
 

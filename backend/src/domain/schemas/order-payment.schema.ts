@@ -36,6 +36,8 @@ export interface InitiateOrderPaymentResponseDto {
   checkoutUrl: string | null;
   status: string;
   amountXOF: number;
+  /** Montant demandé chez MoneyFusion (prix relevé au minimum de paiement). */
+  paymentAmountXOF?: number;
   currency: 'XOF';
   expiresAt: string;
 }

@@ -1055,3 +1055,19 @@ export class InMemoryVendorCashRepository
       .map((r) => ({ ...r }));
   }
 }
+
+export class InMemoryCustomerWalletRepository extends InMemoryBaseRepository<
+  import('../../domain/types').CustomerWalletEntity
+> {}
+
+export class InMemoryCustomerWalletMovementRepository extends InMemoryBaseRepository<
+  import('../../domain/types').CustomerWalletMovementEntity
+> {
+  async findByWalletId(walletId: string, limit = 50) {
+    return Array.from(this.items.values())
+      .filter((m) => m.walletId === walletId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, limit)
+      .map((m) => ({ ...m }));
+  }
+}

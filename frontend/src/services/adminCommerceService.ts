@@ -124,6 +124,8 @@ export interface AdminCustomerItem {
   firstActivityAt: string;
   zonesUsed: string[];
   plansUsed: string[];
+  /** Solde du client (reste des paiements relevés au minimum de 200 F). */
+  walletBalanceXOF?: number;
 }
 
 export interface AdminCustomersResponse {

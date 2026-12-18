@@ -20,7 +20,17 @@ export interface PublicOrderEntity extends BaseDomainEntity {
   planSnapshot: PlanSnapshot;
   routerId: string;
   zoneId: string;
+  /** Prix du forfait : montant de la vente. */
   amountXOF: number;
+  /**
+   * Montant demandé au client chez MoneyFusion : le prix, relevé au minimum de paiement (200 F) si besoin.
+   * Absent sur les commandes antérieures au solde client (= amountXOF).
+   */
+  paymentAmountXOF?: number;
+  /** Part du paiement versée sur le solde du client (paymentAmountXOF − amountXOF). */
+  walletTopUpXOF?: number;
+  /** Moyen de paiement effectif : MoneyFusion (« gateway ») ou solde du client (« wallet »). */
+  paidWith?: 'gateway' | 'wallet';
   currency: Currency;
   status: PublicOrderStatus;
   expiresAt: Date; // TTL fixé à 15 minutes après création

@@ -23,11 +23,14 @@ import {
   Ticket,
   MapPin,
   ReceiptText,
+  Wallet,
 } from 'lucide-react';
+import { rememberWalletPin } from '@/utils/walletPin';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Input } from '@/components/ui/Input';
+import { customerPhoneErrorMessage, normalizeCustomerPhone } from '@/utils/customerPhone';
 import {
   publicBuyService,
   PublicOrderStatusDto,
@@ -293,10 +296,10 @@ export function PublicOrderStatusPage(): React.JSX.Element {
   const handlePhoneRecoverySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orderReference) return;
-    const cleanPhone = recoveryPhone.replace(/\s+/g, '').trim();
-    if (!/^\+?[0-9]{8,15}$/.test(cleanPhone)) {
+    const cleanPhone = normalizeCustomerPhone(recoveryPhone);
+    if (!cleanPhone) {
       setPhoneRecoveryError(
-        'Saisissez le numéro de téléphone utilisé lors du paiement (8 à 15 chiffres).'
+        customerPhoneErrorMessage(recoveryPhone)
       );
       return;
     }
@@ -346,6 +349,15 @@ export function PublicOrderStatusPage(): React.JSX.Element {
   const isVoucherMode = deliveredTicket
     ? resolveDeliveredVoucherMode(deliveredTicket) === 'vc'
     : true;
+
+  // Code solde reçu avec une recharge : gardé sur ce téléphone pour pré-remplir le prochain achat
+  const deliveredWalletPin = deliveredTicket?.wallet?.pin ?? null;
+  useEffect(() => {
+    if (!deliveredWalletPin) return;
+    const phone = publicBuyService.getOrderSession(orderReference)?.phoneNumber;
+    const phoneKey = phone ? normalizeCustomerPhone(phone) : null;
+    if (phoneKey) rememberWalletPin(phoneKey, deliveredWalletPin);
+  }, [deliveredWalletPin, orderReference]);
 
   const handleDownloadReceipt = async () => {
     if (!deliveredTicket || !statusData) return;
@@ -945,6 +957,44 @@ export function PublicOrderStatusPage(): React.JSX.Element {
               </div>
             </div>
           </div>
+
+          {/* Solde du client : recharge (reste du paiement minimum) ou achat payé avec le solde */}
+          {deliveredTicket.wallet && (
+            <div
+              data-testid="delivered-wallet"
+              className="p-4 rounded-[20px] bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2"
+            >
+              <div className="flex items-center gap-1.5 font-bold text-sm">
+                <Wallet className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  Votre solde : {formatPriceXOF(deliveredTicket.wallet.balanceXOF)}
+                </span>
+              </div>
+              {deliveredTicket.wallet.creditedXOF > 0 && (
+                <p>
+                  {formatPriceXOF(deliveredTicket.wallet.creditedXOF)} de votre paiement ont été gardés
+                  pour votre prochain ticket. Au prochain achat, choisissez{' '}
+                  <strong>« Payer avec mon solde »</strong> : pas besoin de repayer.
+                </p>
+              )}
+              {deliveredTicket.wallet.debitedXOF > 0 && (
+                <p>
+                  Ce ticket a été payé avec votre solde ({formatPriceXOF(deliveredTicket.wallet.debitedXOF)}).
+                </p>
+              )}
+              {deliveredTicket.wallet.pin && (
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white border border-emerald-200">
+                  <span className="font-semibold">Votre code solde (gardez-le) :</span>
+                  <strong
+                    className="font-mono text-lg tracking-[0.3em] text-emerald-800"
+                    data-testid="delivered-wallet-pin"
+                  >
+                    {deliveredTicket.wallet.pin}
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Instructions d'accès Hotspot lorsque l'URL de connexion auto n'est pas disponible */}
           {!deliveredTicket.hotspotLoginForm?.actionUrl && (

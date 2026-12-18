@@ -206,3 +206,13 @@ export interface IPushSubscriptionRepository {
   markSuccess(id: string, at: Date): Promise<void>;
   findAll(limit: number): Promise<import('../../domain/types').PushSubscriptionEntity[]>;
 }
+
+/** Soldes des clients (identifiant du document = numéro normalisé). */
+export interface ICustomerWalletRepository
+  extends IBaseRepository<import('../../domain/types').CustomerWalletEntity> {}
+
+/** Journal des mouvements de solde des clients. */
+export interface ICustomerWalletMovementRepository
+  extends IBaseRepository<import('../../domain/types').CustomerWalletMovementEntity> {
+  findByWalletId(walletId: string, limit?: number): Promise<import('../../domain/types').CustomerWalletMovementEntity[]>;
+}

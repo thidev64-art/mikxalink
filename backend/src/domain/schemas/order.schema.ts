@@ -1,6 +1,20 @@
 import { z } from 'zod';
 import { PublicOrderStatus } from '../types';
 import { sanitizeHotspotLoginUrl } from '../../utils/url-validator';
+import { CUSTOMER_PHONE_ERROR_MESSAGE, normalizeCustomerPhone } from '../utils/phone.utils';
+
+/** Numéro du client ramené à sa forme canonique (8 chiffres au Togo), refusé s'il est invalide. */
+const customerPhoneField = (requiredMessage: string) =>
+  z
+    .string({ required_error: requiredMessage })
+    .transform((val, ctx) => {
+      const normalized = normalizeCustomerPhone(val);
+      if (!normalized) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: CUSTOMER_PHONE_ERROR_MESSAGE });
+        return z.NEVER;
+      }
+      return normalized;
+    });
 
 /**
  * Schéma de validation pour la création d'une commande publique de forfait Wi-Fi (visiteur non authentifié).
@@ -26,13 +40,7 @@ export const createPublicOrderSchema = z
       .min(1, 'L\'identifiant de la zone ne peut pas être vide')
       .max(64, 'L\'identifiant de la zone est trop long')
       .optional(),
-    phoneNumber: z
-      .string({ required_error: 'Le numéro de téléphone du client est requis' })
-      .trim()
-      .regex(
-        /^\+?[0-9]{8,15}$/,
-        'Le numéro de téléphone doit comporter entre 8 et 15 chiffres (ex: +22997000000 ou 0102030405)'
-      ),
+    phoneNumber: customerPhoneField('Le numéro de téléphone du client est requis'),
     idempotencyKey: z
       .string({ required_error: 'La clé d\'idempotence (idempotencyKey) est requise' })
       .trim()
@@ -79,13 +87,7 @@ export const recoverPublicOrderSchema = z
       .min(3, 'La référence de commande est invalide')
       .max(64, 'La référence de commande est trop longue')
       .transform((val) => val.toUpperCase()),
-    phoneNumber: z
-      .string({ required_error: 'Le numéro de téléphone utilisé lors de la commande est requis' })
-      .transform((val) => val.replace(/\s+/g, '').trim())
-      .refine((val) => /^\+?[0-9]{8,15}$/.test(val), {
-        message:
-          'Le numéro de téléphone doit comporter entre 8 et 15 chiffres (ex: +22890112233 ou 90112233)',
-      }),
+    phoneNumber: customerPhoneField('Le numéro de téléphone utilisé lors de la commande est requis'),
   })
   .strict();
 
@@ -101,7 +103,12 @@ export interface PublicOrderCreatedDto {
   orderReference: string;
   orderSecretToken: string;
   status: PublicOrderStatus;
+  /** Prix du forfait. */
   amountXOF: number;
+  /** Montant à payer chez MoneyFusion (prix relevé au minimum de paiement). */
+  paymentAmountXOF?: number;
+  /** Part du paiement versée sur le solde du client. */
+  walletTopUpXOF?: number;
   currency: 'XOF';
   planName: string;
   durationMinutes: number;
@@ -157,6 +164,13 @@ export interface PublicDeliveredTicketCredentialsDto {
   completedAt?: string | null;
   routerName?: string | null;
   zoneName?: string | null;
+  /** Solde du client touché par cette commande (recharge ou paiement par solde). */
+  wallet?: {
+    balanceXOF: number;
+    creditedXOF: number;
+    debitedXOF: number;
+    pin: string | null;
+  } | null;
 }
 
 /**

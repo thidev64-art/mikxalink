@@ -97,7 +97,20 @@ export interface PublicDeliveredTicketCredentialsDto {
   completedAt?: string | null;
   routerName?: string | null;
   zoneName?: string | null;
+  /** Solde du client touché par cette commande (recharge ou achat payé avec le solde). */
+  wallet?: PublicOrderWalletDto | null;
 }
+
+export interface PublicOrderWalletDto {
+  balanceXOF: number;
+  creditedXOF: number;
+  debitedXOF: number;
+  /** Code solde (seulement sur une commande qui a rechargé le solde). */
+  pin: string | null;
+}
+
+/** Minimum accepté par MoneyFusion : sous ce montant, la différence va sur le solde du client. */
+export const ONLINE_MIN_PAYMENT_XOF = 200;
 
 export interface CreatePublicOrderInput {
   planId: string;
@@ -113,6 +126,10 @@ export interface PublicOrderCreatedDto {
   orderSecretToken: string;
   status: PublicOrderStatus;
   amountXOF: number;
+  /** Montant à payer chez MoneyFusion (prix relevé au minimum de paiement). */
+  paymentAmountXOF?: number;
+  /** Part du paiement versée sur le solde du client. */
+  walletTopUpXOF?: number;
   currency: 'XOF';
   planName: string;
   durationMinutes: number;
@@ -128,6 +145,7 @@ export interface InitiateOrderPaymentResponseDto {
   checkoutUrl: string | null;
   status: string;
   amountXOF: number;
+  paymentAmountXOF?: number;
   currency: 'XOF';
   expiresAt: string;
 }
@@ -176,6 +194,8 @@ export interface EphemeralOrderSession {
   planId: string;
   planName: string;
   amountXOF: number;
+  paymentAmountXOF?: number;
+  walletTopUpXOF?: number;
   durationMinutes: number;
   phoneNumber: string;
   expiresAt: string;
@@ -695,6 +715,8 @@ export const publicBuyService = {
       planId: input.planId,
       planName: created.planName,
       amountXOF: created.amountXOF,
+      paymentAmountXOF: created.paymentAmountXOF,
+      walletTopUpXOF: created.walletTopUpXOF,
       durationMinutes: created.durationMinutes,
       phoneNumber: input.phoneNumber.trim(),
       expiresAt: created.expiresAt,
@@ -787,6 +809,25 @@ export const publicBuyService = {
     } catch {
       return { enabled: false };
     }
+  },
+
+  /**
+   * POST /api/v1/public/orders/:reference/pay-with-balance
+   * Paie la commande avec le solde du client (code solde à 4 chiffres), sans passer par MoneyFusion.
+   */
+  async payWithBalance(
+    orderReference: string,
+    secretToken: string,
+    pin: string
+  ): Promise<{ orderReference: string; balanceXOF: number }> {
+    return publicRequest<{ orderReference: string; balanceXOF: number }>(
+      `/public/orders/${encodeURIComponent(orderReference)}/pay-with-balance`,
+      {
+        method: 'POST',
+        headers: { 'X-Order-Token': secretToken },
+        body: JSON.stringify({ pin }),
+      }
+    );
   },
 
   /**

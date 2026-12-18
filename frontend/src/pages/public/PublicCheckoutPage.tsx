@@ -12,10 +12,14 @@ import {
   RefreshCw,
   CheckCircle2,
   FlaskConical,
+  Wallet,
+  KeyRound,
 } from 'lucide-react';
+import { recallWalletPin, rememberWalletPin } from '@/utils/walletPin';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { customerPhoneErrorMessage, normalizeCustomerPhone } from '@/utils/customerPhone';
 import { Badge } from '@/components/ui/Badge';
 import {
   publicBuyService,
@@ -25,9 +29,9 @@ import {
   formatDataLimit,
   formatPriceXOF,
   generateIdempotencyKey,
+  ONLINE_MIN_PAYMENT_XOF,
 } from '@/services/publicBuyService';
 
-const PHONE_REGEX = /^\+?[0-9]{8,15}$/;
 
 export function PublicCheckoutPage(): React.JSX.Element {
   const navigate = useNavigate();
@@ -49,6 +53,11 @@ export function PublicCheckoutPage(): React.JSX.Element {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [testingPayment, setTestingPayment] = useState<boolean>(false);
   const [testModeEnabled, setTestModeEnabled] = useState<boolean>(false);
+  // Paiement avec le solde du client (reste des paiements relevés au minimum de 200 F)
+  const [showBalancePay, setShowBalancePay] = useState<boolean>(false);
+  const [walletPin, setWalletPin] = useState<string>('');
+  const [walletPinError, setWalletPinError] = useState<string | null>(null);
+  const [payingWithBalance, setPayingWithBalance] = useState<boolean>(false);
 
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey('idem_order'));
 
@@ -141,11 +150,9 @@ export function PublicCheckoutPage(): React.JSX.Element {
       return null;
     }
 
-    const normalizedPhone = phoneNumber.replace(/\s+/g, '').trim();
-    if (!PHONE_REGEX.test(normalizedPhone)) {
-      setPhoneError(
-        'Veuillez saisir un numéro de téléphone valide (8 à 15 chiffres, ex: +22890112233 ou 90112233).'
-      );
+    const normalizedPhone = normalizeCustomerPhone(phoneNumber);
+    if (!normalizedPhone) {
+      setPhoneError(customerPhoneErrorMessage(phoneNumber));
       return null;
     }
 
@@ -178,6 +185,42 @@ export function PublicCheckoutPage(): React.JSX.Element {
       idempotencyKeyRef.current = generateIdempotencyKey('idem_order');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleToggleBalancePay = () => {
+    const next = !showBalancePay;
+    setShowBalancePay(next);
+    setWalletPinError(null);
+    if (next && !walletPin) {
+      const phoneKey = normalizeCustomerPhone(phoneNumber);
+      if (phoneKey) setWalletPin(recallWalletPin(phoneKey));
+    }
+  };
+
+  const handlePayWithBalance = async () => {
+    setSubmitError(null);
+    const pin = walletPin.trim();
+    if (!/^[0-9]{4}$/.test(pin)) {
+      setWalletPinError('Le code solde a 4 chiffres : il est écrit sur le reçu de votre recharge.');
+      return;
+    }
+    setWalletPinError(null);
+    setPayingWithBalance(true);
+    try {
+      const created = await validateAndCreateOrder();
+      if (!created) return;
+      await publicBuyService.payWithBalance(created.orderReference, created.orderSecretToken, pin);
+      const phoneKey = normalizeCustomerPhone(phoneNumber);
+      if (phoneKey) rememberWalletPin(phoneKey, pin);
+      navigate(`/buy/order/${encodeURIComponent(created.orderReference)}`);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Impossible de payer avec votre solde pour le moment.';
+      setSubmitError(msg);
+      idempotencyKeyRef.current = generateIdempotencyKey('idem_order');
+    } finally {
+      setPayingWithBalance(false);
     }
   };
 
@@ -253,6 +296,9 @@ export function PublicCheckoutPage(): React.JSX.Element {
   }
 
   const dataCap = formatDataLimit(plan.dataLimitBytes);
+  const chargeXOF = Math.max(plan.priceAmountXOF, ONLINE_MIN_PAYMENT_XOF);
+  const topUpXOF = chargeXOF - plan.priceAmountXOF;
+  const busy = submitting || testingPayment || payingWithBalance;
 
   return (
     <div className="space-y-5" data-testid="checkout-page">
@@ -375,11 +421,12 @@ export function PublicCheckoutPage(): React.JSX.Element {
             type="tel"
             inputMode="tel"
             autoComplete="tel"
-            placeholder="Ex: +22890112233 ou 90112233"
+            placeholder="Ex : 90 11 22 33"
+            maxLength={20}
             value={phoneNumber}
             onChange={handlePhoneChange}
             error={phoneError || undefined}
-            helperText="Utilisé uniquement pour associer votre paiement et votre commande."
+            helperText="Les 8 chiffres de votre numéro T-Money ou Moov, sans le montant."
             leftIcon={<Phone className="w-4 h-4" />}
             required
             disabled={submitting}
@@ -397,6 +444,21 @@ export function PublicCheckoutPage(): React.JSX.Element {
             </div>
           )}
 
+          {topUpXOF > 0 && (
+            <div
+              data-testid="checkout-topup-info"
+              className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900"
+            >
+              <Wallet className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                Le paiement Mobile Money commence à <strong>{formatPriceXOF(ONLINE_MIN_PAYMENT_XOF)}</strong>.
+                Vous payez {formatPriceXOF(chargeXOF)} : vous recevez ce ticket tout de suite, et les{' '}
+                <strong>{formatPriceXOF(topUpXOF)} restants</strong> sont gardés sur votre solde pour
+                votre prochain ticket, sans repayer.
+              </span>
+            </div>
+          )}
+
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-2.5 text-xs text-slate-600">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
             <span>
@@ -411,13 +473,62 @@ export function PublicCheckoutPage(): React.JSX.Element {
               variant="primary"
               size="lg"
               isLoading={submitting}
-              disabled={testingPayment}
+              disabled={busy && !submitting}
               rightIcon={<ArrowRight className="w-4 h-4" />}
               data-testid="checkout-submit-btn"
               className="w-full rounded-full font-bold"
             >
-              Payer {formatPriceXOF(plan.priceAmountXOF)}
+              Payer {formatPriceXOF(chargeXOF)}
+              {topUpXOF > 0 ? ` (dont ${formatPriceXOF(topUpXOF)} de solde)` : ''}
             </Button>
+
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60">
+              <button
+                type="button"
+                onClick={handleToggleBalancePay}
+                disabled={busy}
+                data-testid="checkout-balance-toggle"
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-emerald-800 cursor-pointer"
+              >
+                <Wallet className="w-4 h-4" />
+                J&apos;ai un solde : payer avec mon solde
+              </button>
+              {showBalancePay && (
+                <div className="px-4 pb-4 space-y-3" data-testid="checkout-balance-panel">
+                  <Input
+                    id="wallet-pin"
+                    label="Votre code solde (4 chiffres)"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="••••"
+                    maxLength={4}
+                    value={walletPin}
+                    onChange={(e) => {
+                      setWalletPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                      if (walletPinError) setWalletPinError(null);
+                    }}
+                    error={walletPinError || undefined}
+                    helperText="Écrit sur le reçu de votre recharge. Oublié ? Demandez-le au vendeur."
+                    leftIcon={<KeyRound className="w-4 h-4" />}
+                    disabled={busy}
+                    data-testid="checkout-wallet-pin"
+                  />
+                  <Button
+                    type="button"
+                    variant="black"
+                    size="md"
+                    isLoading={payingWithBalance}
+                    disabled={busy && !payingWithBalance}
+                    onClick={handlePayWithBalance}
+                    data-testid="checkout-balance-pay-btn"
+                    className="w-full rounded-full font-bold"
+                  >
+                    Payer {formatPriceXOF(plan.priceAmountXOF)} avec mon solde
+                  </Button>
+                </div>
+              )}
+            </div>
 
             {testModeEnabled && (
               <Button

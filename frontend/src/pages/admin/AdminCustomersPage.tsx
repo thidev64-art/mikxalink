@@ -185,6 +185,11 @@ export function AdminCustomersPage(): React.JSX.Element {
                     </td>
                     <td className="px-4 py-3 text-right font-extrabold text-slate-900">
                       {formatXOF(c.totalSpentXOF)}
+                      {(c.walletBalanceXOF ?? 0) > 0 && (
+                        <span className="block text-[11px] font-semibold text-emerald-700">
+                          solde {formatXOF(c.walletBalanceXOF)}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right text-slate-500">
                       {formatDate(c.lastActivityAt)}
@@ -235,6 +240,38 @@ export function AdminCustomersPage(): React.JSX.Element {
                 </strong>
               </div>
             </div>
+
+            {selectedHistory.wallet && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-emerald-900">
+                    Solde : {formatXOF(selectedHistory.wallet.balanceXOF)}
+                    {selectedHistory.wallet.locked && (
+                      <span className="ml-2 text-rose-700">(bloqué : trop de codes faux)</span>
+                    )}
+                  </span>
+                  <span className="text-emerald-900">
+                    Code solde :{' '}
+                    <strong className="font-mono text-sm tracking-widest">
+                      {selectedHistory.wallet.pin ?? '—'}
+                    </strong>
+                  </span>
+                </div>
+                <div className="space-y-1 max-h-32 overflow-y-auto">
+                  {(selectedHistory.wallet.movements || []).map((m: any, i: number) => (
+                    <div key={i} className="flex items-center justify-between text-[11px] text-emerald-900">
+                      <span>
+                        {formatDate(m.createdAt)} — {m.description}
+                      </span>
+                      <strong className={m.type === 'credit' ? 'text-emerald-700' : 'text-rose-700'}>
+                        {m.type === 'credit' ? '+' : '−'}
+                        {formatXOF(m.amountXOF)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2">
               <h3 className="font-bold text-slate-800 flex items-center gap-1.5">

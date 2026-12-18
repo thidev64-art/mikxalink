@@ -38,6 +38,8 @@ import { sharedReadCache, resolveReadCacheTtlMs } from '../domain/utils/memory-t
 const COMMERCE_READ_CACHE_TTL_MS = 30_000;
 import { redactSensitiveText } from '../domain/utils/security.utils';
 import { NotificationService } from './notification.service';
+import { customerPhoneKey } from '../domain/utils/phone.utils';
+import { CustomerWalletService, orderChargeXOF } from './customer-wallet.service';
 
 export type TransactionAnomalyCode =
   | 'paid_without_ticket'
@@ -230,13 +232,9 @@ function toMs(date?: Date | string | null): number {
   return Number.isNaN(d.getTime()) ? 0 : d.getTime();
 }
 
+/** Un même client sous « +22899405087 », « 99405087 » ou « 99405087200 » (numéro + prix) = une clé. */
 function normalizePhoneKey(raw?: string | null): string {
-  if (!raw) return '';
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length >= 8) {
-    return digits.slice(-8);
-  }
-  return digits;
+  return customerPhoneKey(raw);
 }
 
 function sanitizeOrderForAdmin(order: PublicOrderEntity) {
@@ -249,6 +247,9 @@ function sanitizeOrderForAdmin(order: PublicOrderEntity) {
     routerId: order.routerId,
     zoneId: order.zoneId,
     amountXOF: order.amountXOF,
+    paymentAmountXOF: orderChargeXOF(order),
+    walletTopUpXOF: order.walletTopUpXOF ?? 0,
+    paidWith: order.paidWith ?? null,
     currency: order.currency,
     status: order.status,
     paymentId: order.paymentId ?? null,
@@ -303,6 +304,13 @@ export class AdminCommerceService {
     private readonly masterKeyHexOverride?: string,
     private readonly notificationService?: NotificationService
   ) {}
+
+  private walletService?: CustomerWalletService;
+
+  /** Solde des clients (achats en ligne sous le minimum de paiement). */
+  setWalletService(walletService: CustomerWalletService): void {
+    this.walletService = walletService;
+  }
 
   private requireAdmin(context: ExecutionContext): void {
     if (!context || (context.actorRole !== 'super_admin' && context.actorRole !== 'admin')) {
@@ -707,9 +715,9 @@ export class AdminCommerceService {
         });
       }
 
-      if (payment && order && payment.amountXOF !== order.amountXOF) {
+      if (payment && order && payment.amountXOF !== orderChargeXOF(order)) {
         // Tolère le cas où MoneyFusion a stocké le net après frais uniquement si paiement confirmé validé
-        const diff = Math.abs(payment.amountXOF - order.amountXOF);
+        const diff = Math.abs(payment.amountXOF - orderChargeXOF(order));
         if (diff > 0 && payment.status !== 'confirmed') {
           anomalies.push({
             code: 'amount_mismatch',
@@ -1015,6 +1023,9 @@ export class AdminCommerceService {
         ])
     );
     const zoneMap = new Map(zones.map((z) => [z.id, z.name]));
+    const walletBalances: Map<string, number> = this.walletService
+      ? await this.walletService.listBalances().catch(() => new Map<string, number>())
+      : new Map<string, number>();
 
     interface Acc {
       phoneNumber: string;
@@ -1040,7 +1051,8 @@ export class AdminCommerceService {
       let acc = byPhone.get(key);
       if (!acc) {
         acc = {
-          phoneNumber: rawPhone.trim(),
+          // Affiché sous sa forme propre (8 chiffres) plutôt que tel que le client l'a tapé
+          phoneNumber: key || rawPhone.trim(),
           normalizedKey: key,
           ordersCount: 0,
           paidOrdersCount: 0,
@@ -1057,9 +1069,6 @@ export class AdminCommerceService {
         };
         byPhone.set(key, acc);
       } else {
-        if (rawPhone.trim().length > acc.phoneNumber.length) {
-          acc.phoneNumber = rawPhone.trim();
-        }
         if (tsMs > acc.lastActivityMs) acc.lastActivityMs = tsMs;
         if (tsMs > 0 && (acc.firstActivityMs === 0 || tsMs < acc.firstActivityMs)) {
           acc.firstActivityMs = tsMs;
@@ -1122,6 +1131,7 @@ export class AdminCommerceService {
         firstActivityAt: new Date(acc.firstActivityMs || Date.now()).toISOString(),
         zonesUsed: Array.from(acc.zones),
         plansUsed: Array.from(acc.plans),
+        walletBalanceXOF: walletBalances.get(acc.normalizedKey) ?? 0,
       }));
 
     const page = Math.max(1, Number(query.page) || 1);
@@ -1195,9 +1205,13 @@ export class AdminCommerceService {
 
     const routerMap = new Map(routers.map((r) => [r.id, r.name]));
     const zoneMap = new Map(zones.map((z) => [z.id, z.name]));
+    const wallet = this.walletService
+      ? await this.walletService.getWalletForAdmin(key).catch(() => null)
+      : null;
 
     return {
       phoneNumber: matchedOrders[0]?.phoneNumber || matchedSales[0]?.buyerPhone || phoneParam,
+      wallet,
       totals: {
         ordersCount: matchedOrders.length,
         paidOrdersCount: matchedOrders.filter(
