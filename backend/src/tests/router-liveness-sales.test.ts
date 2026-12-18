@@ -174,6 +174,10 @@ describe('Offres en ligne masquées quand le routeur est injoignable', () => {
     await sync.syncAllActiveRouters({ force: true, now: new Date('2026-12-11T10:20:00Z') });
     expect((await routerRepo.findById('RTR-PANNE'))?.status).toBe('online');
     expect(await names()).toEqual(['Pass ok', 'Pass panne', 'Pass zone A']);
+    // L'administrateur est prévenu du retour, pas seulement de la panne
+    const back = (await notifRepo.findAll(50)).filter((n: any) => n.type === 'router_restored');
+    expect(back).toHaveLength(1);
+    expect(back[0].title).toContain('RTR-PANNE');
   });
 
   it("3. Ne remet jamais en vente un routeur dont l'installation n'est pas terminée", async () => {
@@ -209,6 +213,34 @@ describe('Offres en ligne masquées quand le routeur est injoignable', () => {
     );
     await sync.syncAllActiveRouters({ force: true });
     expect((await routerRepo.findById('RTR-NEUF'))?.status).toBe('offline');
+  });
+
+  it('5. Après une longue panne (coupure de courant), le retour est remarqué en 2 minutes au plus', async () => {
+    const routerRepo = new InMemoryRouterRepository();
+    const factory = new InMemoryMikrotikClientFactory();
+    const creds = RouterCryptoUtil.encryptCredentials({ username: 'api', password: 'x' }, KEY);
+    await routerRepo.create(
+      { name: 'GJPB', ipAddress: '10.200.1.20', apiPort: 8728, rosVersion: 'v6', status: 'online', lastSeenAt: null, zoneIds: [],
+        credentialsEncrypted: creds, connectionMode: 'mtls-relay', onboardingStatus: 'operational', macAddress: null } as any,
+      'RTR-COUPURE'
+    );
+    const sim = factory.getOrCreateSimulator('RTR-COUPURE', 'v6');
+    const sync = new MikrotikTicketUsageSyncService(routerRepo, new InMemoryTicketRepository(), new InMemoryTicketBatchRepository(), {} as any, factory, new InMemoryWifiZoneRepository(), KEY);
+    const t0 = new Date('2026-12-13T22:00:00Z').getTime();
+    const cycle = (min: number) => sync.syncAllActiveRouters({ now: new Date(t0 + min * 60_000), minIntervalMs: 110_000 });
+
+    // Courant coupé pendant 1 h : un passage du planificateur toutes les 2 minutes, sans forcer
+    sim.setFailureMode('timeout');
+    for (let m = 0; m <= 60; m += 2) await cycle(m);
+    expect(routerLiveness.isKnownOffline('RTR-COUPURE')).toBe(true);
+    expect((await routerRepo.findById('RTR-COUPURE'))?.status).toBe('offline');
+
+    // Le courant revient à 61 min : au plus tard au passage suivant (2 min), le routeur est de nouveau vendable
+    sim.setFailureMode('none');
+    await cycle(62);
+    await cycle(64);
+    expect(routerLiveness.isKnownOffline('RTR-COUPURE')).toBe(false);
+    expect((await routerRepo.findById('RTR-COUPURE'))?.status).toBe('online');
   });
 
   it('4. Routeur lent (GJPB, 733 comptes) : une lecture complète trop longue ne le déclare jamais hors ligne', async () => {

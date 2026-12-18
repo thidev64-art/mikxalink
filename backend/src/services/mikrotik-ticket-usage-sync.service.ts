@@ -62,8 +62,13 @@ export interface SyncRouterUsageOptions {
 
 const ACTIVE_ONLY_STATUSES: TicketStatus[] = ['active'];
 const FLEET_CANDIDATE_LIMIT = 500;
-const UNREACHABLE_BASE_BACKOFF_MS = 3 * 60 * 1000; // 3 min
-const UNREACHABLE_MAX_BACKOFF_MS = 30 * 60 * 1000; // 30 min
+/**
+ * Pause avant de réessayer un routeur injoignable. Courte exprès : tant qu'il est hors ligne, ses
+ * forfaits ne sont pas proposés à l'achat ; il faut donc remarquer son retour en 2 minutes au plus.
+ * Une tentative est une simple connexion à travers le relais, sans aucune lecture Firestore.
+ */
+const UNREACHABLE_BASE_BACKOFF_MS = 60 * 1000; // 1 min
+const UNREACHABLE_MAX_BACKOFF_MS = 2 * 60 * 1000; // 2 min
 const NON_CANDIDATE_CODE_TTL_MS = 6 * 60 * 60 * 1000; // 6 h : codes inconnus (ex. comptes Mikhmon non importés) ou terminés
 const NON_CANDIDATE_CODE_MAX_ENTRIES = 50_000;
 /** Tickets actifs gardés en mémoire : relus seulement quand ils changent (filet de sécurité : 30 min). */
@@ -154,6 +159,7 @@ export class MikrotikTicketUsageSyncService {
       type: 'router_unreachable';
       detail: string;
     }): Promise<unknown>;
+    notifyAdminRouterRestored?(params: { routerId: string; routerName: string }): Promise<unknown>;
   } | null = null;
 
   setAvailabilityNotifier(notifier: MikrotikTicketUsageSyncService['availabilityNotifier']): void {
@@ -198,6 +204,7 @@ export class MikrotikTicketUsageSyncService {
     if (wasOffline) sharedReadCache.invalidatePrefix('public:routers');
     const storedOffline = router.status === 'offline' || router.status === 'unreachable';
     if (!wasOffline && !storedOffline) return;
+    let restored = wasOffline;
     if (!wasOffline) {
       const lastCheck = this.restoreCheckMsByRouter.get(router.id);
       if (lastCheck !== undefined && nowMs - lastCheck < FULL_USER_SCAN_EVERY_MS) return;
@@ -214,10 +221,15 @@ export class MikrotikTicketUsageSyncService {
           lastSeenAt: new Date(nowMs),
         } as Partial<RouterEntity>);
         router.status = 'online';
+        restored = true;
         sharedReadCache.invalidatePrefix('public:routers');
         console.log(`[UsageSync] Routeur ${router.name} de nouveau joignable : offres en ligne rétablies`);
       } else {
         router.status = fresh.status;
+      }
+      // Prévenir aussi du retour, pas seulement de la panne : sinon l'admin croit le routeur toujours coupé
+      if (restored && onboardingDone && this.availabilityNotifier?.notifyAdminRouterRestored) {
+        await this.availabilityNotifier.notifyAdminRouterRestored({ routerId: router.id, routerName: router.name });
       }
     } catch (err: unknown) {
       if (isFirestoreQuotaExceededError(err)) throw err;

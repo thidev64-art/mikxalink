@@ -434,6 +434,23 @@ export class NotificationService {
   }
 
   /**
+   * Routeur de nouveau joignable : ses forfaits sont de nouveau proposés à l'achat en ligne.
+   */
+  async notifyAdminRouterRestored(params: { routerId: string; routerName: string }): Promise<NotificationEntity> {
+    const minuteBucket = new Date().toISOString().slice(0, 16);
+    return this.createNotification({
+      recipientRole: 'all_admins',
+      type: 'router_restored',
+      priority: 'normal',
+      title: `Routeur de nouveau en ligne : ${params.routerName}`,
+      message: `${params.routerName} répond de nouveau. Ses forfaits sont de nouveau proposés à l’achat en ligne.`,
+      link: `/admin/routers/${params.routerId}/monitor`,
+      eventKey: `router:${params.routerId}:router_restored:${minuteBucket}`,
+      metadata: { routerId: params.routerId, routerName: params.routerName },
+    });
+  }
+
+  /**
    * Retourne la liste des notifications destinées à l'utilisateur connecté selon son rôle.
    */
   async listForUser(

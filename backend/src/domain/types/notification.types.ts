@@ -17,6 +17,7 @@ export type NotificationType =
   | 'payment_failed'
   | 'ticket_created'
   | 'router_unreachable'
+  | 'router_restored'
   | 'walled_garden_sync_failed'
   | 'ticket_return_requested'
   | 'incident_reported'

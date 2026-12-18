@@ -68,6 +68,8 @@ import {
   EnhancedWalledGardenIpRule,
 } from './mikrotik-walled-garden.service';
 import { NotificationService } from './notification.service';
+import { routerLiveness } from '../domain/utils/router-liveness';
+import { sharedReadCache } from '../domain/utils/memory-ttl-cache';
 
 export type PurchaseJourneyDisplayStatus = 'ready' | 'incomplete' | 'blocked';
 
@@ -751,6 +753,10 @@ export class RouterService {
 
     try {
       const result = await client.testConnection();
+
+      // Le routeur répond : ses forfaits redeviennent achetables tout de suite, sans attendre la synchronisation
+      routerLiveness.recordSuccess(router.id);
+      sharedReadCache.invalidatePrefix('public:routers');
 
       const updatedRouter = await this.routerRepo.update(router.id, {
         status: 'online',

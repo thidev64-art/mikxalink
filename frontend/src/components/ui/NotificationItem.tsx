@@ -30,7 +30,8 @@ export function NotificationItemCard({
     n.type === 'withdrawal_paid' ||
     n.type === 'withdrawal_approved' ||
     n.type === 'batch_assigned' ||
-    n.type === 'ticket_first_used';
+    n.type === 'ticket_first_used' ||
+    n.type === 'router_restored';
 
   const isPending = n.type === 'discrepancy_in_review' || n.type === 'withdrawal_requested';
 
