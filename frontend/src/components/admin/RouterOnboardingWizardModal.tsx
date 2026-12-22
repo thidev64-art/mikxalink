@@ -356,6 +356,25 @@ export function RouterOnboardingWizardModal({
     [onCompleted, stopPolling]
   );
 
+  // Pendant une vérification (qui peut durer plus d'une minute à travers le tunnel), relire l'état
+  // enregistré pour cocher les étapes déjà validées au lieu de laisser toute la liste en attente.
+  useEffect(() => {
+    if (!isOpen || !checking || !activeRouter?.id) return;
+    const routerId = activeRouter.id;
+    const id = window.setInterval(async () => {
+      if (!inFlightCheckRef.current) return;
+      try {
+        const res = await routerOnboardingService.getOnboardingStatus(routerId);
+        if (inFlightCheckRef.current && res?.session?.steps) {
+          setSession((prev) => (prev ? { ...prev, steps: res.session.steps } : res.session));
+        }
+      } catch {
+        // Lecture de progression seulement : ignorer
+      }
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [isOpen, checking, activeRouter?.id]);
+
   // Polling réel toutes les 5 secondes tant que l'utilisateur attend la connexion sur l'étape 4
   useEffect(() => {
     if (!isOpen || !autoPolling || !activeRouter?.id) return;

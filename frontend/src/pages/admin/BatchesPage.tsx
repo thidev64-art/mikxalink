@@ -16,6 +16,7 @@ import {
   Ticket,
   Users,
   Wifi,
+  Trash2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -44,6 +45,7 @@ import {
 } from '@/services/infrastructureService';
 import { routerService, RouterItem } from '@/services/routerService';
 import { PrintableTicketsSheet } from '@/components/common/PrintableTicketsSheet';
+import { ImportedTicketsModal } from '@/components/admin/ImportedTicketsModal';
 
 const statusBadgeMap: Record<
   string,
@@ -56,8 +58,14 @@ const statusBadgeMap: Record<
   in_reconciliation: { label: 'Réconciliation', variant: 'warning' },
   closed: { label: 'Clôturé', variant: 'success' },
   settled: { label: 'Soldé', variant: 'success' },
-  cancelled: { label: 'Annulé', variant: 'error' },
+  cancelled: { label: 'Supprimé', variant: 'error' },
 };
+
+/** Un lot ne peut être supprimé que s'il n'a encore rien rapporté (le serveur vérifie aussi les tickets utilisés). */
+const canDeleteBatch = (batch: TicketBatchItem): boolean =>
+  ['draft', 'generated', 'assigned'].includes(batch.status) &&
+  !(batch.collectedAmountXOF && batch.collectedAmountXOF > 0) &&
+  !(batch.ticketsSoldKnownCount && batch.ticketsSoldKnownCount > 0);
 
 const ticketStatusLabelMap: Record<string, string> = {
   available: 'Disponible',
@@ -95,6 +103,12 @@ export function BatchesPage(): React.JSX.Element {
   const [generatingBatchId, setGeneratingBatchId] = useState<string | null>(null);
   const [syncingBatchId, setSyncingBatchId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  // Tickets importés de Mikhmon à remettre à un vendeur
+  const [isImportedModalOpen, setIsImportedModalOpen] = useState(false);
+  // Suppression d'un lot créé par erreur
+  const [deleteBatch, setDeleteBatch] = useState<TicketBatchItem | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   // Form states
   const [newBatch, setNewBatch] = useState({
@@ -341,9 +355,33 @@ export function BatchesPage(): React.JSX.Element {
     }
   };
 
-  // Filtered batches
+  const openDeleteModal = (batch: TicketBatchItem) => {
+    setDeleteReason('');
+    setDeleteBatch(batch);
+  };
+
+  const handleDeleteBatch = async () => {
+    if (!deleteBatch) return;
+    setDeleting(true);
+    try {
+      await batchService.cancelBatch(deleteBatch.id, deleteReason.trim() || undefined);
+      setFeedback({
+        type: 'success',
+        message: `Lot ${deleteBatch.batchNumber} supprimé : ses tickets sont effacés du routeur.`,
+      });
+      setDeleteBatch(null);
+      fetchData();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.message || 'Le lot n’a pas pu être supprimé.' });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // Filtered batches (les lots supprimés ne s'affichent qu'avec le filtre « Supprimés »)
   const filteredBatches = batches.filter((b) => {
-    const matchesStatus = statusFilter === 'all' || b.status === statusFilter;
+    const matchesStatus =
+      statusFilter === 'all' ? b.status !== 'cancelled' : b.status === statusFilter;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return matchesStatus;
     const pos = pointsOfSale.find((p) => p.id === b.pointOfSaleId);
@@ -359,7 +397,7 @@ export function BatchesPage(): React.JSX.Element {
   });
 
   // KPI counters
-  const totalBatches = batches.length;
+  const totalBatches = batches.filter((b) => b.status !== 'cancelled').length;
   const activeBatches = batches.filter((b) => b.status === 'assigned' || b.status === 'in_circulation').length;
   const draftBatches = batches.filter((b) => b.status === 'draft').length;
   const closedBatches = batches.filter((b) => b.status === 'closed' || b.status === 'settled').length;
@@ -441,6 +479,16 @@ export function BatchesPage(): React.JSX.Element {
         </div>
         <div className="flex items-center gap-2">
           <RefreshButton onClick={fetchData} loading={loading} />
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIsImportedModalOpen(true)}
+            data-testid="open-imported-tickets"
+            title="Remettre à un vendeur les tickets créés dans Mikhmon"
+          >
+            <Ticket className="w-4 h-4" />
+            <span>Tickets Mikhmon</span>
+          </Button>
           <Button size="sm" onClick={() => setIsCreateModalOpen(true)}>
             <Plus className="w-4 h-4" />
             <span>Nouveau lot</span>
@@ -471,7 +519,7 @@ export function BatchesPage(): React.JSX.Element {
       {/* Filter and Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-3 rounded-[18px] border border-[#E4E7EC]">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full md:w-auto">
-          {['all', 'draft', 'generated', 'assigned', 'closed', 'settled'].map((s) => (
+          {['all', 'draft', 'generated', 'assigned', 'closed', 'settled', 'cancelled'].map((s) => (
             <button
               key={s}
               type="button"
@@ -757,6 +805,18 @@ export function BatchesPage(): React.JSX.Element {
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
+                            {canDeleteBatch(batch) && (
+                              <button
+                                type="button"
+                                onClick={() => openDeleteModal(batch)}
+                                title="Supprimer ce lot"
+                                aria-label={`Supprimer le lot ${batch.batchNumber}`}
+                                data-testid="batch-delete-btn"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#E4E7EC] bg-white text-rose-600 hover:border-rose-400 hover:bg-rose-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -894,6 +954,18 @@ export function BatchesPage(): React.JSX.Element {
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
+                        {canDeleteBatch(batch) && (
+                          <button
+                            type="button"
+                            onClick={() => openDeleteModal(batch)}
+                            title="Supprimer ce lot"
+                            aria-label={`Supprimer le lot ${batch.batchNumber}`}
+                            data-testid="batch-delete-btn"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#E4E7EC] bg-white text-rose-600 hover:border-rose-400 hover:bg-rose-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1291,6 +1363,59 @@ export function BatchesPage(): React.JSX.Element {
           onClose={() => setIsPrintSheetOpen(false)}
         />
       )}
+      <ImportedTicketsModal
+        isOpen={isImportedModalOpen}
+        onClose={() => setIsImportedModalOpen(false)}
+        routers={routers}
+        pointsOfSale={pointsOfSale}
+        vendors={vendors}
+        onAttached={(message) => {
+          setFeedback({ type: 'success', message });
+          fetchData();
+        }}
+      />
+
+      {/* Confirmation de suppression d'un lot */}
+      <Modal
+        isOpen={Boolean(deleteBatch)}
+        onClose={() => (deleting ? null : setDeleteBatch(null))}
+        title={`Supprimer le lot ${deleteBatch?.batchNumber || ''}`}
+        footer={
+          <div className="flex gap-2 justify-end">
+            <Button variant="outline" onClick={() => setDeleteBatch(null)} disabled={deleting}>
+              Annuler
+            </Button>
+            <Button variant="danger" onClick={handleDeleteBatch} isLoading={deleting} data-testid="batch-delete-confirm">
+              Supprimer le lot
+            </Button>
+          </div>
+        }
+      >
+        {deleteBatch && (
+          <div className="space-y-3 text-sm">
+            <p>
+              Ses <strong>{deleteBatch.quantity} tickets</strong> seront effacés du routeur et ne pourront plus
+              servir. Cette action ne peut pas être annulée.
+            </p>
+            {deleteBatch.status === 'assigned' && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                Ce lot a déjà été remis à un vendeur : récupérez les tickets imprimés, ils ne marcheront plus.
+              </p>
+            )}
+            <Input
+              id="batch-delete-reason"
+              label="Raison (facultatif)"
+              placeholder="Ex : mauvais forfait choisi"
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              maxLength={300}
+            />
+            <p className="text-[11px] text-ink-muted">
+              Le lot reste visible dans le filtre « Supprimés » pour l’historique.
+            </p>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

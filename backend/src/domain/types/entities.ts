@@ -78,6 +78,8 @@ export interface WifiZoneEntity extends BaseDomainEntity {
   description: string | null;
   routerIds: string[];
   status: WifiZoneStatus;
+  /** Frais MoneyFusion du paiement en ligne ajoutés au prix payé par le client (absent = oui). Non : la zone les absorbe. */
+  customerPaysOnlineFees?: boolean;
   archivedAt?: Date | null;
   archivedBy?: string | null;
   archiveReason?: string | null;
@@ -310,6 +312,11 @@ export interface TicketBatchEntity extends BaseDomainEntity {
   returnHistory: BatchReturnRecord[];
   refundHistory: BatchRefundRecord[];
   discrepancyDeclarations?: BatchDiscrepancyRecord[];
+
+  // Suppression d'un lot créé par erreur (aucun ticket utilisé, rien encaissé)
+  cancelledAt?: Date | null;
+  cancelledByUserId?: string | null;
+  cancelReason?: string | null;
 }
 
 // -------------------------------------------------------------
@@ -378,6 +385,10 @@ export interface TicketEntity extends BaseDomainEntity {
 
   // Origine et rattachement immuables
   originType: TicketOriginType; // 'physical_batch' | 'online_direct'
+  /** Note (commentaire) du compte sur le routeur au moment de l'import Mikhmon, ex. « vc-123-12.20.26-Ali ». */
+  routerComment?: string | null;
+  /** Vrai si le ticket vient d'un import Mikhmon (reste vrai après rattachement à un lot vendeur). */
+  importedFromRouter?: boolean;
   batchId: string | null; // Rattaché au lot (null si Mode A en ligne)
   originPointOfSaleId: string | null; // Point de vente d'origine STRICTEMENT IMMUABLE
   orderId?: string | null; // Commande publique associée (Mission 05.13-C3, null si lot physique)
@@ -444,6 +455,10 @@ export interface PaymentEntity extends BaseDomainEntity {
   paymentReference: string; // Ex: PAY-2026-0001
   provider: PaymentProvider;
   providerTransactionId: string | null;
+  /** Frais prélevés par le prestataire (MoneyFusion), quand il les communique. */
+  providerFeeXOF?: number | null;
+  /** Montant réellement reçu après ces frais. */
+  netReceivedXOF?: number | null;
   amountXOF: number; // Entier positif
   currency: Currency;
   idempotencyKey: string; // Clé d'idempotence anti-doublon serveur

@@ -181,6 +181,8 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
         'Code Ticket',
         'Brut (FCFA)',
         'Commission (FCFA)',
+        'Frais client (FCFA)',
+        'Frais MoneyFusion (FCFA)',
         'Net (FCFA)',
       ],
       salesData.items.map((s) => [
@@ -196,6 +198,8 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
         s.ticketCode,
         s.grossAmountXOF,
         s.commissionAmountXOF,
+        s.customerFeeXOF ?? 0,
+        s.providerFeeXOF ?? 0,
         s.netAmountXOF,
       ])
     );
@@ -335,7 +339,7 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
 
             <Card className="p-4">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Revenu net (après commissions)
+                Revenu net (après commissions et frais)
               </span>
               <div className="text-2xl font-black text-emerald-700 mt-1">
                 {formatXOF(salesData?.summary.netAmountXOF)}
@@ -343,6 +347,12 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
               <div className="text-[11px] text-slate-500 mt-1">
                 Commissions : {formatXOF(salesData?.summary.commissionAmountXOF)}
               </div>
+              {(salesData?.summary.providerFeesXOF ?? 0) > 0 && (
+                <div className="text-[11px] text-slate-500" data-testid="sales-fees-summary">
+                  Frais MoneyFusion : −{formatXOF(salesData?.summary.providerFeesXOF)} • payés par
+                  les clients : +{formatXOF(salesData?.summary.customerFeesXOF)}
+                </div>
+              )}
             </Card>
 
             <Card className="p-4">
@@ -368,6 +378,21 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
                 {salesData?.summary.physicalCount ?? 0} vente(s) physique(s)
               </div>
             </Card>
+
+            {(salesData?.summary.mikhmonCount ?? 0) > 0 && (
+              <Card className="p-4 border-amber-200 bg-amber-50/40" data-testid="sales-mikhmon-card">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                  Tickets Mikhmon sans vendeur
+                </span>
+                <div className="text-2xl font-black text-slate-900 mt-1">
+                  {formatXOF(salesData?.summary.mikhmonRevenueXOF)}
+                </div>
+                <div className="text-[11px] text-amber-800 mt-1">
+                  {salesData?.summary.mikhmonCount ?? 0} ticket(s) utilisé(s) : argent suivi dans aucune caisse.
+                  Remettez les tickets restants à leur vendeur (Lots de tickets → Tickets Mikhmon).
+                </div>
+              </Card>
+            )}
           </div>
 
           {/* Filtres Ventes */}
@@ -392,6 +417,7 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
               <option value="all">Tous les canaux</option>
               <option value="online_direct">Vente en ligne / Portail captif</option>
               <option value="vendor_batch_cash">Point de vente / Vendeur</option>
+              <option value="mikhmon_unassigned">Tickets Mikhmon sans vendeur</option>
             </select>
             <select
               value={salePlanId}
@@ -513,7 +539,9 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
                               ? 'Portail captif'
                               : sale.originChannel === 'vente_en_ligne'
                                 ? 'En ligne'
-                                : 'Point de vente'}
+                                : sale.originChannel === 'mikhmon'
+                                  ? 'Mikhmon (sans vendeur)'
+                                  : 'Point de vente'}
                           </Badge>
                           <div className="text-[11px] text-slate-500 uppercase">
                             {sale.paymentProvider || '—'}
@@ -530,26 +558,37 @@ export function AdminSalesTransactionsPage(): React.JSX.Element {
                             {sale.ticketCode || '—'}
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            {sale.buyerPhone || sale.vendorName || '—'}
+                            {sale.buyerPhone || sale.vendorName || sale.routerComment || '—'}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="font-extrabold text-slate-900">
                             {formatXOF(sale.grossAmountXOF)}
                           </div>
+                          {(sale.providerFeeXOF ?? 0) > 0 && (
+                            <div className="text-[11px] text-slate-500">
+                              {(sale.customerFeeXOF ?? 0) > 0 && <>+{formatXOF(sale.customerFeeXOF)} frais client • </>}
+                              −{formatXOF(sale.providerFeeXOF)} MoneyFusion
+                              {sale.providerFeeEstimated ? ' (estimé)' : ''}
+                            </div>
+                          )}
                           <div className="text-[11px] text-emerald-700">
                             Net : {formatXOF(sale.netAmountXOF)}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openSaleDetail(sale)}
-                            leftIcon={<Eye className="w-3.5 h-3.5" />}
-                          >
-                            Inspecter
-                          </Button>
+                          {sale.saleType === 'mikhmon_unassigned' ? (
+                            <span className="text-[11px] text-slate-400">Pas de fiche de vente</span>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openSaleDetail(sale)}
+                              leftIcon={<Eye className="w-3.5 h-3.5" />}
+                            >
+                              Inspecter
+                            </Button>
+                          )}
                         </td>
                       </tr>
                     ))

@@ -38,6 +38,29 @@ export function WifiZonesPage(): React.JSX.Element {
   const [lifecycleZone, setLifecycleZone] = useState<WifiZoneItem | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [feeSavingId, setFeeSavingId] = useState<string | null>(null);
+
+  /** Qui paie les frais MoneyFusion des achats en ligne de la zone : le client, ou la zone elle-même. */
+  const toggleCustomerFees = async (zone: WifiZoneItem) => {
+    const next = zone.customerPaysOnlineFees === false;
+    setFeeSavingId(zone.id);
+    // Affichage immédiat, annulé si le serveur refuse
+    setZones((prev) => prev.map((z) => (z.id === zone.id ? { ...z, customerPaysOnlineFees: next } : z)));
+    try {
+      await infrastructureService.updateWifiZone(zone.id, { customerPaysOnlineFees: next });
+      setFeedback({
+        type: 'success',
+        message: next
+          ? `Zone « ${zone.name} » : les clients paient de nouveau les frais de paiement en ligne (+3 %).`
+          : `Zone « ${zone.name} » : les clients paient le prix exact, les frais de paiement sont à votre charge.`,
+      });
+    } catch (err: any) {
+      setZones((prev) => prev.map((z) => (z.id === zone.id ? { ...z, customerPaysOnlineFees: zone.customerPaysOnlineFees } : z)));
+      setFeedback({ type: 'error', message: err.message || 'Le réglage des frais n’a pas pu être enregistré.' });
+    } finally {
+      setFeeSavingId(null);
+    }
+  };
 
   const [form, setForm] = useState({
     name: '',
@@ -295,6 +318,41 @@ export function WifiZonesPage(): React.JSX.Element {
                       </span>
                     </div>
                   </div>
+
+                  {zone.status !== 'archived' && (() => {
+                    const customerPays = zone.customerPaysOnlineFees !== false;
+                    const saving = feeSavingId === zone.id;
+                    return (
+                      <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-800">Frais de paiement payés par le client</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                            {customerPays
+                              ? 'Achat en ligne : 200 F → 207 F pour le client.'
+                              : 'Le client paie 200 F, les frais (≈ 3 %) sont déduits de vos recettes.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={customerPays}
+                          aria-label={`Frais de paiement payés par le client dans la zone ${zone.name}`}
+                          data-testid={`zone-fee-switch-${zone.id}`}
+                          disabled={saving}
+                          onClick={() => toggleCustomerFees(zone)}
+                          className={`relative shrink-0 w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-60 ${
+                            customerPays ? 'bg-emerald-500' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${
+                              customerPays ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">

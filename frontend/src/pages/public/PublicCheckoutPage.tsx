@@ -30,6 +30,7 @@ import {
   formatPriceXOF,
   generateIdempotencyKey,
   ONLINE_MIN_PAYMENT_XOF,
+  onlinePaymentForPlan,
 } from '@/services/publicBuyService';
 
 
@@ -296,8 +297,10 @@ export function PublicCheckoutPage(): React.JSX.Element {
   }
 
   const dataCap = formatDataLimit(plan.dataLimitBytes);
-  const chargeXOF = Math.max(plan.priceAmountXOF, ONLINE_MIN_PAYMENT_XOF);
-  const topUpXOF = chargeXOF - plan.priceAmountXOF;
+  const online = onlinePaymentForPlan(plan);
+  const chargeXOF = online.amountXOF;
+  const topUpXOF = online.walletTopUpXOF;
+  const feeXOF = online.feeXOF;
   const busy = submitting || testingPayment || payingWithBalance;
 
   return (
@@ -452,10 +455,43 @@ export function PublicCheckoutPage(): React.JSX.Element {
               <Wallet className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <span>
                 Le paiement Mobile Money commence à <strong>{formatPriceXOF(ONLINE_MIN_PAYMENT_XOF)}</strong>.
-                Vous payez {formatPriceXOF(chargeXOF)} : vous recevez ce ticket tout de suite, et les{' '}
+                Vous recevez ce ticket tout de suite, et les{' '}
                 <strong>{formatPriceXOF(topUpXOF)} restants</strong> sont gardés sur votre solde pour
                 votre prochain ticket, sans repayer.
               </span>
+            </div>
+          )}
+
+          {(feeXOF > 0 || topUpXOF > 0) && (
+            <div
+              data-testid="checkout-amount-breakdown"
+              className="p-3.5 rounded-xl bg-white border border-surface-border text-xs text-ink-secondary space-y-1.5"
+            >
+              <div className="flex justify-between">
+                <span>Ticket {plan.name}</span>
+                <span className="tabular-nums">{formatPriceXOF(plan.priceAmountXOF)}</span>
+              </div>
+              {topUpXOF > 0 && (
+                <div className="flex justify-between">
+                  <span>Ajouté à votre solde</span>
+                  <span className="tabular-nums">{formatPriceXOF(topUpXOF)}</span>
+                </div>
+              )}
+              {feeXOF > 0 && (
+                <div className="flex justify-between" data-testid="checkout-fee-line">
+                  <span>Frais Mobile Money</span>
+                  <span className="tabular-nums">{formatPriceXOF(feeXOF)}</span>
+                </div>
+              )}
+              <div className="flex justify-between pt-1.5 border-t border-surface-border font-bold text-ink-primary">
+                <span>Total à payer</span>
+                <span className="tabular-nums">{formatPriceXOF(chargeXOF)}</span>
+              </div>
+              {feeXOF > 0 && (
+                <p className="text-[11px] text-ink-muted pt-0.5">
+                  Pas de frais en payant avec votre solde ou chez un vendeur.
+                </p>
+              )}
             </div>
           )}
 
@@ -479,7 +515,6 @@ export function PublicCheckoutPage(): React.JSX.Element {
               className="w-full rounded-full font-bold"
             >
               Payer {formatPriceXOF(chargeXOF)}
-              {topUpXOF > 0 ? ` (dont ${formatPriceXOF(topUpXOF)} de solde)` : ''}
             </Button>
 
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60">

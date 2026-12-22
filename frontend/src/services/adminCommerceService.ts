@@ -14,11 +14,19 @@ export interface TransactionAnomalyItem {
 export interface AdminSaleItem {
   id: string;
   saleNumber: string;
-  saleType: 'online_direct' | 'vendor_batch_cash';
-  originChannel: 'portail_captif' | 'vente_en_ligne' | 'point_de_vente';
+  saleType: 'online_direct' | 'vendor_batch_cash' | 'mikhmon_unassigned';
+  originChannel: 'portail_captif' | 'vente_en_ligne' | 'point_de_vente' | 'mikhmon';
+  /** Note Mikhmon du ticket (ventes Mikhmon sans vendeur). */
+  routerComment?: string | null;
   grossAmountXOF: number;
   commissionAmountXOF: number;
   netAmountXOF: number;
+  /** Frais Mobile Money payés en plus par le client. */
+  customerFeeXOF?: number;
+  /** Frais prélevés par MoneyFusion. */
+  providerFeeXOF?: number;
+  /** Frais MoneyFusion estimés (non communiqués par MoneyFusion). */
+  providerFeeEstimated?: boolean;
   currency: 'XOF';
   buyerPhone: string | null;
   paymentId: string | null;
@@ -55,10 +63,15 @@ export interface AdminSalesResponse {
     grossAmountXOF: number;
     commissionAmountXOF: number;
     netAmountXOF: number;
+    customerFeesXOF?: number;
+    providerFeesXOF?: number;
     onlineCount: number;
     onlineRevenueXOF: number;
     physicalCount: number;
     physicalRevenueXOF: number;
+    /** Tickets Mikhmon utilisés, rattachés à aucun vendeur. */
+    mikhmonCount?: number;
+    mikhmonRevenueXOF?: number;
     averageBasketXOF: number;
   };
   items: AdminSaleItem[];

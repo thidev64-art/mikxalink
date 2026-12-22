@@ -10,6 +10,7 @@ import {
   firestoreQuotaGuard,
   isFirestoreQuotaExceededError,
 } from '../domain/utils/firestore-quota-guard';
+import { resolveStaffRole, StaffRole } from '../services/staff-role.service';
 
 export type UserRole = 'super_admin' | 'admin' | 'vendor' | 'client';
 
@@ -52,6 +53,9 @@ interface CachedIdentity {
   cachedAt: number;
 }
 const identityCache = new Map<string, CachedIdentity>();
+
+/** Vide le cache d'identité (appelé quand un rôle d'équipe est retiré ou changé). */
+export const clearIdentityCache = (): void => identityCache.clear();
 const CACHE_TTL_MS = 2 * 60 * 1000;
 
 // Cache mémoire court (60s) pour la fiche vendeur Firestore afin d'éviter une lecture DB à chaque appel HTTP
@@ -103,6 +107,29 @@ function getDefaultVendorRepo(): IVendorRepository | null {
     }
   }
   return defaultVendorRepoInstance;
+}
+
+/**
+ * Après un retrait ou un changement de rôle d'équipe : oublie le rôle mis en cache et efface un éventuel
+ * rôle admin / super admin resté dans les publicMetadata Clerk du compte (sinon il resterait valable).
+ */
+export async function forgetAdminRoleForEmail(email: string): Promise<void> {
+  identityCache.clear();
+  const clerk = getSafeClerkClient();
+  if (!clerk?.users?.getUserList || !clerk.users.updateUserMetadata) return;
+  try {
+    const list = await clerk.users.getUserList({ emailAddress: [email] });
+    const users: any[] = Array.isArray(list) ? list : list?.data ?? [];
+    for (const u of users) {
+      const r = u?.publicMetadata?.role;
+      if (r === 'admin' || r === 'super_admin') {
+        await clerk.users.updateUserMetadata(u.id, { publicMetadata: { role: null } });
+      }
+    }
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[forgetAdminRoleForEmail] Nettoyage Clerk impossible:', (err as Error)?.message);
+  }
 }
 
 function getSafeClerkClient() {
@@ -261,10 +288,8 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
           if (safeClerk && safeClerk.users && typeof safeClerk.users.getUser === 'function') {
             try {
               const clerkUser = await safeClerk.users.getUser(auth.userId);
-              const metadataRole =
-                (clerkUser.publicMetadata?.role as UserRole) ||
-                (clerkUser.unsafeMetadata?.role as UserRole) ||
-                null;
+              // Seul publicMetadata (écrit par le serveur) est lu : unsafeMetadata est modifiable par l'utilisateur
+              const metadataRole = (clerkUser.publicMetadata?.role as UserRole) || null;
 
               let fetchedEmail = email;
               let fetchedVerified = isEmailVerified;
@@ -314,6 +339,7 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
           .filter((e) => !superAdminList.includes(e));
 
         let role: UserRole = 'client';
+        let staffRole: StaffRole | null = null;
 
         // RÈGLE 1 : SUPER ADMIN (uniquement si e-mail vérifié)
         if (normalizedEmail && superAdminList.includes(normalizedEmail)) {
@@ -335,19 +361,17 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
             role = 'client';
           }
         }
-        // RÈGLE 3 : Métadonnées de rôle explicites Clerk (si configurées)
+        // RÈGLE 3 : Équipe nommée par un super admin (registre staff_roles, e-mail vérifié obligatoire)
+        else if (normalizedEmail && isEmailVerified && (staffRole = await resolveStaffRole(normalizedEmail))) {
+          role = staffRole;
+        }
+        // RÈGLE 3 bis : Rôle porté par le jeton Clerk ou ses publicMetadata (écrits par le serveur ou le
+        // tableau de bord Clerk, jamais par l'utilisateur). unsafeMetadata n'est plus jamais lu.
         else if (
           claims.role &&
           ['super_admin', 'admin', 'vendor', 'client'].includes(claims.role as string)
         ) {
           role = claims.role as UserRole;
-        } else if (
-          (claims.metadata as Record<string, unknown>)?.role &&
-          ['super_admin', 'admin', 'vendor', 'client'].includes(
-            (claims.metadata as Record<string, unknown>).role as string
-          )
-        ) {
-          role = (claims.metadata as Record<string, unknown>).role as UserRole;
         } else if (
           (claims.publicMetadata as Record<string, unknown>)?.role &&
           ['super_admin', 'admin', 'vendor', 'client'].includes(
@@ -426,16 +450,6 @@ export const requireAuth = (customVendorRepo?: IVendorRepository) => {
               // eslint-disable-next-line no-console
               console.warn('[requireAuth] Erreur lors de la vérification de la fiche vendeur Firestore:', vendorLookupErr);
             }
-          }
-        }
-
-        // Synchronisation asynchrone des métadonnées Clerk (publicMetadata) pour les administrateurs
-        if ((role === 'super_admin' || role === 'admin') && claims.role !== role) {
-          const safeClerk = getSafeClerkClient();
-          if (safeClerk && safeClerk.users && typeof safeClerk.users.updateUserMetadata === 'function') {
-            safeClerk.users.updateUserMetadata(auth.userId, {
-              publicMetadata: { role },
-            }).catch(() => {});
           }
         }
 

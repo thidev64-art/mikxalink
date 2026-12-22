@@ -379,6 +379,7 @@ export const createWifiZoneSchema = z.object({
   description: z.string().max(500).nullable().optional(),
   routerIds: z.array(z.string()).default([]),
   status: wifiZoneStatusEnum.default('active'),
+  customerPaysOnlineFees: z.boolean().optional(),
   archivedAt: z.date().nullable().optional(),
   archivedBy: z.string().max(128).nullable().optional(),
   archiveReason: z.string().max(500).nullable().optional(),

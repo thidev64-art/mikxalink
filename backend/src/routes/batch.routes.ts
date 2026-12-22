@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { BatchController } from '../controllers/batch.controller';
-import { BatchService } from '../services/batch.service';
+import { BatchService, attachImportedTicketsSchema } from '../services/batch.service';
 import { TicketService } from '../services/ticket.service';
 import { getDefaultVendorCashService } from '../services/default-vendor-cash';
 import {
@@ -45,6 +45,10 @@ import {
   synchronizeBatchTicketsSchema,
 } from '../domain/schemas/batch.schema';
 import { idParamSchema } from '../domain/schemas/common.schema';
+import { getExecutionContext } from '../controllers/context.helper';
+import { z } from 'zod';
+
+const cancelBatchBodySchema = z.object({ reason: z.string().trim().max(300).optional().nullable() }).default({});
 
 export const createBatchRouter = (
   customService?: BatchService,
@@ -229,6 +233,42 @@ export const createBatchRouter = (
     requireRole(['super_admin', 'admin']),
     validateRequest({ params: batchDiscrepancyParamsSchema, body: resolveDiscrepancyBodySchema }),
     controller.resolveDiscrepancy
+  );
+
+  // POST /api/v1/batches/from-imported (Tickets Mikhmon importés -> lot remis à un vendeur)
+  router.post(
+    '/from-imported',
+    requireAuth(vendorRepo),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ body: attachImportedTicketsSchema }),
+    async (req, res, next) => {
+      try {
+        const batch = await batchService.attachImportedTicketsToVendor(req.body, getExecutionContext(req));
+        res.status(201).json({ success: true, data: batch });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // POST /api/v1/batches/:id/cancel (Suppression d'un lot créé par erreur - Super Admin & Admin)
+  router.post(
+    '/:id/cancel',
+    requireAuth(vendorRepo),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema, body: cancelBatchBodySchema }),
+    async (req, res, next) => {
+      try {
+        const batch = await batchService.cancelBatch(
+          req.params.id as string,
+          { reason: req.body?.reason ?? null },
+          getExecutionContext(req)
+        );
+        res.status(200).json({ success: true, data: batch });
+      } catch (err) {
+        next(err);
+      }
+    }
   );
 
   // POST /api/v1/batches/:id/reconcile (Réconciliation et clôture commerciale - Super Admin & Admin)

@@ -29,6 +29,27 @@ export interface PublicPlanDto {
   dataLimitBytes: number | null;
   lockToMacOnFirstLogin: boolean;
   sharedUsers: number;
+  /** Montant payé en ligne, calculé par le serveur (minimum MoneyFusion + frais Mobile Money). */
+  onlinePayment?: PublicPlanOnlinePaymentDto;
+}
+
+export interface PublicPlanOnlinePaymentDto {
+  amountXOF: number;
+  feeXOF: number;
+  walletTopUpXOF: number;
+}
+
+/** Frais Mobile Money par défaut (%), si le serveur n'a pas fourni le montant. */
+export const ONLINE_PAYMENT_FEE_PERCENT = 3;
+
+/** Montant à payer en ligne pour un forfait : celui du serveur, sinon le même calcul que lui. */
+export function onlinePaymentForPlan(
+  plan: Pick<PublicPlanDto, 'priceAmountXOF' | 'onlinePayment'>
+): PublicPlanOnlinePaymentDto {
+  if (plan.onlinePayment && plan.onlinePayment.amountXOF > 0) return plan.onlinePayment;
+  const base = Math.max(plan.priceAmountXOF, ONLINE_MIN_PAYMENT_XOF);
+  const amountXOF = Math.ceil(base / (1 - ONLINE_PAYMENT_FEE_PERCENT / 100) - 1e-9);
+  return { amountXOF, feeXOF: amountXOF - base, walletTopUpXOF: base - plan.priceAmountXOF };
 }
 
 export interface PublicZoneDto {
@@ -130,6 +151,8 @@ export interface PublicOrderCreatedDto {
   paymentAmountXOF?: number;
   /** Part du paiement versée sur le solde du client. */
   walletTopUpXOF?: number;
+  /** Frais Mobile Money inclus dans paymentAmountXOF. */
+  paymentFeeXOF?: number;
   currency: 'XOF';
   planName: string;
   durationMinutes: number;
@@ -196,6 +219,7 @@ export interface EphemeralOrderSession {
   amountXOF: number;
   paymentAmountXOF?: number;
   walletTopUpXOF?: number;
+  paymentFeeXOF?: number;
   durationMinutes: number;
   phoneNumber: string;
   expiresAt: string;
@@ -717,6 +741,7 @@ export const publicBuyService = {
       amountXOF: created.amountXOF,
       paymentAmountXOF: created.paymentAmountXOF,
       walletTopUpXOF: created.walletTopUpXOF,
+      paymentFeeXOF: created.paymentFeeXOF,
       durationMinutes: created.durationMinutes,
       phoneNumber: input.phoneNumber.trim(),
       expiresAt: created.expiresAt,

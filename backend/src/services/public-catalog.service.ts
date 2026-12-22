@@ -14,6 +14,7 @@ import {
   PublicHotspotInfoQueryInput,
 } from '../domain/schemas/public.schema';
 import { NotFoundError, BadRequestError, ServiceUnavailableError } from '../errors/AppError';
+import { computeOnlineCharge, onlineFeePercentForZone } from './customer-wallet.service';
 import { sharedReadCache, resolveReadCacheTtlMs } from '../domain/utils/memory-ttl-cache';
 
 const PUBLIC_CATALOG_CACHE_TTL_MS = 60_000;
@@ -29,7 +30,8 @@ export class PublicCatalogService {
    * Mappe une entité Plan interne vers un DTO public strict.
    * Filtre tous les secrets réseau (ex: mikrotikProfile) et données internes d'exploitation.
    */
-  private mapToPublicPlan(plan: PlanEntity): PublicPlanDto {
+  private mapToPublicPlan(plan: PlanEntity, feePercent?: number): PublicPlanDto {
+    const charge = computeOnlineCharge(plan.priceAmountXOF, undefined, feePercent);
     return {
       id: plan.id,
       name: plan.name,
@@ -45,6 +47,11 @@ export class PublicCatalogService {
       sharedUsers: plan.sharedUsers || 1,
       zoneId: plan.zoneId ?? null,
       routerId: plan.routerId ?? null,
+      onlinePayment: {
+        amountXOF: charge.paymentAmountXOF,
+        feeXOF: charge.paymentFeeXOF,
+        walletTopUpXOF: charge.walletTopUpXOF,
+      },
     };
   }
 
@@ -130,7 +137,8 @@ export class PublicCatalogService {
     // Tri par prix croissant
     publicPlans.sort((a, b) => a.priceAmountXOF - b.priceAmountXOF);
 
-    return publicPlans.map(this.mapToPublicPlan);
+    const feeFor = await this.zoneFeeLookup(query?.zoneId ?? null, query?.routerId ?? null);
+    return publicPlans.map((p) => this.mapToPublicPlan(p, feeFor(p)));
   }
 
   /** Un routeur peut livrer un ticket : en ligne en base et pas observé hors ligne par la synchronisation. */
@@ -188,7 +196,39 @@ export class PublicCatalogService {
         `Forfait introuvable ou non disponible pour la vente en ligne (${id})`
       );
     }
-    return this.mapToPublicPlan(plan);
+    const feeFor = await this.zoneFeeLookup(null, null);
+    return this.mapToPublicPlan(plan, feeFor(plan));
+  }
+
+  /**
+   * Frais à ajouter au prix d'un forfait selon le réglage de sa zone (frais payés par le client ou absorbés).
+   * Zone du forfait, sinon celle demandée, sinon celle du routeur du forfait, sinon celle du routeur du client.
+   */
+  private async zoneFeeLookup(
+    hintZoneId: string | null,
+    hintRouterId: string | null
+  ): Promise<(plan: PlanEntity) => number> {
+    const zoneRepo = this.wifiZoneRepo;
+    const routerRepo = this.routerRepo;
+    if (!zoneRepo) return () => onlineFeePercentForZone(null);
+    const zones: WifiZoneEntity[] = await sharedReadCache.getOrLoad(
+      'public:zones:entities',
+      resolveReadCacheTtlMs(PUBLIC_CATALOG_CACHE_TTL_MS),
+      () => zoneRepo.findActive()
+    );
+    const routers: RouterEntity[] = routerRepo
+      ? await sharedReadCache.getOrLoad(
+          'public:routers:all',
+          resolveReadCacheTtlMs(PUBLIC_CATALOG_CACHE_TTL_MS),
+          () => routerRepo.findAll(200)
+        )
+      : [];
+    return (plan) => {
+      const routerZone = plan.routerId ? routers.find((r) => r.id === plan.routerId)?.zoneIds?.[0] : undefined;
+      const clientRouterZone = hintRouterId ? routers.find((r) => r.id === hintRouterId)?.zoneIds?.[0] : undefined;
+      const zoneId = plan.zoneId || hintZoneId || routerZone || clientRouterZone || null;
+      return onlineFeePercentForZone(zoneId ? zones.find((z) => z.id === zoneId) : null);
+    };
   }
 
   /**

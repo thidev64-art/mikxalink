@@ -1,0 +1,678 @@
+@import url('https://fonts.googleapis.com/css2?family=Roboto&display=swap');
+*{
+    margin: 0 ;
+    padding: 0 ;
+    font-family: roboto , sans-serif ;
+    text-decoration: none;
+    border: none;
+    outline: none;
+    scroll-behavior: smooth;
+}
+:root{
+    --bg-color:#1f242d;
+    --second-bg-color:#323946;
+    --text-color:#fff;
+    --main-color:rgb(255, 51, 0);
+    --inov-color:rgb(0, 89, 255);
+}
+html{
+    font-size: 62.5%;
+    overflow-x: hidden;
+}  
+body{
+    position: absolute;
+}
+section{
+    min-height: 100vh;
+    padding: 10rem 9% 2rem;
+}
+.header{
+
+    position: fixed;
+    top:0;
+    left: 0;
+    width: 100%; 
+    padding: 2rem 9%;
+    background-color: rgba(1, 11, 32, 0.753);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 100;
+}
+.navbar{
+    margin-right: 200px;
+}
+.navbar a:hover,
+.navbar a.active {
+    color:var(--main-color);
+}
+
+.nav{
+    position: fixed;
+    top: 0;
+    display: flex;
+    justify-content: space-around;
+    width: 100%;
+    height: 100px;
+    line-height: 100px;
+    background-color: #000000c5;
+    z-index: 100;
+}
+.nav-logo p{
+    color: white;
+    font-size: 25px;
+    font-weight: 600;
+}
+.nav-menu ul{
+    display: flex;
+}
+.nav-menu ul li{
+    list-style-type: none;
+}
+.nav-menu ul li .link{
+    text-decoration: none;
+    font-weight: 800;
+    font-size: 20px;
+    color: #ffffff;
+    padding-bottom: 15px;
+    margin: 0 25px;
+}
+.nav-menu ul li .link:hover{
+    color: var(--main-color);
+
+}
+@media only screen and (max-width: 786px){
+    .nav-button{
+        display: none;
+    }
+    .nav-menu.responsive{
+        top: 100px;
+    }
+    .nav-menu{
+        position: absolute;
+        top: 800px;
+        display: flex;
+        justify-content: center;
+        background: rgba(151, 112, 90, 0.089);
+        border-radius: 20px;
+        padding: 16px;
+        width: 100%;
+        backdrop-filter: blur(4px);
+        transition: .3s;
+    }
+    .nav-menu ul{
+        flex-direction: column;
+        text-align: center;
+    }
+    .nav-menu-btn{
+        display: block;
+    }
+    .hd3c {
+        width: 2cm; /* Largeur de l'image */
+        height: 1cm; /* Hauteur de l'image */
+    }
+    .nav-menu-btn i{
+        margin-left: 13px;
+        font-size: 40px;
+        color: #ffffff;
+        padding: 3px;
+        background: rgba(167, 150, 57, 0.726);
+        border-radius: 50%;
+        cursor: pointer;
+        transition: .3s;
+    }
+    .nav-menu-btn i:hover{
+        background: rgba(224, 110, 3, 0.959);
+        color: bisque;
+    }
+}
+
+input,label
+{
+    vertical-align:middle;
+    white-space:normal;
+    background:0 0;
+    line-height:1
+}
+label
+{
+    position:relative;
+    display:block
+}
+p::first-letter
+{
+    text-transform:uppercase
+}
+.main
+{
+    min-height:calc(100vh - 90px);
+    width:100%;
+    display:-webkit-box;
+    display:-ms-flexbox;
+    display:flex;
+    -webkit-box-orient:vertical;
+    -webkit-box-direction:normal;
+    -ms-flex-direction:column;
+    flex-direction:column
+}
+.ie-fixMinHeight
+{
+    display:-webkit-box;
+    display:-ms-flexbox;
+    display:flex
+}
+.ico
+{
+    height:16px;
+    position:absolute;
+    top:0;
+    left:0;
+    margin-top:13px;
+    margin-left:14px
+}
+.heading{
+    font-size: 20px;
+    color: var(--text-color);
+    margin-left:40% ;
+    padding: 0px 0px 90px;
+}
+
+h1
+{
+    text-align:center;
+    color:#fff;
+    font-size:24px!important
+}
+*{
+    -webkit-box-sizing:border-box;
+    box-sizing:border-box;
+    font-size:16px
+}
+.wrap
+{
+    margin:auto;
+    padding:40px;
+    -webkit-transition:width .3s ease-in-out;
+    transition:width .3s ease-in-out
+}
+@media only screen and (min-width:1px) and (max-width:575px)
+{
+    .wrap{width:100%}
+}
+form
+{
+    width:100%;
+    margin-bottom:20px
+}
+@-webkit-keyframes fadeIn
+{
+    from{opacity:0}to{opacity:1}
+}
+@keyframes fadeIn
+{
+    from{opacity:0}to{opacity:1}
+}
+.fadeIn
+{
+    -webkit-animation-name:fadeIn;
+    animation-name:fadeIn
+}
+.animated
+{
+    -webkit-animation-duration:1s;
+    animation-duration:1s;
+    -webkit-animation-fill-mode:both;
+    animation-fill-mode:both
+}
+.info
+{
+    color:#fff;
+    text-align:center;
+    margin-bottom:30px
+}
+input
+{
+    outline:0;
+    -webkit-appearance:none;
+    -moz-appearance:none;
+    appearance:none;
+    color: #ff5100;
+    font-weight: 700;
+    font-size: 30px;
+}
+input:focus
+{
+    outline:0;
+
+}
+input[type=password],input[type=text]
+{
+    width:100%;
+    border-bottom: 2px solid rgb(184, 172, 172) ;
+    height:44px;
+    padding:3px 20px 3px 40px;
+    margin-bottom:20px;
+    border-radius:6px;
+    background-color:transparent;
+}
+input[type=password]:focus,input[type=text]:focus
+{
+    -webkit-box-shadow:0 0 5px 0 rgba(255,255,255,1);
+    box-shadow:0 0 5px 0 rgba(255,255,255,1);
+}
+.bt
+{
+    opacity:.4
+}
+input[type=submit]
+{
+    background:#4e6170;
+    color:#fff;
+    border:0;
+    cursor:pointer;
+    text-align:center;
+    width:100%;
+    height:44px;
+    border-radius:6px;
+    -webkit-transition:background .3s ease-in-out;
+    transition:background .3s ease-in-out
+}
+input[type=submit]:focus,input[type=submit]:hover
+{
+    background:#33404a
+}
+
+@media (min-width:576px)
+{
+    .wrap{width:410px}*{font-size:14px!important}
+}
+.home{
+    display:flex;
+    justify-content: center;
+    align-items: center;
+    background: url(bacground.avif) no-repeat;
+    background-size: cover;
+    background-position: center;
+}
+/* Style de la div contenant le tableau */
+.tablee{
+    margin: 20px auto;
+    width: 400px;
+    background-color: rgba(161, 152, 152, 0.678);
+    backdrop-filter: blur(2px);
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0px 4px 8px rgb(0, 0, 0);
+  }
+  .Tableau{
+    background: url(1.jpg)no-repeat;
+    background-size: cover;
+    background-position: center;
+  }
+  
+  /* Style pour le titre h1 */
+  .nostarifes {
+    font-size: 28px;
+    color: #ff9d00;
+    text-align: center;
+    margin-bottom: 20px;
+  }
+  
+  /* Style pour le tableau */
+  .table {
+    width: 100%;
+    border-collapse: collapse;
+    border-radius: 12px;
+  }
+  @media screen and (max-width: 468px) {
+    .table tr td{
+        width: calc(50% - 20px); /* Pour deux boîtes par ligne avec espacement */
+    }
+}
+  /* Style pour les cellules du tableau */
+  .table td, .table th {
+    padding: 12px;
+    text-align: center;
+  }
+  
+  /* Style pour l'en-tête du tableau */
+  .table th {
+    font-weight: bold;
+    color: #0c0b0b;
+  }
+  
+  /* Style pour les lignes au survol de la souris */
+  .table tr {
+  color: #000000;
+  font-weight: 600;
+  background-color: rgba(255, 255, 255, 0.137);
+  
+  }
+  .table tr :hover{
+    background-color: rgba(255, 255, 255, 0.212);
+       border-radius: 4px;
+       color: #ff9f00;
+  }
+  .Services {
+    background: url(2.jpg)no-repeat;
+    background-size: cover;
+    background-position: center;
+    }
+    .services-container{
+        display:flex;
+        justify-content: center;
+        align-items: center;
+        flex-wrap: wrap;
+        gap:2rem ;
+    }
+    .services-container .services-box {
+        flex: 1 1 30rem;
+        background-color: rgba(104, 87, 87, 0.034);
+        backdrop-filter: blur(8px);
+        padding: 3rem 2rem 4rem;
+        border-radius: 2rem;
+        text-align: center;
+        border: .2rem solid var(--bg-color);
+        transition: .5s ease;
+    }
+    .services-container .services-box:hover{
+          border-color: var(--main-color);
+          transform: scale(1.02);
+    }
+    .services-box i{
+        font-weight: 900;
+        color: var(--main-color);
+    }
+    .services-box h3{
+        font-size:2.6rem;
+        color: var(--text-color);
+    }
+    .services-box p{
+        font-size: 1.6rem;
+        margin: 1rem 0 3rem;
+        color: var(--text-color);
+    }
+    .FAQ{
+        background: url(3.jpg)no-repeat;
+        background-size: cover;
+        background-position: center;
+    }
+    /* Centre la section du portefeuille horizontalement */
+    .portfolio-container {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap; /* Permet aux éléments de passer à la ligne s'ils dépassent la largeur */
+    }
+    
+    /* Applique des styles à chaque boîte de portefeuille */
+    .portfolio-box {
+        box-shadow: 0 0 1rem var(--bg-color);
+        width: 300px;
+        margin: 10px; /* Espacement entre les boîtes */
+    }
+    
+    .portfolio-box img {
+        border-radius: 20px;
+        max-width: 100%;
+        height: auto; /* Permet aux images de conserver leur proportion */
+    }
+    
+    .portfolio h2{
+    margin-bottom: 1rem;
+    }
+    
+    .portfolio-container .portfolio-box{
+        position: relative;
+        border-radius: 2rem;
+    
+        overflow: hidden;
+        display: flex;
+    }
+    .portfolio-box img{
+        width: 100%;
+        transition: .5 ease;
+    }
+    .portfolio-box:hover img{
+        transform: scale(1.1);
+    }
+     .portfolio-layer{
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(rgba(0,0,0,.1),var(--inov-color));
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        flex-direction: column;
+        text-align: center;
+        padding: 0 1rem;
+        transform: translateY(100%);
+        transition: .5s ease;
+    }
+    .portfolio-box:hover .portfolio-layer{
+        transform: translateY(0);
+    }
+    
+    .portfolio-layer h4 {
+     font-size: 17px;
+     color: #ff3c00;
+    }
+    .portfolio-layer p{
+        font-size: 1.5rem;
+        margin: .3rem 0 1rem;
+        color: #fafafa;
+    }
+    .portfolio-layer a{
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        width: 5rem;
+        height: 5rem;
+        background: var(--text-color);
+        border-radius: 50%;
+    }
+   
+    /* Ajoute des styles pour les différentes tailles d'écran */
+    @media screen and (max-width: 768px) {
+        .portfolio-box {
+            width: calc(50% - 20px); /* Pour deux boîtes par ligne avec espacement */
+        }
+    }
+    .Contact form{
+        max-width: 70rem;
+        margin: 1rem auto;
+        text-align: center;
+        margin-bottom: 3rem;
+    }
+    .contact form .input-box {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .contact form .input-box input,
+    .contact form textarea{
+        width: 90%;
+        padding: 1.5rem;
+        font-size:1.6rem;
+        color:var(--text-color);
+        background: var(--second-bg-color);
+        border-radius: .8rem;
+        margin: .7rem 0;
+    }
+    .contact form .input-box input {
+        width: 45%;
+    }
+    .contact form textarea{
+        resize: none;
+    }
+    .contact form .btn {
+        margin: 2rem;
+        cursor:pointer;
+    }
+    
+    .footer{
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        padding: 2rem 9%;
+        background: var(--second-bg-color);
+    }
+    .footer-text{
+        font-size:1.6rem;
+    }
+    .footer-iconTop a {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        padding: .8rem;
+        background: var(--main-color);
+        border-radius: .8rem;
+        transition: .5s ease;
+    }
+    .footer-iconTop a:hover {
+        box-shadow: 0 0 1rem var(--main-color);
+    }
+
+  
+  /* Styliser le formulaire */
+  .form {
+    background-color: rgba(255, 255, 255, 0.103); /* Fond du formulaire en blanc avec opacité */
+    border-radius: 10px; /* Coins arrondis du formulaire */
+    padding:20px ; /* Espacement intérieur du formulaire */
+
+  }
+  
+  footer{
+    background-color: #000000ff;
+    position: relative;
+    width: 100%;
+    min-height: 350px;
+    padding: 3rem 1rem;
+}
+.container {
+   max-width: 1140px;
+   margin: 0 auto;
+   display: flex;
+   justify-content: center;
+   align-items: center;
+   flex-direction: column;
+
+
+}
+.row{
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
+}
+
+.col{
+   min-width: 250px;
+   color:#868484f2;
+   font-family: poppins;
+   padding:0 2rem;
+}
+.col .logo{
+   width: 300px;
+   margin-bottom:25px;
+}
+.col h3{
+   color:rgb(255, 60, 1);
+   margin-bottom: 20px;
+   position: relative;
+   cursor: pointer;
+}
+.col h3::after{
+   content: '';
+   height:3px;
+   width:0px;
+   background-color: rgb(255, 60, 1);
+   position: absolute;
+   bottom: 0;
+   left:0;
+   transition: 0.3s ease;
+
+}
+.col h3:hover::after{
+   width:30px
+}
+.col .social a i{
+   color:rgb(141, 135, 135);
+   margin-top:2rem;
+   margin-right: 5px;
+   transition: 0.3s ease;
+}
+.col .social a i:hover{
+   transform: scale(1.5);
+   color: red;
+}
+.col .links a{
+   display: block;
+   text-decoration: none;
+   color:#cfb2b2;
+   margin-bottom: 5px;
+   position: relative;
+   transition: 0.3s ease;
+}
+.col .links a::before{
+   content:'';
+   height: 16px;
+   width:3px;
+   position: absolute;
+   top:5px;
+   left:-10px;
+   background-color: rgb(255, 103, 1);
+   transition: 0.5s ease;
+   opacity: 0;
+}
+.col .links a:hover::before{
+   opacity: 1;
+}
+.col .links a:hover{
+   transform: translateX(-8px);
+   color:rgb(255, 81, 1);
+}
+.col .contact-details{
+   display: inline-flex;
+   justify-content: space-between;
+}
+.col .contact-details i{
+   margin-right:15px;
+}
+.row .form{
+   display: flex;
+   justify-content: center;
+   align-items: center;
+   padding:2rem 0;
+}
+
+/********** Responsive Design ********/
+@media(max-width:900px)
+{
+ .row{
+   flex-direction: column;
+ }
+ .col{
+   width: 100%;
+   text-align: left;
+   margin-bottom: 25px;
+ }
+}
+@media(max-width:768px)
+{
+ .row{
+   flex-direction: column;
+ }
+ .col{
+   width: 100%;
+   text-align: left;
+   margin-bottom: 20px;
+ }
+}
+@media screen and (max-width: 468px) {
+    .row p{
+         width: 90%;
+    }
+}

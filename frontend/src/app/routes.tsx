@@ -16,6 +16,7 @@ import { LogsDiagnosticsPage } from '@/pages/super-admin/LogsDiagnosticsPage';
 import { IncidentsPage } from '@/pages/super-admin/IncidentsPage';
 import { WireguardPage } from '@/pages/super-admin/WireguardPage';
 import { SystemSettingsPage } from '@/pages/super-admin/SystemSettingsPage';
+import { TeamRolesPage } from '@/pages/super-admin/TeamRolesPage';
 import { AdminOverviewPage } from '@/pages/admin/AdminOverviewPage';
 import { AdminStatisticsPage } from '@/pages/admin/AdminStatisticsPage';
 import { BatchesPage } from '@/pages/admin/BatchesPage';
@@ -26,6 +27,7 @@ import { PointsOfSalePage } from '@/pages/admin/PointsOfSalePage';
 import { WifiZonesPage } from '@/pages/admin/WifiZonesPage';
 import { VendorsPage } from '@/pages/admin/VendorsPage';
 import { AccountingPage } from '@/pages/admin/AccountingPage';
+import { OnlinePayoutsPage } from '@/pages/admin/OnlinePayoutsPage';
 import { VendorCashPage as AdminVendorCashPage } from '@/pages/admin/VendorCashPage';
 import { CommissionsPage } from '@/pages/admin/CommissionsPage';
 import { AdminRoutersPage } from '@/pages/admin/AdminRoutersPage';
@@ -151,6 +153,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="incidents" element={<IncidentsPage />} />
         <Route path="wireguard" element={<WireguardPage />} />
         <Route path="settings" element={<SystemSettingsPage />} />
+        <Route path="team" element={<TeamRolesPage />} />
       </Route>
 
       {/* =================================================================== */}
@@ -196,6 +199,7 @@ export function AppRoutes(): React.JSX.Element {
 
         {/* Comptabilité & Trésorerie */}
         <Route path="accounting" element={<AccountingPage />} />
+        <Route path="online-payouts" element={<OnlinePayoutsPage />} />
 
         {/* Caisse des vendeurs : argent des tickets vendus à verser */}
         <Route path="vendor-cash" element={<AdminVendorCashPage />} />

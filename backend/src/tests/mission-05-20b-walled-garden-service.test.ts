@@ -584,4 +584,24 @@ describe('MISSION 05.20-B : Service de gestion du MikroTik Walled Garden', () =>
       expect(result.ipRules).toHaveLength(1);
     });
   });
+
+  it('Session partagée : withRouterClient réutilise le client fourni au lieu d\'en créer un par appel', async () => {
+    let created = 0;
+    const originalCreate = clientFactory.createClient.bind(clientFactory);
+    (clientFactory as any).createClient = (cfg: any) => {
+      created++;
+      return originalCreate(cfg);
+    };
+    const shared = originalCreate({ routerId: ROUTER_ID } as any);
+
+    await service.withRouterClient(ROUTER_ID, shared, async () => {
+      await service.listRules(ROUTER_ID);
+      await service.listRules(ROUTER_ID);
+    });
+    expect(created).toBe(0);
+
+    // Hors de withRouterClient : comportement normal (un client par appel)
+    await service.listRules(ROUTER_ID);
+    expect(created).toBe(1);
+  });
 });

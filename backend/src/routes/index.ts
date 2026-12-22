@@ -4,6 +4,7 @@ import { planRoutes } from './plan.routes';
 import { pointOfSaleRoutes } from './point-of-sale.routes';
 import { batchRoutes } from './batch.routes';
 import { wifiZoneRoutes } from './wifi-zone.routes';
+import { staffRoleRoutes } from './staff-role.routes';
 import { vendorRoutes } from './vendor.routes';
 import { commissionRoutes } from './commission.routes';
 import { dashboardRoutes } from './dashboard.routes';
@@ -11,6 +12,7 @@ import { routerRoutes } from './router.routes';
 import { incidentRoutes } from './incident.routes';
 import { wireguardRoutes } from './wireguard.routes';
 import { withdrawalRoutes } from './withdrawal.routes';
+import { onlinePayoutAdminRoutes, onlinePayoutWebhookRoutes } from './online-payout.routes';
 import { authRoutes } from './auth.routes';
 import { notificationRoutes } from './notification.routes';
 import { publicRoutes } from './public.routes';
@@ -21,6 +23,8 @@ import { vendorCashRoutes } from './vendor-cash.routes';
 
 const apiRouter = Router();
 
+// Notification MoneyFusion des retraits (avant le routeur public général)
+apiRouter.use('/public/payouts', onlinePayoutWebhookRoutes);
 // Endpoints publics (visiteurs non connectés & portail captif) /api/v1/public
 apiRouter.use('/public', publicRoutes);
 
@@ -44,6 +48,7 @@ apiRouter.use('/batches', batchRoutes);
 
 // Zones Wi-Fi /api/v1/wifi-zones
 apiRouter.use('/wifi-zones', wifiZoneRoutes);
+apiRouter.use('/staff-roles', staffRoleRoutes);
 
 // Vendeurs /api/v1/vendors
 apiRouter.use('/vendors', vendorRoutes);
@@ -62,6 +67,9 @@ apiRouter.use('/admin/wireguard', wireguardRoutes);
 
 // Demandes de retraits vendeurs /api/v1/admin/withdrawals
 apiRouter.use('/admin/withdrawals', withdrawalRoutes);
+
+// Retrait des revenus en ligne (MoneyFusion → Mobile Money) /api/v1/admin/online-payouts
+apiRouter.use('/admin/online-payouts', onlinePayoutAdminRoutes);
 
 // Gestionnaire de fichiers Hotspot / Portails captifs MikroTik /api/v1/admin/captive-portals
 apiRouter.use('/admin/captive-portals', captivePortalRoutes);

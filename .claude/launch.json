@@ -34,6 +34,16 @@
       "port": 5180
     },
     {
+      "name": "portail-hd3c",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "portails/apercu-routeur.js",
+        "portails/hd3c-nouveau",
+        "5181"
+      ],
+      "port": 5181
+    },
+    {
       "name": "frontend-api-prod",
       "runtimeExecutable": "cmd",
       "runtimeArgs": [

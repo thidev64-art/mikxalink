@@ -51,6 +51,8 @@ export interface WifiZoneItem {
   description?: string | null;
   routerIds: string[];
   status: 'active' | 'inactive' | 'archived';
+  /** Frais MoneyFusion ajoutés au prix payé par le client en ligne (absent = oui). */
+  customerPaysOnlineFees?: boolean;
   archivedAt?: string | null;
   archivedBy?: string | null;
   archiveReason?: string | null;
@@ -136,6 +138,7 @@ export const infrastructureService = {
       description?: string | null;
       routerIds?: string[];
       status?: 'active' | 'inactive';
+      customerPaysOnlineFees?: boolean;
     }
   ): Promise<WifiZoneItem> {
     return apiClient.patch<WifiZoneItem>(`/wifi-zones/${id}`, payload);

@@ -18,6 +18,7 @@ export type NotificationType =
   | 'ticket_created'
   | 'router_unreachable'
   | 'router_restored'
+  | 'online_payout'
   | 'vendor_cash_alert'
   | 'walled_garden_sync_failed'
   | 'ticket_return_requested'

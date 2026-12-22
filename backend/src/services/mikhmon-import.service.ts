@@ -49,6 +49,19 @@ export interface MikhmonAnalysis {
   totalUsers: number;
 }
 
+/** Groupe de tickets importés non rattachés (même forfait, même note Mikhmon). */
+export interface ImportedTicketGroup {
+  key: string;
+  planId: string;
+  planName: string;
+  unitPriceXOF: number;
+  /** Note Mikhmon commune (souvent la date du lot et le nom du vendeur), null si aucune. */
+  label: string | null;
+  count: number;
+  ticketIds: string[];
+  sampleCodes: string[];
+}
+
 export interface MikhmonImportInput {
   profiles: Array<{ profileName: string; planName?: string; priceXOF?: number }>;
   include: { unused: boolean; active: boolean; finished: boolean };
@@ -191,6 +204,69 @@ export class MikhmonImportService {
     // Profils Mikhmon et profils avec des utilisateurs d'abord
     analysis.sort((a, b) => Number(!!b.mikhmon) - Number(!!a.mikhmon) || b.counts.total - a.counts.total);
     return { routerId: router.id, routerName: router.name, routerOffsetMinutes: offset, profiles: analysis, totalUsers: users.length };
+  }
+
+  /**
+   * Relit les notes (commentaires) des comptes sur le routeur et les recopie sur les tickets importés.
+   * Utile pour les tickets importés avant que la note ne soit conservée.
+   */
+  async refreshRouterComments(routerId: string, context: ExecutionContext): Promise<{ updated: number; scanned: number }> {
+    this.requireAdmin(context);
+    const { router, client } = await this.loadRouter(routerId);
+    const users = await client.listHotspotUsers();
+    const commentByCode = new Map(users.map((u) => [u.name.toUpperCase(), (u.comment || '').trim() || null]));
+    const tickets = this.ticketRepo.findByProvisionedRouterId
+      ? await this.ticketRepo.findByProvisionedRouterId(router.id, MAX_TICKETS_PER_IMPORT * 2)
+      : [];
+    let updated = 0;
+    let scanned = 0;
+    for (const t of tickets) {
+      if (t.originType !== 'imported' && !t.importedFromRouter) continue;
+      scanned++;
+      const comment = commentByCode.get(t.code.toUpperCase());
+      if (comment === undefined) continue;
+      if ((t.routerComment ?? null) === comment && t.importedFromRouter) continue;
+      await this.ticketRepo.update(t.id, { routerComment: comment, importedFromRouter: true });
+      updated++;
+    }
+    return { updated, scanned };
+  }
+
+  /**
+   * Tickets importés encore jamais utilisés et rattachés à aucun lot, regroupés par forfait et par note
+   * Mikhmon : chaque groupe correspond en pratique à un lot généré dans Mikhmon.
+   */
+  async listUnassignedImportedGroups(routerId: string, context: ExecutionContext): Promise<ImportedTicketGroup[]> {
+    this.requireAdmin(context);
+    const router = await this.routerRepo.findById(routerId);
+    if (!router) throw new NotFoundError('Routeur introuvable.');
+    const tickets = this.ticketRepo.findByProvisionedRouterId
+      ? await this.ticketRepo.findByProvisionedRouterId(router.id, MAX_TICKETS_PER_IMPORT * 2)
+      : [];
+    const groups = new Map<string, ImportedTicketGroup>();
+    for (const t of tickets) {
+      if (t.originType !== 'imported' || t.batchId || t.status !== 'available') continue;
+      const label = (t.routerComment || '').trim() || null;
+      const key = `${t.planId}|${label ?? ''}`;
+      let g = groups.get(key);
+      if (!g) {
+        g = {
+          key,
+          planId: t.planId,
+          planName: t.planSnapshot?.planName ?? t.planId,
+          unitPriceXOF: t.planSnapshot?.priceAmountXOF ?? 0,
+          label,
+          count: 0,
+          ticketIds: [],
+          sampleCodes: [],
+        };
+        groups.set(key, g);
+      }
+      g.count++;
+      g.ticketIds.push(t.id);
+      if (g.sampleCodes.length < 3) g.sampleCodes.push(t.code);
+    }
+    return Array.from(groups.values()).sort((a, b) => a.planName.localeCompare(b.planName) || b.count - a.count);
   }
 
   async import(routerId: string, input: MikhmonImportInput, context: ExecutionContext): Promise<MikhmonImportResult> {
@@ -425,6 +501,8 @@ export class MikhmonImportService {
       planId: plan.id,
       planSnapshot: snapshot,
       originType: 'imported',
+      importedFromRouter: true,
+      routerComment: (user.comment || '').trim() || null,
       batchId: null,
       originPointOfSaleId: null,
       status,

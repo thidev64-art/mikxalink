@@ -76,6 +76,8 @@ export interface ITicketRepository extends IBaseRepository<TicketEntity> {
   /** Tickets déjà utilisés par un appareil (MAC en majuscules, relevée par la synchronisation). */
   findByMacAddress?(macAddress: string, limit?: number): Promise<TicketEntity[]>;
   findByOriginPointOfSaleId(pointOfSaleId: string, limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
+  /** Tickets créés sur un routeur donné (provisionedRouterId). */
+  findByProvisionedRouterId?(routerId: string, limit?: number): Promise<TicketEntity[]>;
   findByStatuses?(statuses: TicketStatus[], limit?: number, tx?: TransactionContext): Promise<TicketEntity[]>;
   countByOriginType?(originType: TicketOriginType, tx?: TransactionContext): Promise<number>;
   /** Nombre de tickets d'un lot dans l'un des statuts donnés (requête de comptage, une lecture facturée). */
@@ -106,6 +108,8 @@ export interface IPaymentRepository extends IBaseRepository<PaymentEntity> {
   findByPaymentReference(reference: string): Promise<PaymentEntity | null>;
   findByProviderTransactionId(providerTxId: string): Promise<PaymentEntity | null>;
   findByRelatedEntity(relatedEntityType: PaymentRelatedEntityType, relatedEntityId: string): Promise<PaymentEntity[]>;
+  /** Paiements d'un prestataire (calcul des revenus en ligne disponibles au retrait). */
+  findByProvider?(provider: string, limit?: number): Promise<PaymentEntity[]>;
 }
 
 export interface IOrderRepository extends IBaseRepository<PublicOrderEntity> {
@@ -216,3 +220,13 @@ export interface ICustomerWalletMovementRepository
   extends IBaseRepository<import('../../domain/types').CustomerWalletMovementEntity> {
   findByWalletId(walletId: string, limit?: number): Promise<import('../../domain/types').CustomerWalletMovementEntity[]>;
 }
+
+export interface IOnlinePayoutBeneficiaryRepository
+  extends IBaseRepository<import('../../domain/types').OnlinePayoutBeneficiaryEntity> {}
+
+export interface IOnlinePayoutRepository extends IBaseRepository<import('../../domain/types').OnlinePayoutEntity> {
+  findByProviderToken(token: string): Promise<import('../../domain/types').OnlinePayoutEntity | null>;
+}
+
+export interface IOnlinePayoutLedgerRepository
+  extends IBaseRepository<import('../../domain/types').OnlinePayoutLedgerEntity> {}

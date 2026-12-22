@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<meta http-equiv="pragma" content="no-cache">
+<meta http-equiv="expires" content="-1">
+$(if refresh-timeout)
+<meta http-equiv="refresh" content="$(refresh-timeout-secs)">
+$(endif)
+<title>HD3C Wi-Fi — Ma session</title>
+<link rel="stylesheet" href="style.css">
+<script type="text/javascript">
+$(if advert-pending == 'yes')
+  var popup = '';
+  function focusAdvert() { if (window.focus) { popup.focus(); } }
+  function openAdvert() {
+    popup = open('$(link-advert)', 'hotspot_advert', '');
+    setTimeout(focusAdvert, 1000);
+  }
+$(endif)
+  function openLogout() {
+    if (window.name != 'hotspot_status') { return true; }
+    open('$(link-logout)', 'hotspot_logout', 'toolbar=0,location=0,directories=0,status=0,menubars=0,resizable=1,width=320,height=480');
+    window.close();
+    return false;
+  }
+</script>
+</head>
+<body $(if advert-pending == 'yes') onload="openAdvert()" $(endif)>
+<div class="app" style="padding-bottom:28px">
+  <header class="appbar">
+    <img class="logo" src="img/logo.png" alt="HD3C">
+    <span class="status-chip"><span class="dot"></span>En ligne</span>
+  </header>
+  <h1 class="hero">Vous êtes<br><span class="soft">en ligne</span></h1>
+  $(if login-by == 'trial')
+  <p class="lead">Accès d’essai</p>
+  $(elif login-by != 'mac')
+  <p class="lead">Ticket <span class="user-pill">$(username)</span></p>
+  $(else)
+  <p class="lead">Bonne navigation !</p>
+  $(endif)
+
+  $(if blocked == 'yes')
+  <div class="alert alert-info" role="status"><span>Une annonce doit être affichée : <a href="$(link-advert)" target="hotspot_advert">ouvrir l’annonce</a>.</span></div>
+  $(endif)
+
+  <div class="dark-card">
+    <div class="stats">
+      $(if session-time-left)
+      <div class="stat"><b class="orange">$(session-time-left)</b><span>Temps restant</span></div>
+      $(endif)
+      <div class="stat"><b>$(uptime)</b><span>Connecté depuis</span></div>
+    </div>
+    <div class="bar"><i></i></div>
+    <div class="card-foot" style="margin-top:0"><span>Appareil $(mac)</span><span>$(ip)</span></div>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><span class="big">$(bytes-out-nice)</span><span class="small">Téléchargé</span></div>
+    <div class="tile black"><span class="big orange">$(bytes-in-nice)</span><span class="small">Envoyé</span></div>
+  </div>
+  $(if remain-bytes-total)
+  <div class="tiles"><div class="tile"><span class="big">$(remain-bytes-total-nice)</span><span class="small">Données restantes</span></div></div>
+  $(endif)
+  <p class="device">$(if refresh-timeout)Mise à jour toutes les $(refresh-timeout)$(endif)</p>
+
+  $(if login-by-mac != 'yes')
+  <form action="$(link-logout)" name="logout" onsubmit="return openLogout()" style="margin-top:16px">
+    <button type="submit" class="btn btn-black">Se déconnecter</button>
+  </form>
+  $(endif)
+  <p class="footer">HD3C Wi-Fi · 98 17 16 51</p>
+</div>
+</body>
+</html>

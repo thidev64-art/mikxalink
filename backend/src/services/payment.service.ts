@@ -764,11 +764,19 @@ export class PaymentService {
     const confirmedAt = this.now();
     const providerTxnId = verification.providerTransactionId.trim();
     let paymentId: string;
+    // Frais prélevés par MoneyFusion : rapportés comme « net + frais » (brut − montant)
+    const providerFeeXOF =
+      typeof verification.grossAmountXOF === 'number' &&
+      Number.isFinite(verification.grossAmountXOF) &&
+      verification.grossAmountXOF > verification.amountXOF
+        ? Math.round(verification.grossAmountXOF - verification.amountXOF)
+        : null;
+    const netReceivedXOF = providerFeeXOF !== null ? orderChargeXOF(order) - providerFeeXOF : null;
 
     if (payment) {
       await this.paymentRepo.update(
         payment.id,
-        { status: 'confirmed', confirmedAt, providerTransactionId: providerTxnId },
+        { status: 'confirmed', confirmedAt, providerTransactionId: providerTxnId, providerFeeXOF, netReceivedXOF },
         tx,
         payment
       );
@@ -791,6 +799,8 @@ export class PaymentService {
           relatedEntityType: 'order',
           relatedEntityId: order.id,
           metadata: { rawWebhook: verification.rawPayload, webhookEventKey: eventKey },
+          providerFeeXOF,
+          netReceivedXOF,
         },
         undefined,
         tx
@@ -800,7 +810,7 @@ export class PaymentService {
 
     await this.orderRepo.update(
       order.id,
-      { status: 'paid', paidAt: confirmedAt, paymentId, paidWith: 'gateway' },
+      { status: 'paid', paidAt: confirmedAt, paymentId, paidWith: 'gateway', providerFeeXOF, netReceivedXOF },
       tx,
       order
     );

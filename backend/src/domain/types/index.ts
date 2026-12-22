@@ -10,3 +10,4 @@ export * from './onboarding.types';
 export * from './push.types';
 export * from './vendor-cash.types';
 export * from './wallet.types';
+export * from './online-payout.types';

@@ -3,12 +3,14 @@ import { Outlet } from 'react-router-dom';
 import { AppNavbar } from '@/components/common/AppNavbar';
 import { AppSidebar } from '@/components/common/AppSidebar';
 import { WorkspaceCanvas } from '@/components/common/WorkspaceCanvas';
-import { MobileBottomNav } from '@/components/common/MobileBottomNav';
+import { MobileAppChrome } from '@/components/mobile/MobileAppChrome';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { ClerkMissingBanner } from '@/components/common/ClerkMissingBanner';
 import { ToastProvider } from '@/components/ui/Toast';
 
 export function SuperAdminLayout(): React.JSX.Element {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const isMobile = useIsMobile();
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('tikwifi_sidebar_mode');
@@ -32,13 +34,13 @@ export function SuperAdminLayout(): React.JSX.Element {
 
   return (
     <ToastProvider>
-      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#E4E7EC] font-sans text-[#171717] antialiased">
+      <div className="ios-app h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#F2F2F7] font-sans text-[#171717] antialiased lg:h-screen lg:bg-[#E4E7EC] lg:[font-family:inherit]">
         <ClerkMissingBanner />
-        <AppNavbar
+        {!isMobile && <AppNavbar
           role="super_admin"
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
           isSidebarOpen={isSidebarOpen}
-        />
+        />}
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
           <AppSidebar
@@ -54,7 +56,7 @@ export function SuperAdminLayout(): React.JSX.Element {
           </WorkspaceCanvas>
         </div>
 
-        <MobileBottomNav role="super_admin" onOpenMenu={() => setIsSidebarOpen(true)} />
+        {isMobile && <MobileAppChrome role="super_admin" />}
       </div>
     </ToastProvider>
   );

@@ -15,6 +15,17 @@ import { PageAlert } from '@/components/ui/PageAlert';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { batchService, TicketBatchItem } from '@/services/batchService';
 
+/** Statuts d'un lot, en clair. */
+const BATCH_STATUS_LABELS: Record<string, string> = {
+  draft: 'Brouillon',
+  generated: 'Créé, pas encore remis',
+  assigned: 'Chez le vendeur',
+  in_reconciliation: 'Versements en cours',
+  closed: 'Clôturé',
+  settled: 'Commission payée',
+  cancelled: 'Supprimé',
+};
+
 export function AccountingPage(): React.JSX.Element {
   const [batches, setBatches] = useState<TicketBatchItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,7 +47,8 @@ export function AccountingPage(): React.JSX.Element {
     setLoading(true);
     try {
       const data = await batchService.listBatches();
-      setBatches(data);
+      // Les lots supprimés (créés par erreur) n'ont aucune opération comptable
+      setBatches((data || []).filter((b) => b.status !== 'cancelled'));
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Erreur lors du chargement des comptes de lots' });
     } finally {
@@ -193,7 +205,7 @@ export function AccountingPage(): React.JSX.Element {
                             : 'default'
                         }
                       >
-                        {batch.status}
+                        {BATCH_STATUS_LABELS[batch.status] || batch.status}
                       </Badge>
                     </td>
                     <td className="px-4 py-3 font-semibold text-slate-800">
@@ -207,8 +219,14 @@ export function AccountingPage(): React.JSX.Element {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
-                        {batch.status !== 'closed' && batch.status !== 'settled' && batch.status !== 'cancelled' && (
+                        {(batch.status === 'draft' || batch.status === 'generated') && (
+                          <span className="text-xs text-slate-500" data-testid="batch-not-assigned">
+                            Pas encore remis à un vendeur
+                          </span>
+                        )}
+                        {(batch.status === 'assigned' || batch.status === 'in_reconciliation') && (
                           <>
+                            {(batch.dueAmountXOF || 0) > 0 && (
                             <Button
                               size="sm"
                               variant="outline"
@@ -221,6 +239,7 @@ export function AccountingPage(): React.JSX.Element {
                             >
                               Encaisser
                             </Button>
+                            )}
 
                             <Button
                               size="sm"
@@ -236,7 +255,7 @@ export function AccountingPage(): React.JSX.Element {
 
                             <Button
                               size="sm"
-                              variant="primary"
+                              variant={(batch.dueAmountXOF || 0) === 0 ? 'primary' : 'outline'}
                               onClick={() => {
                                 setSelectedBatch(batch);
                                 setReconcileForm({ approvedDiscrepancyAmountXOF: 0, discrepancyReason: '', notes: '' });

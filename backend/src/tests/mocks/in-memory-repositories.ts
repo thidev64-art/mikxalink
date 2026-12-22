@@ -272,6 +272,12 @@ export class InMemoryTicketRepository
       .slice(0, limit);
   }
 
+  async findByProvisionedRouterId(routerId: string, limit = 5000): Promise<TicketEntity[]> {
+    return Array.from(this.items.values())
+      .filter((t) => t.provisionedRouterId === routerId)
+      .slice(0, limit);
+  }
+
   async findByOriginPointOfSaleId(pointOfSaleId: string, limit = 1000, tx?: any): Promise<TicketEntity[]> {
     tx?.recordRead?.('findByOriginPointOfSaleId');
     return Array.from(this.items.values())
@@ -1071,3 +1077,20 @@ export class InMemoryCustomerWalletMovementRepository extends InMemoryBaseReposi
       .map((m) => ({ ...m }));
   }
 }
+
+export class InMemoryOnlinePayoutBeneficiaryRepository extends InMemoryBaseRepository<
+  import('../../domain/types').OnlinePayoutBeneficiaryEntity
+> {}
+
+export class InMemoryOnlinePayoutRepository extends InMemoryBaseRepository<
+  import('../../domain/types').OnlinePayoutEntity
+> {
+  async findByProviderToken(token: string) {
+    const found = Array.from(this.items.values()).find((p) => p.providerToken === token);
+    return found ? { ...found } : null;
+  }
+}
+
+export class InMemoryOnlinePayoutLedgerRepository extends InMemoryBaseRepository<
+  import('../../domain/types').OnlinePayoutLedgerEntity
+> {}

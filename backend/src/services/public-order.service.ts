@@ -34,6 +34,7 @@ import { sanitizeHotspotLoginUrl } from '../utils/url-validator';
 import { OrderFulfillmentService } from './order-fulfillment.service';
 import {
   computeOnlineCharge,
+  onlineFeePercentForZone,
   CustomerWalletService,
   orderChargeXOF,
 } from './customer-wallet.service';
@@ -143,6 +144,7 @@ export class PublicOrderService {
         amountXOF: existingOrder.amountXOF,
         paymentAmountXOF: orderChargeXOF(existingOrder),
         walletTopUpXOF: existingOrder.walletTopUpXOF ?? 0,
+        paymentFeeXOF: existingOrder.paymentFeeXOF ?? 0,
         currency: 'XOF',
         planName: existingOrder.planSnapshot.planName,
         durationMinutes: existingOrder.planSnapshot.durationMinutes,
@@ -350,7 +352,11 @@ export class PublicOrderService {
       // 6. Règle absolue de tarification : lecture exclusive depuis Firestore
       const amountXOF = plan.priceAmountXOF;
       // Paiement minimum MoneyFusion : sous 200 F, le client paie 200 F et garde la différence en solde
-      const { paymentAmountXOF, walletTopUpXOF } = computeOnlineCharge(amountXOF);
+      const { paymentAmountXOF, walletTopUpXOF, paymentFeeXOF } = computeOnlineCharge(
+        amountXOF,
+        undefined,
+        onlineFeePercentForZone(zone)
+      );
 
       // 7. Constitution du snapshot inaltérable du forfait
       const planSnapshot: PlanSnapshot = {
@@ -405,6 +411,7 @@ export class PublicOrderService {
         amountXOF,
         paymentAmountXOF,
         walletTopUpXOF,
+        paymentFeeXOF,
         currency: 'XOF',
         status: 'pending_payment',
         expiresAt,
@@ -444,6 +451,7 @@ export class PublicOrderService {
         amountXOF: order.amountXOF,
         paymentAmountXOF,
         walletTopUpXOF,
+        paymentFeeXOF,
         currency: 'XOF',
         planName: plan.name,
         durationMinutes: plan.durationMinutes,
@@ -461,6 +469,7 @@ export class PublicOrderService {
           amountXOF: order.amountXOF,
           paymentAmountXOF,
           walletTopUpXOF,
+          paymentFeeXOF,
           currency: 'XOF',
           planName: plan.name,
           durationMinutes: plan.durationMinutes,

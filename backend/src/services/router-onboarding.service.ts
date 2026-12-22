@@ -1238,6 +1238,16 @@ export class RouterOnboardingService {
         vpnSession.vpnIp || session.vpnIp
       }${vpnSession.uptime ? `, actif depuis ${vpnSession.uptime}` : ''})`,
     });
+    const saveProgress = async (): Promise<void> => {
+      try {
+        session = await this.sessionRepo.update(session!.id, { steps });
+      } catch {
+        // Simple affichage de progression : ne jamais faire échouer la vérification pour ça
+      }
+    };
+
+    // Progression visible pendant la vérification (l'écran relit l'état toutes les quelques secondes)
+    await saveProgress();
 
     // -------------------------------------------------------------------------
     // 2. CONNEXION RÉELLE VIA RELAIS mTLS + VALIDATION CERTIFICAT + API ROUTEROS
@@ -1339,6 +1349,9 @@ export class RouterOnboardingService {
       onboardingStatus: session.credentialsRotatedAt ? 'configuring' : 'rotating_credentials',
     });
     router = (await this.routerRepo.findById(routerId)) || router;
+
+    // Progression visible pendant la vérification (l'écran relit l'état toutes les quelques secondes)
+    await saveProgress();
 
     // -------------------------------------------------------------------------
     // 3. ROTATION AUTOMATIQUE DES IDENTIFIANTS PROVISOIRES (API + PPP)
@@ -1542,62 +1555,68 @@ export class RouterOnboardingService {
       });
     }
 
+    const inRouterSession = <T>(fn: () => Promise<T>): Promise<T> =>
+      client.withSharedSession ? client.withSharedSession(fn) : fn();
+
     // 4b. Synchronisation idempotente des profils Hotspot liés aux forfaits de la zone/routeur
     try {
-      let syncedProfilesCount = 0;
-      const candidatePlans = this.planRepo
-        ? (await this.planRepo.findActive()).filter(
-            (p) =>
-              p.status === 'active' &&
-              // Profils Mikhmon importés : gérés par Mikhmon, jamais réalignés par Mikxalink
-              !p.importSource &&
-              (p.routerId === routerId ||
-                (!p.routerId && p.zoneId && (router!.zoneIds || []).includes(p.zoneId)))
-          )
-        : [];
-
-      if (candidatePlans.length > 0) {
-        const existingProfiles = await client.listHotspotProfiles();
-        const existingByName = new Map(existingProfiles.map((p) => [p.name, p]));
-
-        for (const plan of candidatePlans) {
-          const profileName = (plan.mikrotikProfile || '').trim();
-          if (!profileName || profileName === 'default') continue;
-
-          if (existingByName.has(profileName)) {
-            await client.updateHotspotProfile(profileName, {
-              rateLimit: plan.rateLimit,
-              sharedUsers: plan.sharedUsers || 1,
-            });
-            await alignProfileRouterSettings(client as any, profileName, existingByName.get(profileName)!, plan);
-          } else {
-            await client.createHotspotProfile({
-              name: profileName,
-              rateLimit: plan.rateLimit,
-              sharedUsers: plan.sharedUsers || 1,
-              ...planProfileRouterSettings(plan),
-            });
+      // Une seule session RouterOS pour toutes les commandes des profils (tunnel lent)
+      await inRouterSession(async () => {
+        let syncedProfilesCount = 0;
+        const candidatePlans = this.planRepo
+          ? (await this.planRepo.findActive()).filter(
+              (p) =>
+                p.status === 'active' &&
+                // Profils Mikhmon importés : gérés par Mikhmon, jamais réalignés par Mikxalink
+                !p.importSource &&
+                (p.routerId === routerId ||
+                  (!p.routerId && p.zoneId && (router!.zoneIds || []).includes(p.zoneId)))
+            )
+          : [];
+  
+        if (candidatePlans.length > 0) {
+          const existingProfiles = await client.listHotspotProfiles();
+          const existingByName = new Map(existingProfiles.map((p) => [p.name, p]));
+  
+          for (const plan of candidatePlans) {
+            const profileName = (plan.mikrotikProfile || '').trim();
+            if (!profileName || profileName === 'default') continue;
+  
+            if (existingByName.has(profileName)) {
+              await client.updateHotspotProfile(profileName, {
+                rateLimit: plan.rateLimit,
+                sharedUsers: plan.sharedUsers || 1,
+              });
+              await alignProfileRouterSettings(client as any, profileName, existingByName.get(profileName)!, plan);
+            } else {
+              await client.createHotspotProfile({
+                name: profileName,
+                rateLimit: plan.rateLimit,
+                sharedUsers: plan.sharedUsers || 1,
+                ...planProfileRouterSettings(plan),
+              });
+            }
+            syncedProfilesCount++;
           }
-          syncedProfilesCount++;
+  
+          await ensureMacCookieLogin(client);
+  
+          // Relecture réelle de vérification
+          const verifiedProfiles = await client.listHotspotProfiles();
+          detectedInfo.profilesSyncedCount = syncedProfilesCount;
+          steps = updateStepInList(steps, 'profiles_synced', {
+            status: 'completed',
+            detail: `${syncedProfilesCount} profil(s) synchronisé(s) et vérifié(s) (${verifiedProfiles.length} au total sur le routeur)`,
+          });
+        } else {
+          const verifiedProfiles = await client.listHotspotProfiles();
+          detectedInfo.profilesSyncedCount = 0;
+          steps = updateStepInList(steps, 'profiles_synced', {
+            status: 'completed',
+            detail: `Aucun forfait rattaché pour le moment (${verifiedProfiles.length} profil(s) présents sur le routeur)`,
+          });
         }
-
-        await ensureMacCookieLogin(client);
-
-        // Relecture réelle de vérification
-        const verifiedProfiles = await client.listHotspotProfiles();
-        detectedInfo.profilesSyncedCount = syncedProfilesCount;
-        steps = updateStepInList(steps, 'profiles_synced', {
-          status: 'completed',
-          detail: `${syncedProfilesCount} profil(s) synchronisé(s) et vérifié(s) (${verifiedProfiles.length} au total sur le routeur)`,
         });
-      } else {
-        const verifiedProfiles = await client.listHotspotProfiles();
-        detectedInfo.profilesSyncedCount = 0;
-        steps = updateStepInList(steps, 'profiles_synced', {
-          status: 'completed',
-          detail: `Aucun forfait rattaché pour le moment (${verifiedProfiles.length} profil(s) présents sur le routeur)`,
-        });
-      }
     } catch (profErr: unknown) {
       const safeErr = redactSensitiveText(
         profErr instanceof Error ? profErr.message : 'Erreur de synchronisation des profils Hotspot'
@@ -1622,13 +1641,21 @@ export class RouterOnboardingService {
       };
     }
 
+    await saveProgress();
+
     // 4c. Synchronisation Walled Garden (Mikxalink Frontend, Backend, MoneyFusion, Polices)
     try {
-      const wgSync = await this.walledGardenService.syncPurchaseJourneyRules(routerId, {
-        includeFontsCdn: true,
-        includeHttpsIpRules: true,
-        includeMoneyFusion: true,
-      });
+      // Toutes les règles dans UNE session : auparavant chaque règle rouvrait plusieurs connexions
+      // (relecture des listes + écriture), soit plusieurs minutes à travers le tunnel.
+      const wgSync = await inRouterSession(() =>
+        this.walledGardenService.withRouterClient(routerId, client, () =>
+          this.walledGardenService.syncPurchaseJourneyRules(routerId, {
+            includeFontsCdn: true,
+            includeHttpsIpRules: true,
+            includeMoneyFusion: true,
+          })
+        )
+      );
 
       detectedInfo.walledGardenStatus = wgSync.status;
       detectedInfo.walledGardenRulesCount = wgSync.report.summary.presentCount;

@@ -302,6 +302,11 @@ export function PublicPaymentPage(): React.JSX.Element {
                 dont {formatPriceXOF(session?.walletTopUpXOF ?? 0)} sur votre solde
               </span>
             )}
+            {(session?.paymentFeeXOF ?? 0) > 0 && (
+              <span className="text-[11px] text-ink-muted block" data-testid="payment-fee-note">
+                dont {formatPriceXOF(session?.paymentFeeXOF ?? 0)} de frais Mobile Money
+              </span>
+            )}
           </div>
         </div>
 

@@ -34,6 +34,7 @@ import {
   LogOut,
   X,
   Wallet,
+  Banknote,
 } from 'lucide-react';
 import { useAuthUser } from '@/hooks/useAuthUser';
 import { useAnimatedUnmount } from '@/hooks/useAnimatedUnmount';
@@ -48,19 +49,19 @@ export interface AppSidebarProps {
   onToggleCollapse?: () => void;
 }
 
-interface NavItem {
+export interface NavItem {
   name: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
 }
 
-interface NavSection {
+export interface NavSection {
   title: string;
   items: NavItem[];
 }
 
-const superAdminSections: NavSection[] = [
+export const superAdminSections: NavSection[] = [
   {
     title: 'Supervision',
     items: [
@@ -73,6 +74,7 @@ const superAdminSections: NavSection[] = [
   {
     title: 'Sécurité',
     items: [
+      { name: 'Équipe & rôles', href: '/super-admin/team', icon: Users },
       { name: 'Audits Sécurité', href: '/super-admin/security', icon: ShieldCheck },
       { name: 'Logs Applicatifs', href: '/super-admin/logs', icon: Activity },
       { name: 'Incidents', href: '/super-admin/incidents', icon: AlertTriangle },
@@ -81,7 +83,7 @@ const superAdminSections: NavSection[] = [
   },
 ];
 
-const adminSections: NavSection[] = [
+export const adminSections: NavSection[] = [
   {
     title: 'Commercial',
     items: [
@@ -91,6 +93,7 @@ const adminSections: NavSection[] = [
       { name: 'Clients', href: '/admin/customers', icon: Users },
       { name: 'Caisse des vendeurs', href: '/admin/vendor-cash', icon: Wallet },
       { name: 'Trésorerie', href: '/admin/accounting', icon: FinanceIcon },
+      { name: 'Retraits en ligne', href: '/admin/online-payouts', icon: Banknote },
       { name: 'Commissions', href: '/admin/commissions', icon: CommissionIcon },
     ],
   },
@@ -124,7 +127,7 @@ const adminSections: NavSection[] = [
   },
 ];
 
-const vendorSections: NavSection[] = [
+export const vendorSections: NavSection[] = [
   {
     title: 'Mon Activité',
     items: [
@@ -144,6 +147,11 @@ const vendorSections: NavSection[] = [
     ],
   },
 ];
+
+/** Sections du menu pour un espace (réutilisées par le menu mobile iOS). */
+export function getNavSections(role: UserRole): NavSection[] {
+  return role === 'super_admin' ? superAdminSections : role === 'vendor' ? vendorSections : adminSections;
+}
 
 /**
  * Rail latéral flottant blanc Finexy (`e691f8a6`) :

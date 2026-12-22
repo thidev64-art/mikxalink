@@ -27,6 +27,12 @@ export interface PublicOrderEntity extends BaseDomainEntity {
    * Absent sur les commandes antérieures au solde client (= amountXOF).
    */
   paymentAmountXOF?: number;
+  /** Frais Mobile Money ajoutés au montant demandé (payés par le client). */
+  paymentFeeXOF?: number;
+  /** Frais réellement prélevés par MoneyFusion sur ce paiement (null si non communiqués). */
+  providerFeeXOF?: number | null;
+  /** Montant réellement reçu après les frais MoneyFusion (null si les frais sont inconnus). */
+  netReceivedXOF?: number | null;
   /** Part du paiement versée sur le solde du client (paymentAmountXOF − amountXOF). */
   walletTopUpXOF?: number;
   /** Moyen de paiement effectif : MoneyFusion (« gateway ») ou solde du client (« wallet »). */

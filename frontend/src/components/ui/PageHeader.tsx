@@ -29,20 +29,20 @@ export function PageHeader({
     >
       <div className="space-y-1.5 min-w-0">
         {breadcrumbs && breadcrumbs.length > 0 && (
-          <div className="mb-1">
+          <div className="mb-1 hidden lg:block">
             <Breadcrumb items={breadcrumbs} />
           </div>
         )}
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="font-display text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] text-[#171717] leading-tight">
+          <h1 className="text-[32px] font-bold tracking-[-0.03em] text-black leading-[1.1] lg:font-display lg:text-[28px] lg:font-semibold lg:tracking-[-0.025em] lg:text-[#171717] lg:leading-tight">
             {title}
           </h1>
           {badge}
         </div>
 
         {description && (
-          <p className="text-sm text-ink-secondary max-w-3xl leading-relaxed">
+          <p className="text-[15px] text-[#6C6C70] lg:text-sm lg:text-ink-secondary max-w-3xl leading-relaxed">
             {description}
           </p>
         )}

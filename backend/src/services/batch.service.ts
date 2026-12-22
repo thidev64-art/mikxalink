@@ -28,6 +28,7 @@ import {
 import {
   createTicketBatchSchema,
   assignBatchSchema,
+  commissionRuleSchema,
   recordBatchCollectionSchema,
   closeBatchSchema,
   payoutCommissionSchema,
@@ -45,6 +46,7 @@ import {
   RecordBatchRefundInput,
   ReturnUnsoldTicketsInput,
 } from '../domain/schemas';
+import { z } from 'zod';
 import { ExecutionContext } from './interfaces/context.interface';
 import {
   ForbiddenError,
@@ -66,6 +68,15 @@ import {
   generateBatchNumber,
 } from '../domain/utils/id-generator';
 import { TicketService } from './ticket.service';
+
+/** Rattachement de tickets importés de Mikhmon à un vendeur (nouveau lot remis). */
+export const attachImportedTicketsSchema = z.object({
+  ticketIds: z.array(z.string().min(1)).min(1, 'Choisissez au moins un ticket').max(1000, 'Au plus 1000 tickets par lot'),
+  pointOfSaleId: z.string().min(1, 'Le point de vente est obligatoire'),
+  vendorId: z.string().min(1, 'Le vendeur est obligatoire'),
+  commissionRule: commissionRuleSchema,
+  notes: z.string().trim().max(500).nullable().optional(),
+});
 import { NotificationService } from './notification.service';
 
 export class BatchService {
@@ -171,7 +182,11 @@ export class BatchService {
    * - Mémorisation des options de génération (longueur, préfixe, mode vc/up).
    * - Calcul et séparation des montants nominaux, dus et commissions.
    */
-  async createBatch(input: CreateTicketBatchInput, context: ExecutionContext): Promise<TicketBatchEntity> {
+  async createBatch(
+    input: CreateTicketBatchInput,
+    context: ExecutionContext,
+    options: { skipRouterProbe?: boolean } = {}
+  ): Promise<TicketBatchEntity> {
     this.requireSuperAdmin(context);
     const validated = createTicketBatchSchema.parse(input);
 
@@ -276,7 +291,9 @@ export class BatchService {
         );
       }
 
-      if (this.ticketService) {
+      if (options.skipRouterProbe) {
+        // Tickets déjà présents sur le routeur (import Mikhmon) : rien à y créer, pas besoin qu'il soit joignable
+      } else if (this.ticketService) {
         await this.ticketService.verifyPlanProfileCompatibilityOnRouter(plan, router);
       } else if (router.status === 'maintenance') {
         throw new ConflictError(
@@ -400,9 +417,274 @@ export class BatchService {
   }
 
   /**
+   * Transforme des tickets importés de Mikhmon (déjà présents sur le routeur, jamais utilisés) en un
+   * lot remis à un vendeur. Rien n'est recréé sur le routeur : les tickets sont seulement rattachés au
+   * lot. Dès leur première connexion, chacun devient une vente du vendeur (caisse, commission, contrôle).
+   */
+  async attachImportedTicketsToVendor(
+    input: z.input<typeof attachImportedTicketsSchema>,
+    context: ExecutionContext
+  ): Promise<TicketBatchEntity> {
+    this.requireSuperAdmin(context);
+    const validated = attachImportedTicketsSchema.parse(input);
+    if (!this.ticketRepo) {
+      throw new InternalServerError('Dépôt de tickets non configuré');
+    }
+    const ticketRepo = this.ticketRepo;
+
+    const ids = Array.from(new Set(validated.ticketIds));
+    const tickets = (await Promise.all(ids.map((id) => ticketRepo.findById(id)))).filter(
+      (t): t is TicketEntity => Boolean(t)
+    );
+    if (tickets.length !== ids.length) {
+      throw new NotFoundError('Certains tickets sont introuvables : rechargez la liste.');
+    }
+    const notEligible = tickets.filter(
+      (t) => t.originType !== 'imported' || t.batchId || t.status !== 'available' || t.firstLoginAt
+    );
+    if (notEligible.length > 0) {
+      throw new ConflictError(
+        `${notEligible.length} ticket(s) ne peuvent plus être rattachés (déjà utilisés ou déjà dans un lot, ex. « ${notEligible[0].code} ») : rechargez la liste.`
+      );
+    }
+    const planIds = new Set(tickets.map((t) => t.planId));
+    const routerIds = new Set(tickets.map((t) => t.provisionedRouterId || t.targetRouterId || ''));
+    if (planIds.size !== 1 || routerIds.size !== 1 || routerIds.has('')) {
+      throw new BadRequestError('Un lot ne contient que des tickets du même forfait et du même routeur.');
+    }
+    const [planId] = Array.from(planIds);
+    const [routerId] = Array.from(routerIds);
+
+    // 1. Lot classique (mêmes contrôles qu'à la création : forfait, point de vente, routeur, dette du vendeur)
+    const batch = await this.createBatch(
+      {
+        planId,
+        pointOfSaleId: validated.pointOfSaleId,
+        targetRouterId: routerId,
+        quantity: tickets.length,
+        commissionRule: validated.commissionRule,
+        assignedVendorId: validated.vendorId,
+        voucherMode: tickets[0].voucherMode ?? 'vc',
+      } as CreateTicketBatchInput,
+      context,
+      { skipRouterProbe: true }
+    );
+
+    // 2. Rattachement des tickets au lot (sans toucher au routeur), puis lot « généré » et remis au vendeur
+    const linked: TicketEntity[] = [];
+    try {
+      // Par paquets traités en parallèle : un ticket à la fois prenait ~0,8 s (≈ 45 s pour 57 tickets)
+      const CHUNK = 25;
+      for (let i = 0; i < tickets.length; i += CHUNK) {
+        const chunk = tickets.slice(i, i + CHUNK);
+        const fresh = await Promise.all(chunk.map((t) => ticketRepo.findById(t.id)));
+        const taken = chunk.find((_t, k) => {
+          const f = fresh[k];
+          return !f || f.batchId || f.status !== 'available' || f.firstLoginAt;
+        });
+        if (taken) {
+          throw new ConflictError(`Le ticket « ${taken.code} » vient d'être utilisé ou rattaché : réessayez.`);
+        }
+        const results = await Promise.allSettled(
+          chunk.map((t) =>
+            ticketRepo.update(t.id, {
+              batchId: batch.id,
+              originType: 'physical_batch',
+              originPointOfSaleId: validated.pointOfSaleId,
+              importedFromRouter: true,
+            })
+          )
+        );
+        results.forEach((r, k) => {
+          if (r.status === 'fulfilled') linked.push(chunk[k]);
+        });
+        const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+        if (failed) throw failed.reason;
+      }
+      const now = new Date();
+      await this.batchRepo.update(batch.id, {
+        status: 'generated',
+        ticketsGeneratedCount: tickets.length,
+        syncedTicketsCount: tickets.length,
+        pendingTicketsCount: 0,
+        errorTicketsCount: 0,
+        lastSyncedAt: now,
+      });
+      await this.auditLogRepo.createLog({
+        action: 'batch.attach_imported_tickets',
+        actorId: context.actorId,
+        actorRole: context.actorRole,
+        targetEntity: 'ticket_batches',
+        targetId: batch.id,
+        changes: {
+          after: {
+            ticketsCount: tickets.length,
+            planId,
+            routerId,
+            vendorId: validated.vendorId,
+            routerComment: tickets[0].routerComment ?? null,
+          },
+        },
+        ipAddress: context.ipAddress ?? null,
+        userAgent: context.userAgent ?? null,
+      });
+      const { batch: assigned } = await this.assignBatch(
+        batch.id,
+        { pointOfSaleId: validated.pointOfSaleId, vendorId: validated.vendorId, notes: validated.notes ?? null },
+        context
+      );
+      return assigned;
+    } catch (err) {
+      // Annulation : les tickets redeviennent de simples tickets importés, le lot est marqué supprimé
+      // On annule tous les tickets rattachés, même si certains échouent
+      await Promise.allSettled(
+        linked.map((t) => ticketRepo.update(t.id, { batchId: null, originType: 'imported', originPointOfSaleId: null }))
+      );
+      try {
+        await this.batchRepo.update(batch.id, {
+          status: 'cancelled',
+          dueAmountXOF: 0,
+          cancelledAt: new Date(),
+          cancelledByUserId: context.actorId,
+          cancelReason: 'Rattachement de tickets importés interrompu',
+        });
+      } catch {
+        // Ignoré : l'erreur d'origine est remontée
+      }
+      throw err;
+    }
+  }
+
+  /**
    * Prépare et marque le lot comme 'generated' (prêt pour attribution physique).
    * Si TicketService est injecté et que les tickets n'ont pas encore été créés, déclenche leur génération.
    */
+  /**
+   * Supprime un lot créé par erreur : seulement si aucun de ses tickets n'a servi et que rien
+   * n'a été encaissé. Le lot passe à « cancelled » (gardé pour l'historique et la numérotation),
+   * ses tickets sont désactivés puis effacés du routeur.
+   */
+  async cancelBatch(
+    batchId: string,
+    input: { reason?: string | null },
+    context: ExecutionContext
+  ): Promise<TicketBatchEntity> {
+    this.requireSuperAdmin(context);
+    const reason = (input?.reason || '').trim().slice(0, 300) || null;
+    let ticketIdsToRemove: string[] = [];
+
+    const cancelled = await this.executeTx(async (tx) => {
+      // 1. Lectures (avant toute écriture)
+      const batch = await this.batchRepo.findById(batchId, tx);
+      if (!batch) {
+        throw new NotFoundError(`Lot introuvable avec l'identifiant ${batchId}`);
+      }
+      if (batch.status === 'cancelled') return batch;
+      if (batch.status !== 'draft' && batch.status !== 'generated' && batch.status !== 'assigned') {
+        throw new BadRequestError(
+          `Impossible de supprimer le lot ${batch.batchNumber} : il a déjà des versements ou est clôturé (statut "${batch.status}")`
+        );
+      }
+      if ((batch.collectedAmountXOF || 0) > 0 || (batch.collectionHistory || []).length > 0) {
+        throw new BadRequestError(
+          `Impossible de supprimer le lot ${batch.batchNumber} : de l'argent a déjà été encaissé pour ce lot`
+        );
+      }
+      if ((batch.ticketsSoldKnownCount || 0) > 0) {
+        throw new BadRequestError(
+          `Impossible de supprimer le lot ${batch.batchNumber} : des tickets ont déjà été vendus`
+        );
+      }
+      const tickets = this.ticketRepo ? await this.ticketRepo.findByBatchId(batch.id, 10000, tx) : [];
+      const used = tickets.filter(
+        (t) =>
+          t.status === 'sold' ||
+          t.status === 'active' ||
+          t.status === 'exhausted' ||
+          t.status === 'expired' ||
+          Boolean(t.firstLoginAt)
+      );
+      if (used.length > 0) {
+        throw new BadRequestError(
+          `Impossible de supprimer le lot ${batch.batchNumber} : ${used.length} ticket(s) ont déjà été utilisés (ex. ${used[0].code}). Utilisez plutôt « Retours » pour les invendus.`
+        );
+      }
+      const assignment = await this.assignmentRepo.findByBatchId(batch.id, tx);
+
+      validateBatchStatusTransition(batch.status, 'cancelled', {
+        actorRole: context.actorRole,
+        actorUserId: context.actorId,
+      });
+
+      // 2. Écritures
+      for (const ticket of tickets) {
+        if (ticket.status === 'disabled' && ticket.syncStatus === 'disabled_on_router') continue;
+        await this.ticketRepo!.update(
+          ticket.id,
+          { status: 'disabled', syncStatus: 'pending_disable' },
+          tx,
+          ticket
+        );
+      }
+      ticketIdsToRemove = tickets.map((t) => t.id);
+
+      if (assignment && assignment.status === 'active') {
+        await this.assignmentRepo.update(assignment.id, { status: 'revoked' }, tx, assignment);
+      }
+
+      const now = new Date();
+      const updated = await this.batchRepo.update(
+        batch.id,
+        {
+          status: 'cancelled',
+          dueAmountXOF: 0,
+          ticketsDisabledCount: tickets.length,
+          cancelledAt: now,
+          cancelledByUserId: context.actorId,
+          cancelReason: reason,
+        },
+        tx,
+        batch
+      );
+
+      await this.auditLogRepo.createLog(
+        {
+          action: 'batch.cancel',
+          actorId: context.actorId,
+          actorRole: context.actorRole,
+          targetEntity: 'ticket_batches',
+          targetId: batch.id,
+          changes: {
+            before: { status: batch.status },
+            after: { status: 'cancelled', ticketsRemoved: tickets.length, reason },
+          },
+          ipAddress: context.ipAddress ?? null,
+          userAgent: context.userAgent ?? null,
+        },
+        tx
+      );
+      return updated;
+    });
+
+    // 3. Effacement des comptes sur le routeur, hors transaction. Si le routeur est injoignable,
+    // les tickets restent « pending_disable » (désactivés côté plateforme) et seront retraités.
+    if (
+      ticketIdsToRemove.length > 0 &&
+      this.ticketService &&
+      typeof this.ticketService.isNetworkSyncConfigured === 'function' &&
+      this.ticketService.isNetworkSyncConfigured()
+    ) {
+      try {
+        await this.ticketService.revokeReturnedTicketsOnRouter(cancelled.id, ticketIdsToRemove, context, {
+          removeFromRouter: true,
+        });
+      } catch {
+        // Non bloquant : le lot est supprimé côté plateforme
+      }
+    }
+    return cancelled;
+  }
+
   async markBatchAsGenerated(
     batchId: string,
     context: ExecutionContext

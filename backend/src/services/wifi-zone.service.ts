@@ -17,6 +17,7 @@ import {
 import { ExecutionContext } from './interfaces/context.interface';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors/AppError';
 import { generateEntityId } from '../domain/utils/id-generator';
+import { sharedReadCache } from '../domain/utils/memory-ttl-cache';
 import {
   ACTIVE_BATCH_STATUSES,
   ACTIVE_ORDER_STATUSES,
@@ -93,6 +94,8 @@ export class WifiZoneService {
     }
 
     const updated = await this.zoneRepo.update(id, updateData);
+    // Prix en ligne affichés aux clients : le réglage des frais s'applique tout de suite
+    sharedReadCache.invalidate('public:zones:entities');
 
     await this.auditLogRepo.createLog({
       action: 'wifi_zone.update',

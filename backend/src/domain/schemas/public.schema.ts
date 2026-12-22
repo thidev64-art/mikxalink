@@ -62,6 +62,8 @@ export interface PublicPlanDto {
   sharedUsers: number;
   zoneId?: string | null;
   routerId?: string | null;
+  /** Montant payé en ligne : prix relevé au minimum MoneyFusion, plus les frais Mobile Money. */
+  onlinePayment?: { amountXOF: number; feeXOF: number; walletTopUpXOF: number };
 }
 
 /**

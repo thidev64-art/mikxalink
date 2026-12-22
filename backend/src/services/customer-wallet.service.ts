@@ -37,12 +37,28 @@ export function resolveMinOnlinePaymentXOF(): number {
  * Montant à demander chez MoneyFusion pour un forfait : son prix, relevé au minimum de paiement.
  * La différence est versée sur le solde du client.
  */
+/** Frais MoneyFusion (en %) payés par le client en ligne. ONLINE_PAYMENT_FEE_PERCENT, 3 par défaut ; 0 pour les désactiver. */
+export const DEFAULT_ONLINE_PAYMENT_FEE_PERCENT = 3;
+
+export function resolveOnlinePaymentFeePercent(): number {
+  const raw = parseFloat(process.env.ONLINE_PAYMENT_FEE_PERCENT ?? '');
+  return Number.isFinite(raw) && raw >= 0 && raw < 50 ? raw : DEFAULT_ONLINE_PAYMENT_FEE_PERCENT;
+}
+
+/** Frais à ajouter pour une zone : 0 si la zone a choisi d'absorber elle-même les frais MoneyFusion. */
+export function onlineFeePercentForZone(zone?: { customerPaysOnlineFees?: boolean } | null): number {
+  return zone?.customerPaysOnlineFees === false ? 0 : resolveOnlinePaymentFeePercent();
+}
+
 export function computeOnlineCharge(
   priceXOF: number,
-  minPaymentXOF = resolveMinOnlinePaymentXOF()
-): { paymentAmountXOF: number; walletTopUpXOF: number } {
-  const paymentAmountXOF = Math.max(priceXOF, minPaymentXOF);
-  return { paymentAmountXOF, walletTopUpXOF: paymentAmountXOF - priceXOF };
+  minPaymentXOF = resolveMinOnlinePaymentXOF(),
+  feePercent = resolveOnlinePaymentFeePercent()
+): { paymentAmountXOF: number; walletTopUpXOF: number; paymentFeeXOF: number } {
+  const baseXOF = Math.max(priceXOF, minPaymentXOF);
+  // Relevé pour que le net reçu après les frais MoneyFusion couvre au moins le prix (500 → 516)
+  const paymentAmountXOF = feePercent > 0 ? Math.ceil(baseXOF / (1 - feePercent / 100) - 1e-9) : baseXOF;
+  return { paymentAmountXOF, walletTopUpXOF: baseXOF - priceXOF, paymentFeeXOF: paymentAmountXOF - baseXOF };
 }
 
 /** Montant réellement demandé au client pour une commande (les anciennes commandes n'ont pas le champ). */
@@ -287,6 +303,7 @@ export class CustomerWalletService {
           paidWith: 'wallet',
           paymentAmountXOF: price,
           walletTopUpXOF: 0,
+          paymentFeeXOF: 0,
         },
         tx,
         freshOrder

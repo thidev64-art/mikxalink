@@ -194,7 +194,8 @@ export function useAuthUser(): AuthContextState {
     }
 
     // Priorité 3 : Les métadonnées Clerk publiques
-    const metadataRole = (user.publicMetadata?.role as string) || (user.unsafeMetadata?.role as string);
+    // Seules les publicMetadata (écrites par le serveur) comptent : unsafeMetadata est modifiable par l'utilisateur
+    const metadataRole = user.publicMetadata?.role as string;
     if (metadataRole === 'super_admin') return 'super_admin';
     if (metadataRole === 'admin') return 'admin';
     if (metadataRole === 'vendor') return 'vendor';

@@ -392,6 +392,39 @@ export const createRouterRouter = (
     }
   );
 
+  // GET /api/v1/routers/:id/imported-tickets/groups (tickets Mikhmon non rattachés, par forfait et note)
+  router.get(
+    '/:id/imported-tickets/groups',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const data = await mikhmonImport.listUnassignedImportedGroups(String(req.params.id), getExecutionContext(req));
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(200).json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // POST /api/v1/routers/:id/imported-tickets/refresh-comments (relire les notes Mikhmon sur le routeur)
+  router.post(
+    '/:id/imported-tickets/refresh-comments',
+    requireAuth(),
+    requireRole(['super_admin', 'admin']),
+    validateRequest({ params: idParamSchema }),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const data = await mikhmonImport.refreshRouterComments(String(req.params.id), getExecutionContext(req));
+        res.status(200).json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   return router;
 };
 

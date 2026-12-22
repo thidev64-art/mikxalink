@@ -107,6 +107,7 @@ export interface PublicOrderCreatedDto {
   amountXOF: number;
   /** Montant à payer chez MoneyFusion (prix relevé au minimum de paiement). */
   paymentAmountXOF?: number;
+  paymentFeeXOF?: number;
   /** Part du paiement versée sur le solde du client. */
   walletTopUpXOF?: number;
   currency: 'XOF';

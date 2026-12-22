@@ -11,6 +11,10 @@ export class FirestorePaymentRepository
     super('payments', customDb);
   }
 
+  async findByProvider(provider: string, limit = 10000): Promise<PaymentEntity[]> {
+    return this.findWhere('provider', '==', provider, limit);
+  }
+
   async findByIdempotencyKey(key: string): Promise<PaymentEntity | null> {
     const payments = await this.findWhere('idempotencyKey', '==', key, 1);
     return payments.length > 0 ? payments[0] : null;

@@ -983,4 +983,207 @@ describe('MISSION 04.6-D — Provisionnement des tickets et synchronisation Mikr
     expect(persistedTickets[0].syncHistory![0].status).toBe('failed');
     expect(persistedTickets[0].syncHistory![0].attemptNumber).toBeGreaterThanOrEqual(1);
   });
+
+  // ===========================================================================
+  // SUPPRESSION D'UN LOT CRÉÉ PAR ERREUR
+  // ===========================================================================
+  it('19. Supprimer un lot pas encore remis : lot « cancelled », tickets désactivés et effacés du routeur', async () => {
+    const batch = await createDraftBatchForPosA(4, 'vc', 'DEL-');
+    await ticketService.generateTicketsForBatch(batch.id, adminCtx);
+    expect(await simulatorZoneA.listHotspotUsers()).toHaveLength(4);
+
+    const cancelled = await batchService.cancelBatch(batch.id, { reason: 'Mauvais forfait' }, adminCtx);
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.cancelReason).toBe('Mauvais forfait');
+    expect(cancelled.dueAmountXOF).toBe(0);
+
+    const tickets = await ticketRepo.findByBatchId(batch.id, 100);
+    expect(tickets).toHaveLength(4);
+    for (const t of tickets) {
+      expect(t.status).toBe('disabled');
+      expect(t.syncStatus).toBe('disabled_on_router');
+    }
+    expect(await simulatorZoneA.listHotspotUsers()).toHaveLength(0);
+
+    // Rejouer la suppression ne change rien
+    expect((await batchService.cancelBatch(batch.id, {}, adminCtx)).status).toBe('cancelled');
+  });
+
+  it('20. Refus de supprimer un lot dont un ticket a servi ou pour lequel de l\'argent a été encaissé', async () => {
+    const batch = await createDraftBatchForPosA(3, 'vc', 'USE-');
+    const tickets = await ticketService.generateTicketsForBatch(batch.id, adminCtx);
+    await batchService.assignBatch(batch.id, { pointOfSaleId: posA.id, vendorId: vendorA.id }, adminCtx);
+
+    await ticketRepo.update(tickets[0].id, { status: 'active', firstLoginAt: new Date() });
+    await expect(batchService.cancelBatch(batch.id, {}, adminCtx)).rejects.toThrow(/déjà été utilisés/);
+    expect((await batchRepo.findById(batch.id))!.status).toBe('assigned');
+    expect(await simulatorZoneA.listHotspotUsers()).toHaveLength(3);
+    expect((await ticketRepo.findById(tickets[1].id))!.status).not.toBe('disabled');
+
+    const paid = await createDraftBatchForPosA(2, 'vc', 'PAY-');
+    await ticketService.generateTicketsForBatch(paid.id, adminCtx);
+    await batchRepo.update(paid.id, { collectedAmountXOF: 100 });
+    await expect(batchService.cancelBatch(paid.id, {}, adminCtx)).rejects.toThrow(/encaissé/);
+
+    await expect(batchService.cancelBatch(batch.id, {}, vendorCtx)).rejects.toThrow();
+  });
+
+  it('21. Lot remis au vendeur supprimé pendant une coupure du routeur : supprimé côté plateforme, tickets en attente d\'effacement', async () => {
+    const batch = await createDraftBatchForPosA(2, 'vc', 'CUT-');
+    await ticketService.generateTicketsForBatch(batch.id, adminCtx);
+    await batchService.assignBatch(batch.id, { pointOfSaleId: posA.id, vendorId: vendorA.id }, adminCtx);
+    simulatorZoneA.setFailureMode('unreachable');
+
+    const cancelled = await batchService.cancelBatch(batch.id, {}, adminCtx);
+    expect(cancelled.status).toBe('cancelled');
+    const tickets = await ticketRepo.findByBatchId(batch.id, 100);
+    for (const t of tickets) {
+      expect(t.status).toBe('disabled');
+      expect(t.syncStatus).toBe('pending_disable');
+    }
+  });
+
+  it('22. Tous les tickets d\'un lot sont créés dans UNE seule session du routeur (pas une connexion par ticket)', async () => {
+    const batch = await createDraftBatchForPosA(12, 'vc', 'ONE-');
+    let sessions = 0;
+    let inSession = false;
+    let createsOutsideSession = 0;
+    const sim: any = simulatorZoneA;
+    sim.withSharedSession = async (fn: () => Promise<unknown>) => {
+      sessions++;
+      inSession = true;
+      try {
+        return await fn();
+      } finally {
+        inSession = false;
+      }
+    };
+    const originalCreate = sim.createHotspotUser.bind(sim);
+    sim.createHotspotUser = async (input: any) => {
+      if (!inSession) createsOutsideSession++;
+      return originalCreate(input);
+    };
+
+    const tickets = await ticketService.generateTicketsForBatch(batch.id, adminCtx);
+
+    expect(tickets.filter((t) => t.syncStatus === 'synced')).toHaveLength(12);
+    expect(await simulatorZoneA.listHotspotUsers()).toHaveLength(12);
+    expect(sessions).toBe(1);
+    expect(createsOutsideSession).toBe(0);
+  });
+
+  // ===========================================================================
+  // TICKETS IMPORTÉS DE MIKHMON -> LOT REMIS À UN VENDEUR
+  // ===========================================================================
+  async function createImportedTickets(count: number, comment: string, prefix = 'MK') {
+    const created = [];
+    for (let i = 0; i < count; i++) {
+      created.push(
+        await ticketRepo.create({
+          code: `${prefix}${i}`,
+          password: `${prefix}${i}`,
+          voucherMode: 'vc',
+          planId: standardPlan.id,
+          planSnapshot: {
+            planId: standardPlan.id,
+            planName: standardPlan.name,
+            priceAmountXOF: standardPlan.priceAmountXOF,
+            timeAccountingMode: standardPlan.timeAccountingMode,
+            durationMinutes: standardPlan.durationMinutes,
+            rateLimit: standardPlan.rateLimit,
+            mikrotikProfile: standardPlan.mikrotikProfile,
+          },
+          originType: 'imported',
+          importedFromRouter: true,
+          routerComment: comment,
+          batchId: null,
+          originPointOfSaleId: null,
+          status: 'available',
+          syncStatus: 'synced',
+          targetRouterId: routerZoneA.id,
+          provisionedRouterId: routerZoneA.id,
+          firstLoginAt: null,
+          expiresAt: null,
+          macAddress: null,
+        } as any)
+      );
+    }
+    return created;
+  }
+
+  const commission20 = (amount: number) => ({
+    ruleType: 'percentage' as const,
+    ruleValue: 20,
+    expectedCommissionAmountXOF: Math.round(amount * 0.2),
+    triggerEvent: 'on_settlement' as const,
+    description: '20% sur ventes',
+  });
+
+  it('23. Tickets Mikhmon rattachés à un vendeur : lot remis, rien recréé sur le routeur, 1re connexion = vente du vendeur', async () => {
+    const imported = await createImportedTickets(3, 'vc-123-12.20.26-Ali');
+    const before = (await simulatorZoneA.listHotspotUsers()).length;
+
+    const batch = await batchService.attachImportedTicketsToVendor(
+      {
+        ticketIds: imported.map((t) => t.id),
+        pointOfSaleId: posA.id,
+        vendorId: vendorA.id,
+        commissionRule: commission20(3 * standardPlan.priceAmountXOF),
+      },
+      adminCtx
+    );
+
+    expect(batch.status).toBe('assigned');
+    expect(batch.assignedVendorId).toBe(vendorA.id);
+    expect(batch.quantity).toBe(3);
+    expect(batch.ticketsGeneratedCount).toBe(3);
+    expect(batch.dueAmountXOF).toBe(3 * standardPlan.priceAmountXOF);
+    expect((await simulatorZoneA.listHotspotUsers()).length).toBe(before);
+
+    const linked = await ticketRepo.findByBatchId(batch.id, 10);
+    expect(linked).toHaveLength(3);
+    for (const t of linked) {
+      expect(t.originType).toBe('physical_batch');
+      expect(t.originPointOfSaleId).toBe(posA.id);
+      expect(t.importedFromRouter).toBe(true);
+      expect(t.routerComment).toBe('vc-123-12.20.26-Ali');
+    }
+
+    await ticketService.recordTicketFirstLogin(
+      { ticketId: imported[0].id, routerId: routerZoneA.id },
+      { ...adminCtx, actorRole: 'system' as any }
+    );
+    const sales = await saleRepo.findAll(50);
+    const sale = sales.find((x) => x.ticketId === imported[0].id);
+    expect(sale?.saleType).toBe('vendor_batch_cash');
+    expect(sale?.batchId).toBe(batch.id);
+    expect((await batchRepo.findById(batch.id))!.ticketsSoldKnownCount).toBe(1);
+  });
+
+  it('24. Refus de rattacher un ticket importé déjà utilisé, ou de mélanger deux forfaits ; rien n\'est créé', async () => {
+    const imported = await createImportedTickets(2, 'vc-9-Ali', 'MU');
+    await ticketRepo.update(imported[1].id, { status: 'active', firstLoginAt: new Date() });
+    const batchesBefore = (await batchRepo.findAll(100)).length;
+
+    await expect(
+      batchService.attachImportedTicketsToVendor(
+        {
+          ticketIds: imported.map((t) => t.id),
+          pointOfSaleId: posA.id,
+          vendorId: vendorA.id,
+          commissionRule: commission20(1000),
+        },
+        adminCtx
+      )
+    ).rejects.toThrow(/déjà utilisés ou déjà dans un lot/);
+    expect((await batchRepo.findAll(100)).length).toBe(batchesBefore);
+    expect((await ticketRepo.findById(imported[0].id))!.batchId).toBeNull();
+
+    await expect(
+      batchService.attachImportedTicketsToVendor(
+        { ticketIds: [imported[0].id], pointOfSaleId: posA.id, vendorId: vendorA.id, commissionRule: commission20(100) },
+        vendorCtx
+      )
+    ).rejects.toThrow();
+  });
 });

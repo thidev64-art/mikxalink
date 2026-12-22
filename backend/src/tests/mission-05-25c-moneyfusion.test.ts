@@ -35,6 +35,7 @@ import { resetRateLimiter } from '../middlewares/rateLimiter';
 import { buildServerCallbackUrl, isValidReturnUrl } from '../utils/url-validator';
 import { isOriginAllowed } from '../middlewares/security';
 import { PlanEntity, WifiZoneEntity, RouterEntity } from '../domain/types';
+import { sharedReadCache } from '../domain/utils/memory-ttl-cache';
 
 interface MockStatusRecord {
   tokenPay: string;
@@ -502,7 +503,78 @@ describe('MISSION 05.25-C — Intégration MoneyFusion & Cycle complet Achat Pub
 
     expect(whRes.status).toBe(200);
     expect(whRes.body.data.status).toBe('paid');
-    expect((await orderRepo.findByReference(orderReference))?.status).toBe('completed');
+    const paidOrder = await orderRepo.findByReference(orderReference);
+    expect(paidOrder?.status).toBe('completed');
+    // Frais MoneyFusion et net réellement reçu enregistrés pour le tableau de bord
+    expect(paidOrder?.providerFeeXOF).toBe(15);
+    expect(paidOrder?.netReceivedXOF).toBe(285);
+  });
+
+  it('frais Mobile Money payés par le client : 300 F → 310 F demandés, 301 F reçus après les frais', async () => {
+    const previousFee = process.env.ONLINE_PAYMENT_FEE_PERCENT;
+    process.env.ONLINE_PAYMENT_FEE_PERCENT = '3';
+    try {
+      const { orderReference, tokenPay } = await createAndInitiateOrder('client_pays_fees');
+      const order = await orderRepo.findByReference(orderReference);
+      expect(order?.amountXOF).toBe(300);
+      expect(order?.paymentAmountXOF).toBe(310);
+      expect(order?.paymentFeeXOF).toBe(10);
+
+      const record = statusRegistry.get(tokenPay)!;
+      record.statut = 'paid';
+      record.Montant = 310;
+      record.frais = 9;
+
+      const whRes = await request(app)
+        .post('/api/v1/public/payments/webhook/moneyfusion')
+        .send({
+          event: 'payin.session.completed',
+          tokenPay,
+          personal_Info: [{ orderReference }],
+          Montant: 310,
+          frais: 9,
+        });
+
+      expect(whRes.status).toBe(200);
+      const paidOrder = await orderRepo.findByReference(orderReference);
+      expect(paidOrder?.status).toBe('completed');
+      expect(paidOrder?.providerFeeXOF).toBe(9);
+      // Le net reçu couvre bien le prix du ticket
+      expect(paidOrder?.netReceivedXOF).toBe(301);
+      expect(paidOrder!.netReceivedXOF!).toBeGreaterThanOrEqual(300);
+    } finally {
+      if (previousFee === undefined) delete process.env.ONLINE_PAYMENT_FEE_PERCENT;
+      else process.env.ONLINE_PAYMENT_FEE_PERCENT = previousFee;
+    }
+  });
+
+  it('zone qui absorbe les frais : le client paie le prix exact (300 F), les frais restent sur la zone', async () => {
+    const previousFee = process.env.ONLINE_PAYMENT_FEE_PERCENT;
+    process.env.ONLINE_PAYMENT_FEE_PERCENT = '3';
+    try {
+      await zoneRepo.update(zoneActive.id, { customerPaysOnlineFees: false });
+      sharedReadCache.invalidatePrefix('public:');
+      // Prix affiché sur la boutique et sur le portail captif
+      const catalog = await publicCatalogService.listPublicPlans({ routerId: routerTarget.id });
+      const shown = catalog.find((p) => p.id === planActive.id)!;
+      expect(shown.onlinePayment).toEqual({ amountXOF: 300, feeXOF: 0, walletTopUpXOF: 0 });
+
+      const { orderReference } = await createAndInitiateOrder('zone_absorbs_fees');
+      const order = await orderRepo.findByReference(orderReference);
+      expect(order?.amountXOF).toBe(300);
+      expect(order?.paymentAmountXOF).toBe(300);
+      expect(order?.paymentFeeXOF).toBe(0);
+
+      // Rallumé : le client paie de nouveau les frais
+      await zoneRepo.update(zoneActive.id, { customerPaysOnlineFees: true });
+      const again = await createAndInitiateOrder('zone_fees_back_on');
+      const order2 = await orderRepo.findByReference(again.orderReference);
+      expect(order2?.paymentAmountXOF).toBe(310);
+    } finally {
+      await zoneRepo.update(zoneActive.id, { customerPaysOnlineFees: undefined });
+      if (previousFee === undefined) delete process.env.ONLINE_PAYMENT_FEE_PERCENT;
+      else process.env.ONLINE_PAYMENT_FEE_PERCENT = previousFee;
+    }
   });
 
   it('2. Paiement refusé / annulé : gère payin.session.cancelled (failure / no paid) sans délivrer de ticket', async () => {

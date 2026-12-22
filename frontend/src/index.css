@@ -405,3 +405,113 @@ main {
     page-break-after: always;
   }
 }
+
+/* =====================================================================
+   Application mobile façon iOS 26 (« Liquid Glass ») — téléphone uniquement
+   ===================================================================== */
+@media (max-width: 1023.98px) {
+  .ios-app {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', 'Plus Jakarta Sans',
+      system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Verre liquide : flou + saturation, reflet sur le bord haut, liseré lumineux, ombre douce */
+.ios-glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.5) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(190%);
+  backdrop-filter: blur(14px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.6),
+    0 0 0 0.5px rgba(0, 0, 0, 0.06),
+    0 8px 28px -6px rgba(0, 0, 0, 0.16),
+    0 2px 6px rgba(0, 0, 0, 0.05);
+}
+
+/* Lentille sous l'onglet actif : capsule plus claire qui se déforme quand on appuie */
+.ios-lens {
+  background: rgba(118, 118, 128, 0.14);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+}
+.ios-lens-pressed {
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 1),
+    0 6px 18px -4px rgba(0, 0, 0, 0.2);
+  scale: 1.08 1.12;
+  transition-property: transform, width, scale, background;
+}
+
+/* Fondus flous sous l'en-tête et derrière la barre d'onglets (comme iOS 26) */
+.ios-topfade {
+  background: linear-gradient(180deg, rgba(242, 242, 247, 0.96) 0%, rgba(242, 242, 247, 0.8) 60%, rgba(242, 242, 247, 0) 100%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
+}
+.ios-bottomfade {
+  background: linear-gradient(0deg, rgba(242, 242, 247, 0.85) 0%, rgba(242, 242, 247, 0) 100%);
+}
+
+@keyframes iosPush {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 1023.98px) {
+  html,
+  body {
+    background: #f2f2f7;
+    overscroll-behavior: none;
+  }
+
+  /* Changement de page : glissement depuis la droite, comme une navigation iOS */
+  .ios-app .animate-page-enter {
+    animation: iosPush 380ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  }
+
+  /* Pas de zoom automatique d'iOS quand on touche un champ */
+  .ios-app input,
+  .ios-app select,
+  .ios-app textarea {
+    font-size: 16px;
+  }
+
+  /* Cartes : blanches, sans bordure, coins continus façon iOS */
+  .ios-app main .rounded-\[22px\].border {
+    border-color: transparent;
+    border-radius: 26px;
+    box-shadow: none;
+  }
+
+  /* Tableaux larges : défilement horizontal fluide au lieu d'être coupés */
+  .ios-app main table {
+    font-size: 14px;
+  }
+  .ios-app main :where(div):has(> table) {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Boutons : retour tactile */
+  .ios-app main button:not(:disabled):active {
+    transform: scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ios-app .animate-page-enter {
+    animation-duration: 0.01ms !important;
+  }
+}

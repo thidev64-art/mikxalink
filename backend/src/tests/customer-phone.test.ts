@@ -41,3 +41,23 @@ describe('Numéro de téléphone du client', () => {
     expect(ko.success).toBe(false);
   });
 });
+
+import { computeOnlineCharge } from '../services/customer-wallet.service';
+
+describe('Montant payé en ligne : minimum MoneyFusion + frais Mobile Money', () => {
+  it('relève le montant pour que le net reçu après 3 % couvre le prix', () => {
+    expect(computeOnlineCharge(100, 200, 3)).toEqual({ paymentAmountXOF: 207, walletTopUpXOF: 100, paymentFeeXOF: 7 });
+    expect(computeOnlineCharge(200, 200, 3)).toEqual({ paymentAmountXOF: 207, walletTopUpXOF: 0, paymentFeeXOF: 7 });
+    expect(computeOnlineCharge(500, 200, 3)).toEqual({ paymentAmountXOF: 516, walletTopUpXOF: 0, paymentFeeXOF: 16 });
+    expect(computeOnlineCharge(1000, 200, 3)).toEqual({ paymentAmountXOF: 1031, walletTopUpXOF: 0, paymentFeeXOF: 31 });
+    for (const price of [100, 150, 200, 300, 500, 700, 1000, 2500, 5000]) {
+      const { paymentAmountXOF, walletTopUpXOF } = computeOnlineCharge(price, 200, 3);
+      expect(paymentAmountXOF * 0.97).toBeGreaterThanOrEqual(price + walletTopUpXOF);
+    }
+  });
+
+  it('sans frais configurés, le montant reste le prix (relevé au minimum)', () => {
+    expect(computeOnlineCharge(500, 200, 0)).toEqual({ paymentAmountXOF: 500, walletTopUpXOF: 0, paymentFeeXOF: 0 });
+    expect(computeOnlineCharge(100, 200, 0)).toEqual({ paymentAmountXOF: 200, walletTopUpXOF: 100, paymentFeeXOF: 0 });
+  });
+});

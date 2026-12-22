@@ -1703,6 +1703,9 @@ export class TicketService {
         await this.routerRepo.update(rId, { status: failureStatus });
       };
 
+      // Une seule session RouterOS pour tout le lot : à travers le tunnel (Starlink), ouvrir une session
+      // par ticket coûtait plusieurs allers-retours chacun (≈ 4 s par ticket, 8 min pour 120 tickets).
+      await (client.withSharedSession ? client.withSharedSession.bind(client) : <T>(fn: () => Promise<T>) => fn())(async () => {
       // -------------------------------------------------------------------------
       // ÉTAPE 1 (PRIORITÉ ABSOLUE) : RÉVOCATION DES TICKETS RETOURNÉS (pending_disable)
       // -------------------------------------------------------------------------
@@ -2369,6 +2372,8 @@ export class TicketService {
         }
       }
 
+      });
+
       if (!routerConnectivityAborted && atLeastOneRouterCallSucceeded && this.routerRepo) {
         await this.routerRepo.update(router.id, {
           status: 'online',
@@ -2462,7 +2467,8 @@ export class TicketService {
   async revokeReturnedTicketsOnRouter(
     batchId: string,
     returnedTicketIds: string[],
-    _context: ExecutionContext
+    _context: ExecutionContext,
+    options: { removeFromRouter?: boolean } = {}
   ): Promise<void> {
     if (!this.isNetworkSyncConfigured() || returnedTicketIds.length === 0) {
       return;
@@ -2569,7 +2575,12 @@ export class TicketService {
 
       try {
         try {
-          await routerClient.disableHotspotUser(ticket.code);
+          // Lot supprimé : le compte est effacé du routeur ; ticket retourné : il est seulement désactivé
+          if (options.removeFromRouter) {
+            await routerClient.removeHotspotUser(ticket.code);
+          } else {
+            await routerClient.disableHotspotUser(ticket.code);
+          }
         } catch (disableErr: any) {
           if (
             disableErr instanceof MikrotikCommandRejectedError &&

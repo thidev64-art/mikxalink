@@ -39,7 +39,7 @@ const COMMERCE_READ_CACHE_TTL_MS = 30_000;
 import { redactSensitiveText } from '../domain/utils/security.utils';
 import { NotificationService } from './notification.service';
 import { customerPhoneKey } from '../domain/utils/phone.utils';
-import { CustomerWalletService, orderChargeXOF } from './customer-wallet.service';
+import { CustomerWalletService, orderChargeXOF, resolveOnlinePaymentFeePercent } from './customer-wallet.service';
 
 export type TransactionAnomalyCode =
   | 'paid_without_ticket'
@@ -57,11 +57,19 @@ export interface TransactionAnomalyDto {
 export interface AdminSaleListItemDto {
   id: string;
   saleNumber: string;
-  saleType: 'online_direct' | 'vendor_batch_cash';
-  originChannel: 'portail_captif' | 'vente_en_ligne' | 'point_de_vente';
+  saleType: 'online_direct' | 'vendor_batch_cash' | 'mikhmon_unassigned';
+  originChannel: 'portail_captif' | 'vente_en_ligne' | 'point_de_vente' | 'mikhmon';
+  /** Note Mikhmon du ticket (ventes Mikhmon sans vendeur). */
+  routerComment?: string | null;
   grossAmountXOF: number;
   commissionAmountXOF: number;
   netAmountXOF: number;
+  /** Frais Mobile Money payés en plus par le client (vente en ligne). */
+  customerFeeXOF: number;
+  /** Frais prélevés par MoneyFusion sur le paiement. */
+  providerFeeXOF: number;
+  /** true si MoneyFusion n'a pas communiqué ses frais : montant estimé au taux configuré. */
+  providerFeeEstimated: boolean;
   currency: 'XOF';
   buyerPhone: string | null;
   paymentId: string | null;
@@ -98,10 +106,15 @@ export interface AdminSalesListResponse {
     grossAmountXOF: number;
     commissionAmountXOF: number;
     netAmountXOF: number;
+    customerFeesXOF: number;
+    providerFeesXOF: number;
     onlineCount: number;
     onlineRevenueXOF: number;
     physicalCount: number;
     physicalRevenueXOF: number;
+    /** Tickets importés de Mikhmon utilisés, rattachés à aucun vendeur : argent chez un vendeur inconnu. */
+    mikhmonCount: number;
+    mikhmonRevenueXOF: number;
     averageBasketXOF: number;
   };
   items: AdminSaleListItemDto[];
@@ -249,6 +262,9 @@ function sanitizeOrderForAdmin(order: PublicOrderEntity) {
     amountXOF: order.amountXOF,
     paymentAmountXOF: orderChargeXOF(order),
     walletTopUpXOF: order.walletTopUpXOF ?? 0,
+    paymentFeeXOF: order.paymentFeeXOF ?? 0,
+    providerFeeXOF: order.providerFeeXOF ?? null,
+    netReceivedXOF: order.netReceivedXOF ?? null,
     paidWith: order.paidWith ?? null,
     currency: order.currency,
     status: order.status,
@@ -443,6 +459,19 @@ export class AdminCommerceService {
         }
       }
 
+      // Frais Mobile Money : payés en plus par le client, prélevés par MoneyFusion
+      const isGatewaySale = sale.saleType === 'online_direct' && payment?.provider === 'moneyfusion';
+      const customerFeeXOF = isGatewaySale ? order?.paymentFeeXOF ?? 0 : 0;
+      const recordedProviderFee = payment?.providerFeeXOF ?? order?.providerFeeXOF ?? null;
+      const providerFeeEstimated = isGatewaySale && typeof recordedProviderFee !== 'number';
+      const providerFeeXOF = !isGatewaySale
+        ? 0
+        : typeof recordedProviderFee === 'number'
+          ? recordedProviderFee
+          : Math.round(
+              ((order ? orderChargeXOF(order) : sale.nominalAmountXOF) * resolveOnlinePaymentFeePercent()) / 100
+            );
+
       const originChannel: AdminSaleListItemDto['originChannel'] =
         sale.saleType === 'vendor_batch_cash'
           ? 'point_de_vente'
@@ -457,7 +486,10 @@ export class AdminCommerceService {
         originChannel,
         grossAmountXOF: sale.nominalAmountXOF,
         commissionAmountXOF,
-        netAmountXOF: Math.max(0, sale.netAmountXOF - commissionAmountXOF),
+        netAmountXOF: Math.max(0, sale.netAmountXOF - commissionAmountXOF + customerFeeXOF - providerFeeXOF),
+        customerFeeXOF,
+        providerFeeXOF,
+        providerFeeEstimated,
         currency: 'XOF',
         buyerPhone: sale.buyerPhone ?? order?.phoneNumber ?? payment?.payerPhone ?? null,
         paymentId: sale.paymentId ?? payment?.id ?? null,
@@ -484,6 +516,55 @@ export class AdminCommerceService {
         createdAt: toIso(sale.createdAt) || new Date().toISOString(),
       };
     });
+
+    // Tickets importés de Mikhmon déjà utilisés et rattachés à aucun vendeur : vendus par quelqu'un,
+    // au prix du forfait, mais l'argent n'est suivi dans aucune caisse.
+    for (const t of tickets) {
+      if (t.originType !== 'imported' || t.batchId || !t.firstLoginAt) continue;
+      const plan = planMap.get(t.planId) ?? null;
+      const routerId = t.provisionedRouterId ?? t.targetRouterId ?? null;
+      const router = routerId ? routerMap.get(routerId) ?? null : null;
+      const zoneId = t.planSnapshot?.zoneId ?? plan?.zoneId ?? null;
+      const zone = zoneId ? zoneMap.get(zoneId) ?? null : null;
+      const price = t.planSnapshot?.priceAmountXOF ?? plan?.priceAmountXOF ?? 0;
+      enriched.push({
+        id: `MIKHMON-${t.id}`,
+        saleNumber: `MKH-${t.code}`,
+        saleType: 'mikhmon_unassigned',
+        originChannel: 'mikhmon',
+        routerComment: t.routerComment ?? null,
+        grossAmountXOF: price,
+        commissionAmountXOF: 0,
+        netAmountXOF: price,
+        customerFeeXOF: 0,
+        providerFeeXOF: 0,
+        providerFeeEstimated: false,
+        currency: 'XOF',
+        buyerPhone: null,
+        paymentId: null,
+        paymentReference: null,
+        paymentProvider: 'cash',
+        paymentStatus: 'confirmed',
+        providerTransactionId: null,
+        orderReference: null,
+        ticketId: t.id,
+        ticketCode: t.code,
+        ticketStatus: t.status,
+        planId: t.planId,
+        planName: plan?.name ?? t.planSnapshot?.planName ?? null,
+        routerId,
+        routerName: router?.name ?? null,
+        zoneId,
+        zoneName: zone?.name ?? null,
+        pointOfSaleId: null,
+        pointOfSaleName: null,
+        vendorId: null,
+        vendorName: null,
+        batchId: null,
+        batchNumber: null,
+        createdAt: toIso(t.firstLoginAt) || toIso(t.createdAt) || new Date().toISOString(),
+      });
+    }
 
     const dateFromMs = query.dateFrom ? Date.parse(query.dateFrom) : NaN;
     const dateToMs = query.dateTo ? Date.parse(query.dateTo) : NaN;
@@ -538,6 +619,7 @@ export class AdminCommerceService {
             item.vendorName,
             item.pointOfSaleName,
             item.batchNumber,
+            item.routerComment,
           ]
             .filter(Boolean)
             .join(' ')
@@ -553,6 +635,7 @@ export class AdminCommerceService {
     const netAmountXOF = filtered.reduce((s, x) => s + x.netAmountXOF, 0);
     const onlineItems = filtered.filter((x) => x.saleType === 'online_direct');
     const physicalItems = filtered.filter((x) => x.saleType === 'vendor_batch_cash');
+    const mikhmonItems = filtered.filter((x) => x.saleType === 'mikhmon_unassigned');
 
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
@@ -570,10 +653,14 @@ export class AdminCommerceService {
         grossAmountXOF,
         commissionAmountXOF,
         netAmountXOF,
+        customerFeesXOF: filtered.reduce((s, x) => s + x.customerFeeXOF, 0),
+        providerFeesXOF: filtered.reduce((s, x) => s + x.providerFeeXOF, 0),
         onlineCount: onlineItems.length,
         onlineRevenueXOF: onlineItems.reduce((s, x) => s + x.grossAmountXOF, 0),
         physicalCount: physicalItems.length,
         physicalRevenueXOF: physicalItems.reduce((s, x) => s + x.grossAmountXOF, 0),
+        mikhmonCount: mikhmonItems.length,
+        mikhmonRevenueXOF: mikhmonItems.reduce((s, x) => s + x.grossAmountXOF, 0),
         averageBasketXOF: total > 0 ? Math.round(grossAmountXOF / total) : 0,
       },
       items: filtered.slice(offset, offset + limit),

@@ -247,6 +247,23 @@ const INTERNAL_ROUTEROS_ID_REGEX = /^(\*[0-9a-fA-F]+|\d+)$/;
 
 export class MikrotikWalledGardenService {
   private readonly registeredTargetKeys: Set<string>;
+  /** Client imposé pour un routeur le temps d'une opération (ex. session partagée de l'intégration). */
+  private readonly clientOverrides = new Map<string, IMikrotikClient>();
+
+  /**
+   * Exécute fn en réutilisant le client fourni pour ce routeur au lieu d'en recréer un par appel :
+   * à travers le tunnel, chaque nouveau client coûtait une connexion complète (plusieurs secondes).
+   */
+  async withRouterClient<T>(routerId: string, client: IMikrotikClient, fn: () => Promise<T>): Promise<T> {
+    const previous = this.clientOverrides.get(routerId);
+    this.clientOverrides.set(routerId, client);
+    try {
+      return await fn();
+    } finally {
+      if (previous) this.clientOverrides.set(routerId, previous);
+      else this.clientOverrides.delete(routerId);
+    }
+  }
 
   constructor(private readonly config: MikrotikWalledGardenServiceConfig) {
     this.registeredTargetKeys = new Set([
@@ -305,6 +322,8 @@ export class MikrotikWalledGardenService {
    * Résout le client MikroTik pour un routeur donné.
    */
   private async getClient(routerId: string): Promise<IMikrotikClient> {
+    const override = this.clientOverrides.get(routerId);
+    if (override) return override;
     if (this.config.clientResolver) {
       return this.config.clientResolver(routerId);
     }

@@ -54,6 +54,10 @@ export class FirestoreTicketRepository
     return Array.from(byId.values());
   }
 
+  async findByProvisionedRouterId(routerId: string, limit = 5000): Promise<TicketEntity[]> {
+    return this.findWhere('provisionedRouterId', '==', routerId, limit);
+  }
+
   async findByOrderId(orderId: string, tx?: admin.firestore.Transaction): Promise<TicketEntity | null> {
     const tickets = await this.findWhere('orderId', '==', orderId, 1, tx);
     return tickets.length > 0 ? tickets[0] : null;

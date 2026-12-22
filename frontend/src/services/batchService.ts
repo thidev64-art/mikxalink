@@ -30,6 +30,17 @@ export interface DiscrepancyItemDetail extends BatchDiscrepancyRecord {
   dueAmountXOF?: number;
 }
 
+export interface ImportedTicketGroup {
+  key: string;
+  planId: string;
+  planName: string;
+  unitPriceXOF: number;
+  label: string | null;
+  count: number;
+  ticketIds: string[];
+  sampleCodes: string[];
+}
+
 export interface TicketBatchItem {
   id: string;
   batchNumber: string;
@@ -228,6 +239,46 @@ export const batchService = {
     }
   ): Promise<{ returnedCount: number }> {
     return apiClient.post<{ returnedCount: number }>(`/batches/${id}/returns`, payload);
+  },
+
+  /** Tickets importés de Mikhmon pas encore rattachés, groupés par forfait et par note Mikhmon. */
+  async listImportedTicketGroups(routerId: string): Promise<ImportedTicketGroup[]> {
+    return apiClient.get<ImportedTicketGroup[]>(`/routers/${encodeURIComponent(routerId)}/imported-tickets/groups`);
+  },
+
+  /** Relit sur le routeur les notes Mikhmon des tickets déjà importés. */
+  async refreshImportedTicketComments(routerId: string): Promise<{ updated: number; scanned: number }> {
+    return apiClient.post<{ updated: number; scanned: number }>(
+      `/routers/${encodeURIComponent(routerId)}/imported-tickets/refresh-comments`,
+      {}
+    );
+  },
+
+  /** Transforme des tickets importés en un lot remis à un vendeur. */
+  async attachImportedTickets(payload: {
+    ticketIds: string[];
+    pointOfSaleId: string;
+    vendorId: string;
+    commissionPercent: number;
+    totalNominalXOF: number;
+  }): Promise<TicketBatchItem> {
+    return apiClient.post<TicketBatchItem>('/batches/from-imported', {
+      ticketIds: payload.ticketIds,
+      pointOfSaleId: payload.pointOfSaleId,
+      vendorId: payload.vendorId,
+      commissionRule: {
+        ruleType: 'percentage',
+        ruleValue: payload.commissionPercent,
+        expectedCommissionAmountXOF: Math.round((payload.totalNominalXOF * payload.commissionPercent) / 100),
+        triggerEvent: 'on_settlement',
+        description: `${payload.commissionPercent}% sur ventes (tickets Mikhmon)`,
+      },
+    });
+  },
+
+  /** Supprime un lot créé par erreur (aucun ticket utilisé, rien encaissé) : tickets effacés du routeur. */
+  async cancelBatch(id: string, reason?: string): Promise<TicketBatchItem> {
+    return apiClient.post<TicketBatchItem>(`/batches/${id}/cancel`, { reason: reason || null });
   },
 
   async reconcileAndClose(id: string, payload?: { approvedDiscrepancyAmountXOF?: number; discrepancyReason?: string; notes?: string }): Promise<TicketBatchItem> {
